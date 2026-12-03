@@ -505,8 +505,13 @@ function ProjectSettings({
     const t = useTranslations("web");
     const { pathname } = useLocation();
     const current = pathname.startsWith(`/project/${repo.id}/settings/`);
+    const item = useRef<HTMLLIElement>(null);
+    // Centered, so neither edge's scroll fade hides the project's sections.
+    useEffect(() => {
+        if (current) item.current?.scrollIntoView({ block: "center" });
+    }, [current]);
     return (
-        <SidebarMenuItem>
+        <SidebarMenuItem ref={item}>
             <SidebarMenuButton
                 onClick={onToggle}
                 aria-expanded={open}
