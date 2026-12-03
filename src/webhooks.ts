@@ -212,6 +212,29 @@ const NTFY_TAGS = {
 };
 const NTFY_PRIORITY = { done: 3, failed: 4, cancelled: 2, waiting: 4, test: 3 };
 
+const NTFY_EXCERPT_MAX = 280;
+
+// The first lines of a Markdown text as plain text, without the line that repeats the title:
+// what a phone notification can show of a gate's message or a question.
+export function plainExcerpt(markdown: string, title = "", max = NTFY_EXCERPT_MAX): string {
+    const lines = markdown
+        .replace(/```[\s\S]*?```/g, "")
+        .split("\n")
+        .map((line) =>
+            line
+                .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+)/, "")
+                .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+                .replace(/\[\[([^\]]+)\]\]/g, "$1")
+                .replace(/(\*\*|__|~~|`)/g, "")
+                .replace(/(^|\s)[*_]([^*_\s][^*_]*)[*_](?=\s|[.,;:!?)]|$)/g, "$1$2")
+                .trim(),
+        )
+        .filter((line) => line && !/^[|:\-\s]+$/.test(line) && !line.startsWith("|"))
+        .filter((line, i) => !(i === 0 && line.toLowerCase() === title.trim().toLowerCase()));
+    const text = lines.slice(0, 3).join("\n");
+    return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
 function payload(hook: Webhook, m: Message, topic: string): object {
     const text = t(hook.locale, `webhook.${m.event}`, {
         repo: m.repo,
@@ -222,16 +245,26 @@ function payload(hook: Webhook, m: Message, topic: string): object {
     const line = detail ? `${text}\n${detail}` : text;
     if (hook.format === "slack") return { text: line };
     if (hook.format === "discord") return { content: line.slice(0, 2000) };
-    if (hook.format === "ntfy")
+    if (hook.format === "ntfy") {
+        // ntfy's apps show plain text: the status line as the title, a short plain excerpt below,
+        // and the link only behind a tap.
+        const title = t(hook.locale, `webhook.${m.event}`, {
+            repo: m.repo,
+            title: m.title,
+            url: "",
+        }).trim();
+        const excerpt = [m.question && plainExcerpt(m.question, m.title), m.prUrl, m.error]
+            .filter(Boolean)
+            .join("\n");
         return {
             topic,
-            title: "OLIMP",
-            // Under ntfy's 4096-byte message limit, past which it wants an attachment instead.
-            message: line.slice(0, 1000),
+            title,
+            message: excerpt || title,
             click: m.url,
             tags: [NTFY_TAGS[m.event]],
             priority: NTFY_PRIORITY[m.event],
         };
+    }
     return { ...m, text };
 }
 

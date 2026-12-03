@@ -1322,10 +1322,8 @@ test("a gate parks the run with its worktree until someone answers, then the run
     }
     assert.equal(sent.length, 1, "the park is sent once");
     assert.equal(sent[0]?.topic, "olimp-x");
-    assert.match(
-        String(sent[0]?.message),
-        /^✋ demo: “Flow” waits for you\. http.*\nShip edited\?$/,
-    );
+    assert.equal(sent[0]?.title, "✋ demo: “Flow” waits for you.");
+    assert.equal(sent[0]?.message, "Ship edited?");
     assert.match(String(sent[0]?.click), new RegExp(`/tasks/${queued.id}$`));
     const waiting = await again(store, queued.id);
     assert.equal(waiting.status, "waiting", waiting.error ?? "");
