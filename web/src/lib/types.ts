@@ -22,7 +22,7 @@ export type {
     Commit,
     CommitChanges,
 } from "../../../src/changes.ts";
-export type { FolderList, GithubOwner } from "../../../src/clones.ts";
+export type { FolderList, GithubOwner, Pulled as PulledBranch } from "../../../src/clones.ts";
 export type {
     AgentEvent,
     Child,

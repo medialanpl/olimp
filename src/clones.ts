@@ -10,6 +10,7 @@ import {
 import { access, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Config } from "./config.ts";
+import { HttpError } from "./http.ts";
 import { ensureUpkeep } from "./memory-upkeep.ts";
 import { must, run } from "./proc.ts";
 import type { Repo, Store } from "./store.ts";
@@ -255,6 +256,44 @@ export async function ensureClone(cfg: Config, repo: Pick<Repo, "id" | "path" | 
     if (repo.github) return syncClone(cfg, dir, repo.github);
     if (!existsSync(dir)) throw new Error(`the folder ${dir} of project ${repo.id} is gone`);
     return dir;
+}
+
+export interface Pulled {
+    branch: string;
+    before: string;
+    after: string;
+    commits: number;
+}
+
+// The folder's checked-out branch moved to origin's, fetched just before, only by a fast-forward:
+// changes in tracked files, a detached HEAD, a branch origin lacks or one that diverged from it are
+// refused and the folder stays as it was. Untracked files stay too; git refuses to overwrite one.
+export async function pullCheckout(dir: string, repo: string): Promise<Pulled> {
+    const branch = await localBranch(dir);
+    if (!branch) throw new HttpError(409, "repo.pullDetached", { repo });
+    const upstream = `refs/remotes/origin/${branch}`;
+    const before = (await run("git", ["-C", dir, "rev-parse", "--verify", "-q", "HEAD"])).stdout;
+    const after = (await run("git", ["-C", dir, "rev-parse", "--verify", "-q", upstream])).stdout;
+    if (!after.trim()) throw new HttpError(409, "repo.pullNoUpstream", { repo, branch });
+    const dirty = await must("git", ["-C", dir, "status", "--porcelain", "--untracked-files=no"]);
+    if (dirty)
+        throw new HttpError(409, "repo.pullDirty", {
+            repo,
+            count: dirty.split("\n").length,
+        });
+    const pulled = { branch, before: before.trim(), after: after.trim() };
+    if (pulled.before === pulled.after) return { ...pulled, commits: 0 };
+    const ancestor = await run("git", ["-C", dir, "merge-base", "--is-ancestor", "HEAD", upstream]);
+    if (ancestor.code !== 0) throw new HttpError(409, "repo.pullDiverged", { repo, branch });
+    const commits = Number(
+        await must("git", ["-C", dir, "rev-list", "--count", `HEAD..${upstream}`]),
+    );
+    const merged = await run("git", ["-C", dir, "merge", "--ff-only", "-q", upstream]);
+    if (merged.code !== 0) {
+        const reason = (merged.stderr || merged.stdout).trim().split("\n").slice(0, 3).join(" ");
+        throw new HttpError(409, "repo.pullFailed", { repo, reason });
+    }
+    return { ...pulled, commits };
 }
 
 const OLIMP_AUTHOR = ["-c", "user.name=OLIMP", "-c", "user.email=olimp@localhost"];

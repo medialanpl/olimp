@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -263,6 +263,48 @@ test("fetching a GitHub project shows origin's newer branch on its Git page, not
     assert.equal((await call("POST", "/api/repos/demo/fetch", {})).json.code, "repo.fetchFailed");
     assert.equal(
         (await call("POST", "/api/repos/plain/fetch", {})).json.code,
+        "github.localProject",
+    );
+});
+
+test("pulling a GitHub project fast-forwards its folder and refuses changes or a diverged branch", async () => {
+    const { call, home, store } = await setup();
+    const { bare, seed } = await bareRepo(home, "site", { "README.md": "# Site\n" });
+    const site = join(home, "site");
+    await must("git", ["clone", "-q", bare, site]);
+    await store.addRepo("site", "main", site, "acme/site");
+    await commitFiles(seed, { "AGENTS.md": "# Agents\n" }, "Merged on GitHub");
+    await must("git", ["-C", seed, "push", "-q", bare, "main"]);
+    const pulled = await call("POST", "/api/repos/site/pull", {});
+    assert.equal(pulled.status, 200);
+    assert.equal(pulled.json.pulled.branch, "main");
+    assert.equal(pulled.json.pulled.commits, 1);
+    assert.equal(readFileSync(join(site, "AGENTS.md"), "utf8"), "# Agents\n");
+    // Up to date: nothing moves.
+    assert.equal((await call("POST", "/api/repos/site/pull", {})).json.pulled.commits, 0);
+    // A changed tracked file stops it, and stays as it was.
+    await commitFiles(seed, { "page.ts": "export {};\n" }, "Second merge");
+    await must("git", ["-C", seed, "push", "-q", bare, "main"]);
+    writeFileSync(join(site, "AGENTS.md"), "# Mine\n");
+    const dirty = await call("POST", "/api/repos/site/pull", {});
+    assert.deepEqual([dirty.status, dirty.json.code], [409, "repo.pullDirty"]);
+    assert.equal(readFileSync(join(site, "AGENTS.md"), "utf8"), "# Mine\n");
+    assert.equal(existsSync(join(site, "page.ts")), false);
+    // A local commit GitHub lacks: diverged, the folder keeps it.
+    await must("git", ["-C", site, "checkout", "-q", "--", "AGENTS.md"]);
+    await commitFiles(site, { "local.ts": "export {};\n" }, "Only in the folder");
+    const diverged = await call("POST", "/api/repos/site/pull", {});
+    assert.deepEqual([diverged.status, diverged.json.code], [409, "repo.pullDiverged"]);
+    assert.equal(existsSync(join(site, "local.ts")), true);
+    assert.equal(existsSync(join(site, "page.ts")), false);
+    // A detached HEAD has no branch to move.
+    await must("git", ["-C", site, "checkout", "-q", "--detach"]);
+    assert.equal((await call("POST", "/api/repos/site/pull", {})).json.code, "repo.pullDetached");
+    // A branch origin does not have.
+    await must("git", ["-C", site, "checkout", "-q", "-b", "local-only"]);
+    assert.equal((await call("POST", "/api/repos/site/pull", {})).json.code, "repo.pullNoUpstream");
+    assert.equal(
+        (await call("POST", "/api/repos/plain/pull", {})).json.code,
         "github.localProject",
     );
 });

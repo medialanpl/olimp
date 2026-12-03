@@ -63,7 +63,12 @@
         "inUse": "Projekt {repo} jest używany przez automatyzacje {automations}: najpierw je zmień albo usuń.",
         "gitInit": "OLIMP nie zdołał zrobić z folderu repozytorium gita: {reason}",
         "alreadyGit": "Projekt {repo} jest już repozytorium gita.",
-        "fetchFailed": "Nie udało się pobrać projektu {repo} z GitHuba: gałęzie zostają takie, jak przy ostatnim pobraniu."
+        "fetchFailed": "Nie udało się pobrać projektu {repo} z GitHuba: gałęzie zostają takie, jak przy ostatnim pobraniu.",
+        "pullDetached": "W folderze projektu {repo} nie jest wybrana żadna gałąź, więc nie ma czego aktualizować.",
+        "pullNoUpstream": "Na GitHubie nie ma gałęzi {branch} projektu {repo}, więc folder zostaje bez zmian.",
+        "pullDirty": "W folderze projektu {repo} {count, plural, one {jest # zmieniony plik} few {są # zmienione pliki} many {jest # zmienionych plików} other {jest # zmienionego pliku}}: najpierw je zatwierdź albo odrzuć, aktualizacja niczego nie nadpisuje.",
+        "pullDiverged": "Gałąź {branch} w folderze projektu {repo} ma commity, których nie ma na GitHubie: aktualizacja działa tylko jako fast-forward, więc folder zostaje bez zmian.",
+        "pullFailed": "Git nie zaktualizował folderu projektu {repo}: {reason}"
     },
     "folder": {
         "outsideRoot": "path: oczekiwano folderu wewnątrz {root}."
@@ -1312,6 +1317,7 @@
             "missing": "Jeszcze nie istnieje",
             "pickFile": "Wybierz plik, żeby go zobaczyć albo edytować.",
             "projectFileHint": "W folderze projektu, zapisywany bez commita: zadania w worktree przeczytają go po commicie na gałęzi bazowej, zadania w checkoutcie od razu.",
+            "agentsForClaudeHint": "Claude Code czyta AGENTS.md tylko wtedy, gdy CLAUDE.md importuje go linią @AGENTS.md; pozostali agenci czytają go bezpośrednio.",
             "userFileHint": "W Twoim HOME: czytają go agenci wszystkich projektów pracujący na Twoim loginie.",
             "newFile": "Takiego pliku jeszcze nie ma: zapis go utworzy.",
             "createFile": "Utwórz plik",
@@ -1735,6 +1741,9 @@
             "noGitTitle": "Brak gita",
             "noGit": "Ten projekt to folder bez gita, więc nie ma historii ani gałęzi.",
             "refresh": "Odśwież",
+            "pull": "Aktualizuj folder",
+            "pullHint": "Pobiera GitHuba i przesuwa wybraną w folderze gałąź (tylko fast-forward), żeby jego pliki (CLAUDE.md, AGENTS.md, konfiguracja agentów) pokazywały to, co scalono. Lokalne zmiany albo rozjechana gałąź ją zatrzymują, nic nie zostaje nadpisane.",
+            "pulled": "Gałąź {branch} w folderze: {count, plural, =0 {już aktualna.} one {przesunięta o # commit.} few {przesunięta o # commity.} other {przesunięta o # commitów.}}",
             "openPr": "Pull request #{number}"
         },
         "skills": {
