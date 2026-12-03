@@ -22,6 +22,7 @@ import {
     listFolders,
     parseRepoRef,
     projectId,
+    pullCheckout,
     registerRepo,
     repoDir,
     waitForBranch,
@@ -312,6 +313,25 @@ export async function projectsRoute(
             throw new HttpError(502, "repo.fetchFailed", { repo: repo.id });
         }
         return [200, withGit(cfg, repo)];
+    }
+    // Fetched first, then the folder's own branch fast-forwarded, so its files (CLAUDE.md, AGENTS.md
+    // and the agents' config) show what was merged. It changes the machine's folder: admin only.
+    const pullOrigin = /^\/api\/repos\/([a-z0-9][a-z0-9-]*)\/pull$/.exec(path);
+    if (pullOrigin && method === "POST") {
+        requireAdmin(actor);
+        const repo = await repoOf(store, pullOrigin[1] as string);
+        if (!repo.github) throw new HttpError(400, "github.localProject", { repo: repo.id });
+        const dir = repoDir(cfg, repo);
+        const pulled = await inClone(dir, async () => {
+            try {
+                await ensureClone(cfg, repo);
+            } catch (error) {
+                console.error(`fetch ${repo.id}: ${message(error)}`);
+                throw new HttpError(502, "repo.fetchFailed", { repo: repo.id });
+            }
+            return pullCheckout(dir, repo.id);
+        });
+        return [200, { ...withGit(cfg, repo), pulled }];
     }
     const gitInit = /^\/api\/repos\/([a-z0-9][a-z0-9-]*)\/git$/.exec(path);
     if (gitInit && method === "POST") {

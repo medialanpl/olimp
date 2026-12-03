@@ -160,6 +160,20 @@ export function registerProjectTools(server: McpServer, call: Call): void {
         ({ repo }) => call("POST", `/api/repos/${repo}/fetch`, {}),
     );
     server.registerTool(
+        "olimp_pull_repo",
+        {
+            description:
+                "Update a GitHub project's folder (admin only): fetch origin, then fast-forward " +
+                "the folder's checked-out branch to origin's, so files read from the folder " +
+                "(CLAUDE.md, AGENTS.md, agent config) show what was merged. Refuses, changing " +
+                "nothing, when tracked files have local changes, HEAD is detached, origin lacks " +
+                "the branch or the branch diverged. Returns the project with `pulled`: branch, " +
+                "before, after and the number of commits.",
+            inputSchema: { repo },
+        },
+        ({ repo }) => call("POST", `/api/repos/${repo}/pull`, {}),
+    );
+    server.registerTool(
         "olimp_list_branches",
         {
             description:

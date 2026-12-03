@@ -1,5 +1,6 @@
 import { type QueryKey, useIsFetching, useQueryClient } from "@tanstack/react-query";
 import {
+    ArrowDownToLineIcon,
     ChevronDownIcon,
     CircleDotIcon,
     FileDiffIcon,
@@ -24,6 +25,7 @@ import { JobTab, useJobTab } from "@/components/job-page";
 import { ErrorState, FormError, Loading, PageHeader, UNDERLINE_TABS } from "@/components/page";
 import { times } from "@/components/skeletons";
 import { CommitsView, FilesView } from "@/components/task-repo";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,6 +48,7 @@ import {
     useCreateBranch,
     useFetchRepo,
     useGithubItems,
+    usePullRepo,
     useRepo,
     useRepoChanges,
     useSetBaseBranch,
@@ -73,14 +76,23 @@ export function GitPage() {
     const admin = useIsAdmin();
     const client = useQueryClient();
     const fetchRepo = useFetchRepo(id);
+    const pullRepo = usePullRepo(id);
     const loading = useIsFetching({
         predicate: (query) =>
             gitKeys(id).some((key) => key.every((part, i) => query.queryKey[i] === part)),
     });
-    const fetching = fetchRepo.isPending || loading > 0;
+    const fetching = fetchRepo.isPending || pullRepo.isPending || loading > 0;
     const reload = () => {
         for (const queryKey of gitKeys(id)) void client.invalidateQueries({ queryKey });
     };
+    // The folder's files changed, so its agent config and project files are read again.
+    const pull = () =>
+        pullRepo.mutate(undefined, {
+            onSettled: () => {
+                reload();
+                void client.invalidateQueries({ queryKey: keys.agentConfig(id) });
+            },
+        });
     return (
         <>
             <PageHeader
@@ -106,23 +118,48 @@ export function GitPage() {
                 }
                 actions={
                     repo.data?.git && (
-                        <Button
-                            variant="outline"
-                            disabled={fetching}
-                            onClick={() =>
-                                repo.data?.github
-                                    ? fetchRepo.mutate(undefined, { onSettled: reload })
-                                    : reload()
-                            }
-                        >
-                            <RefreshCwIcon className={cn(fetching && "animate-spin")} />
-                            {t("git.refresh")}
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                            {admin && repo.data.github && (
+                                <Button
+                                    variant="outline"
+                                    disabled={fetching}
+                                    title={t("git.pullHint")}
+                                    onClick={pull}
+                                >
+                                    {pullRepo.isPending ? <Spinner /> : <ArrowDownToLineIcon />}
+                                    {t("git.pull")}
+                                </Button>
+                            )}
+                            <Button
+                                variant="outline"
+                                disabled={fetching}
+                                onClick={() =>
+                                    repo.data?.github
+                                        ? fetchRepo.mutate(undefined, { onSettled: reload })
+                                        : reload()
+                                }
+                            >
+                                <RefreshCwIcon className={cn(fetching && "animate-spin")} />
+                                {t("git.refresh")}
+                            </Button>
+                        </div>
                     )
                 }
             />
-            <div className="mb-4 empty:hidden">
+            <div className="mb-4 space-y-2 empty:hidden">
                 <FormError error={fetchRepo.error} />
+                <FormError error={pullRepo.error} />
+                {pullRepo.data && (
+                    <Alert variant="info" role="status">
+                        <ArrowDownToLineIcon />
+                        <AlertDescription>
+                            {t("git.pulled", {
+                                count: pullRepo.data.pulled.commits,
+                                branch: pullRepo.data.pulled.branch,
+                            })}
+                        </AlertDescription>
+                    </Alert>
+                )}
             </div>
             {repo.isPending ? (
                 <Loading>

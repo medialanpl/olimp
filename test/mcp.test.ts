@@ -57,6 +57,7 @@ const replies: Record<string, { status: number; body: string }> = {
     "DELETE /api/repos/demo": { status: 200, body: '{"id":"demo"}' },
     "POST /api/repos/demo/git": { status: 200, body: '{"id":"demo","git":true}' },
     "POST /api/repos/demo/fetch": { status: 200, body: '{"id":"demo","git":true}' },
+    "POST /api/repos/demo/pull": { status: 200, body: '{"id":"demo","git":true}' },
     "GET /api/skills": { status: 200, body: '[{"id":"acme/skills:tidy"}]' },
     "POST /api/own-skills": { status: 201, body: '{"id":"~/mine"}' },
     "PUT /api/own-skills/mine": { status: 200, body: '{"id":"~/mine"}' },
@@ -632,6 +633,7 @@ test("every API capability has a tool", async () => {
         "olimp_merge_pull_request",
         "olimp_pick_variant",
         "olimp_pin_task",
+        "olimp_pull_repo",
         "olimp_read_skill",
         "olimp_reclaim_worktrees",
         "olimp_refresh_skill_sources",
@@ -1015,6 +1017,7 @@ const toolCalls: [string, Record<string, unknown>, string, string, unknown][] = 
     ["olimp_remove_repo", { repo: "demo" }, "DELETE", "/api/repos/demo", {}],
     ["olimp_init_git", { repo: "demo" }, "POST", "/api/repos/demo/git", {}],
     ["olimp_fetch_repo", { repo: "demo" }, "POST", "/api/repos/demo/fetch", {}],
+    ["olimp_pull_repo", { repo: "demo" }, "POST", "/api/repos/demo/pull", {}],
     ["olimp_list_skills", {}, "GET", "/api/skills", undefined],
     ["olimp_list_skills", { repo: "demo" }, "GET", "/api/skills?repo=demo", undefined],
     [

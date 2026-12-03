@@ -33,6 +33,7 @@ import type {
     ModelOption,
     Note,
     ProjectCommand,
+    PulledBranch,
     Reads,
     Repo,
     RunSummary,
@@ -284,6 +285,13 @@ export function useCreateBranch(repo: string) {
 export const useFetchRepo = (repo: string) =>
     useMutation({
         mutationFn: () => api<Repo>(`/api/repos/${repo}/fetch`, { method: "POST" }),
+    });
+
+// The folder's checked-out branch fast-forwarded to origin's, after a fetch.
+export const usePullRepo = (repo: string) =>
+    useMutation({
+        mutationFn: () =>
+            api<Repo & { pulled: PulledBranch }>(`/api/repos/${repo}/pull`, { method: "POST" }),
     });
 
 // The project's base: new tasks start from it and their pull requests target it.

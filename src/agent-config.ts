@@ -74,9 +74,11 @@ export const CONFIG_FILES: ConfigFile[] = [
     ["codex.user.config", ["codex"], "settings", "user", ".codex/config.toml", "toml"],
     ["codex.project.config", ["codex"], "settings", "project", ".codex/config.toml", "toml"],
     ["codex.user.memory", ["codex"], "memory", "user", ".codex/AGENTS.md", "markdown"],
+    // Claude reads it only through an import in CLAUDE.md (`@AGENTS.md`); listed for it too, since
+    // a project keeps its instructions there.
     [
         "project.agents",
-        ["codex", "opencode", "copilot", "pi"],
+        ["claude", "codex", "opencode", "copilot", "pi"],
         "memory",
         "project",
         "AGENTS.md",

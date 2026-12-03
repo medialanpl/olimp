@@ -63,7 +63,12 @@
         "inUse": "Project {repo} is used by automations {automations}: change or delete them first.",
         "gitInit": "OLIMP could not make the folder a git repository: {reason}",
         "alreadyGit": "Project {repo} is a git repository already.",
-        "fetchFailed": "Could not fetch project {repo} from GitHub: its branches stay as last fetched."
+        "fetchFailed": "Could not fetch project {repo} from GitHub: its branches stay as last fetched.",
+        "pullDetached": "The folder of project {repo} has no branch checked out, so there is nothing to update.",
+        "pullNoUpstream": "GitHub has no branch {branch} of project {repo}, so the folder stays as it is.",
+        "pullDirty": "The folder of project {repo} has {count, plural, one {# changed file} other {# changed files}}: commit or discard them first, the update overwrites nothing.",
+        "pullDiverged": "Branch {branch} in the folder of project {repo} has commits GitHub lacks: only a fast-forward updates it, so the folder stays as it is.",
+        "pullFailed": "Git refused to update the folder of project {repo}: {reason}"
     },
     "folder": {
         "outsideRoot": "path: expected a folder inside {root}."
@@ -1312,6 +1317,7 @@
             "missing": "Not created yet",
             "pickFile": "Pick a file to view or edit it.",
             "projectFileHint": "In the project's folder, written without a commit: tasks in a worktree read it once it is committed on the base branch, tasks in the checkout at once.",
+            "agentsForClaudeHint": "Claude Code reads AGENTS.md only when CLAUDE.md imports it with the line @AGENTS.md; the other agents read it as it is.",
             "userFileHint": "In your HOME: the agents of every project running on your login read it.",
             "newFile": "No such file yet: saving will create it.",
             "createFile": "Create file",
@@ -1735,6 +1741,9 @@
             "noGitTitle": "No git",
             "noGit": "This project is a folder without git, so it has no history or branches.",
             "refresh": "Refresh",
+            "pull": "Update folder",
+            "pullHint": "Fetch GitHub and fast-forward the folder's checked-out branch, so its files (CLAUDE.md, AGENTS.md, the agents' config) show what was merged. Local changes or a diverged branch stop it, nothing is overwritten.",
+            "pulled": "Branch {branch} in the folder: {count, plural, =0 {already up to date.} one {moved forward # commit.} other {moved forward # commits.}}",
             "openPr": "Pull request #{number}"
         },
         "skills": {

@@ -30,7 +30,17 @@ const GIT_LOOK: Record<GitState, "constructive" | "info" | "secondary" | "outlin
     ignored: "secondary",
 };
 
-function Editor({ repo, file, git }: { repo: Repo; file: ConfigContent; git: GitState | null }) {
+function Editor({
+    repo,
+    file,
+    git,
+    agent,
+}: {
+    repo: Repo;
+    file: ConfigContent;
+    git: GitState | null;
+    agent: AgentName;
+}) {
     const t = useTranslations("web");
     const admin = useIsAdmin();
     const write = useRepoWrite(repo.id);
@@ -66,6 +76,9 @@ function Editor({ repo, file, git }: { repo: Repo; file: ConfigContent; git: Git
                             : "repo.localFileHint",
                 )}
             </p>
+            {agent === "claude" && file.id === "project.agents" && (
+                <p className="text-xs text-muted-foreground">{t("repo.agentsForClaudeHint")}</p>
+            )}
             <CodeEditor
                 value={text}
                 path={file.path}
@@ -117,11 +130,21 @@ function EditorSkeleton() {
     );
 }
 
-function OpenFile({ repo, id, git }: { repo: Repo; id: string; git: GitState | null }) {
+function OpenFile({
+    repo,
+    id,
+    git,
+    agent,
+}: {
+    repo: Repo;
+    id: string;
+    git: GitState | null;
+    agent: AgentName;
+}) {
     const file = useAgentConfigFile(repo.id, id);
     if (file.isPending) return <EditorSkeleton />;
     if (file.isError) return <ErrorState error={file.error} onRetry={() => file.refetch()} />;
-    return <Editor key={file.data.id} repo={repo} file={file.data} git={git} />;
+    return <Editor key={file.data.id} repo={repo} file={file.data} git={git} agent={agent} />;
 }
 
 // A local file belongs out of git; one git does not ignore would be committed, so that shows.
@@ -326,6 +349,7 @@ export function AgentConfig({ repo }: { repo: Repo }) {
                             repo={repo}
                             id={open}
                             git={files.find((file) => file.id === open)?.git ?? null}
+                            agent={agent}
                         />
                     ) : (
                         <div className="flex min-h-60 flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">

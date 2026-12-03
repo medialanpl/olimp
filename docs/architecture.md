@@ -833,6 +833,12 @@ A job fetches `origin` but never moves the folder's own branches, so the project
 `origin/<branch>` wherever the folder's branch is behind it (a diverged one stays the folder's).
 The page's Refresh fetches first (`POST /api/repos/:id/fetch`, MCP `olimp_fetch_repo`), so what
 was merged on GitHub appears without waiting for a task; the folder's checkout is not touched.
+What OLIMP reads from the folder itself (the Agent config page, a task in the checkout) needs the
+checkout moved: an admin's Update folder (`POST /api/repos/:id/pull`, MCP `olimp_pull_repo`,
+`pullCheckout` in `src/clones.ts`) fetches, then fast-forwards the checked-out branch to
+`origin/<branch>`. It refuses and changes nothing when tracked files have changes
+(`repo.pullDirty`), HEAD is detached, origin lacks the branch or the branch diverged; untracked
+files stay, and git refuses to overwrite one (`repo.pullFailed`).
 
 The worker takes the oldest queued jobs of both kinds, tasks and workflow runs, up to the
 parallel limit (`OLIMP_MAX_PARALLEL` or the panel's Resources, 1 by default). A job waits, and a
