@@ -5,7 +5,6 @@ import { HttpError } from "./http.ts";
 import { variablesOf } from "./integrations.ts";
 import {
     AGENT_WORKFLOWS_MAX,
-    AREAS_MAX,
     INSTRUCTIONS_MAX,
     ISSUE_LABEL_MAX,
     KEEP_WORKTREES_MAX,
@@ -221,10 +220,9 @@ export function settingsPatch(current: RepoSettings, body: Record<string, unknow
     if (body.areas !== undefined) {
         if (
             !Array.isArray(body.areas) ||
-            body.areas.length > AREAS_MAX ||
             !body.areas.every((a) => typeof a === "string" && PROJECT_ID.test(a))
         )
-            throw new HttpError(400, "project.invalidAreas", { max: AREAS_MAX });
+            throw new HttpError(400, "project.invalidAreas");
         next.areas = [...new Set(body.areas as string[])];
     }
     // The caller checks that each is a workflow of this project.

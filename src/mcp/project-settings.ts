@@ -4,7 +4,6 @@ import { AGENTS } from "../agents.ts";
 import {
     AGENT_CONFIG_MAX,
     AGENT_WORKFLOWS_MAX,
-    AREAS_MAX,
     COMMAND_MAX,
     COMMANDS_MAX,
     INSTRUCTIONS_MAX,
@@ -145,10 +144,7 @@ export function registerProjectSettingsTools(server: McpServer, call: Call): voi
                     .max(PR_LABELS_MAX)
                     .optional(),
                 memory: z.boolean().optional(),
-                areas: z
-                    .array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/))
-                    .max(AREAS_MAX)
-                    .optional(),
+                areas: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/)).optional(),
                 agentWorkflows: z.array(id).max(AGENT_WORKFLOWS_MAX).optional(),
                 typeLabel: z.boolean().optional(),
                 prReview: z.boolean().optional(),

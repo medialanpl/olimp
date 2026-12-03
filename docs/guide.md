@@ -185,7 +185,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/repos/:id/branches` | `{base, branches}`: the project's branches (local and origin's, without `olimp/*`) and its base; `repo.noGit` for a folder without git |
 | `POST /api/repos/:id/branches` `{name}` | create a local branch from the base (origin's for a project on GitHub) without checking it out or pushing it; `{base, branches}` as above (`repo.invalidBranch` for a name git refuses or one under `olimp/`, `repo.branchExists`) |
 | `PUT /api/repos/:id/branch` `{branch}` | set the base: new tasks start from it and their pull requests target it (`repo.unknownBranch`) |
-| `PATCH /api/repos/:id/settings` `{instructions?, workspace?, keepWorktrees?, worktreeScripts?, defaultSkill?, teamSkills?, draftPr?, prLabels?, typeLabel?, prReview?, autoMergeLabel?, memory?, areas?, agentWorkflows?}` | the project's own settings, see [Project settings](#project-settings); `prReview` only for a project on GitHub (`github.localProject`), with `prReviewAuthor` set to the caller who turns it on; `autoMergeLabel` and `worktreeScripts` admin only; `memory`: the knowledge base, off by default (see [Repository memory](#repository-memory)); `areas`: up to 5 other projects whose memory is a knowledge area of this one (`project.unknownArea`); `agentWorkflows`: up to 10 workflows of the project its agent steps may queue (`project.unknownAgentWorkflow`, see [Runs an agent queues](#runs-an-agent-queues)) |
+| `PATCH /api/repos/:id/settings` `{instructions?, workspace?, keepWorktrees?, worktreeScripts?, defaultSkill?, teamSkills?, draftPr?, prLabels?, typeLabel?, prReview?, autoMergeLabel?, memory?, areas?, agentWorkflows?}` | the project's own settings, see [Project settings](#project-settings); `prReview` only for a project on GitHub (`github.localProject`), with `prReviewAuthor` set to the caller who turns it on; `autoMergeLabel` and `worktreeScripts` admin only; `memory`: the knowledge base, off by default (see [Repository memory](#repository-memory)); `areas`: other projects whose memory is a knowledge area of this one (`project.unknownArea`); `agentWorkflows`: up to 10 workflows of the project its agent steps may queue (`project.unknownAgentWorkflow`, see [Runs an agent queues](#runs-an-agent-queues)) |
 | `GET /api/repos/:id/github/issues`, `…/github/prs` | the project's open issues or pull requests on GitHub (up to 100) with their labels and colors (`github.localProject` for a project not on GitHub, `github.unavailable` when `gh` fails) |
 | `GET /api/repos/:id/github/issues/:n`, `…/github/prs/:n` | one with its body and comments; a pull request also with `merge`: GitHub's `status`, `ready` (a person may merge), `auto` (every check passed, at least one ran), `headSha`, the repository's `methods` and each check |
 | `POST /api/repos/:id/github/prs/:n/merge` `{method, sha}` | merge with the installation's `gh` login, pinned to the head commit read before (`github.mergeRefused` when GitHub refuses, e.g. a newer commit); admin only |
@@ -278,7 +278,8 @@ runs as (`git config --global user.name` and `user.email`); without one a commit
 ### Project settings
 
 Every project has its own settings (Settings → a project in the sidebar): General
-(its folder and entry), Secrets, Webhooks, External integrations (its MCP servers), Agents,
+(its folder and entry), Knowledge base (the memory, its knowledge areas and the workflows agents may
+start), Secrets, Webhooks, External integrations (its MCP servers), Agents,
 Instructions, Tasks, Agent config and Worktrees.
 
 - **Instructions**: a system prompt for every agent step of the project's new tasks and runs,

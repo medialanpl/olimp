@@ -292,7 +292,7 @@
         "invalidKeep": "keepWorktrees: expected a whole number from 0 to {max}.",
         "invalidLabel": "A label is 1 to {max} characters, without a comma.",
         "invalidLabels": "At most {count} labels.",
-        "invalidAreas": "areas: expected a list of up to {max} project ids.",
+        "invalidAreas": "areas: expected a list of project ids.",
         "unknownArea": "{area} cannot be a knowledge area of {repo}: it must be another registered project.",
         "invalidAgentWorkflows": "agentWorkflows: expected a list of up to {max} workflow ids.",
         "unknownAgentWorkflow": "Workflow {workflow} is not a workflow of {repo}."
@@ -1381,9 +1381,6 @@
             "keepAddress": "Keep {host}",
             "webhookAutomations": "Also for jobs an automation started",
             "noAutomations": "Without automations",
-            "manageWebhooks": "Manage",
-            "webhooksSummary": "{active} on · {paused} paused",
-            "webhooksFailing": "{count, plural, one {# failed last time} other {# failed last time}}",
             "keepingSome": "{count, plural, one {Keeping the last one} other {Keeping the last #}}",
             "keepingNone": "Removed when their job ends",
             "onDiskSummary": "{count, plural, one {# worktree} other {# worktrees}} · {size}",
@@ -1486,6 +1483,8 @@
         "projectSettings": {
             "general": "General",
             "generalHint": "Where the project lives on disk, and its entry in OLIMP.",
+            "knowledge": "Knowledge base",
+            "knowledgeHint": "The project's memory for its agents, the knowledge areas they reach beside it and the workflows they may start.",
             "secrets": "Secrets",
             "secretsHint": "Encrypted values for this project's integrations.",
             "webhooks": "Webhooks",

@@ -12,6 +12,7 @@ import { Agents } from "@/pages/project/agents";
 import { General } from "@/pages/project/general";
 import { Instructions } from "@/pages/project/instructions";
 import { Integrations } from "@/pages/project/integrations";
+import { Knowledge } from "@/pages/project/knowledge";
 import { Secrets } from "@/pages/project/secrets";
 import { Tasks } from "@/pages/project/tasks";
 import { Webhooks } from "@/pages/project/webhooks";
@@ -19,6 +20,7 @@ import { Worktrees } from "@/pages/project/worktrees";
 
 const SECTIONS: Record<RepoSetting, ComponentType<{ repo: Repo }>> = {
     general: General,
+    knowledge: Knowledge,
     secrets: Secrets,
     webhooks: Webhooks,
     integrations: Integrations,

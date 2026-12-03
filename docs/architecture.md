@@ -463,7 +463,7 @@ and change no file. `ensureUpkeep` gives them to a project when its knowledge ba
 at registration and when its settings are saved; `upkeepDue` never runs them on a project with it
 off, and a source is refused there (`memory.off`, 409).
 
-**Knowledge areas.** A project names other projects as its areas (`settings.areas`, up to 5), such
+**Knowledge areas.** A project names other projects as its areas (`settings.areas`), such
 as a folder holding a company's or a person's knowledge: an area is an ordinary project, so its
 memory, notes, sources and upkeep are its own. With the knowledge base on, a step's token reaches
 each area that still exists beside the project, and the prompt names them and asks for knowledge

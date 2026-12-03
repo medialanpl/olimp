@@ -104,7 +104,6 @@ test("a project names other projects as its knowledge areas", async () => {
         [["nope"], "project.unknownArea"],
         [["Not An Id"], "project.invalidAreas"],
         ["kb", "project.invalidAreas"],
-        [["a", "b", "c", "d", "e", "f"], "project.invalidAreas"],
     ] as const) {
         const refused = await call("PATCH", "/api/repos/site/settings", { areas });
         assert.deepEqual([refused.status, refused.json.code], [400, code], JSON.stringify(areas));

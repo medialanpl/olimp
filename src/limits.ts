@@ -26,8 +26,6 @@ export const COMMANDS_MAX = 20;
 // GitHub allows labels of up to 50 characters and repository descriptions of up to 350.
 export const ISSUE_LABEL_MAX = 50;
 export const PR_LABELS_MAX = 10;
-// Knowledge areas a project shares its memory with.
-export const AREAS_MAX = 5;
 // Workflows a project's agent steps may queue, and runs one step may queue.
 export const AGENT_WORKFLOWS_MAX = 10;
 export const STEP_RUNS_MAX = 10;

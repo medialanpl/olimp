@@ -64,6 +64,7 @@ export const SETTINGS = [
 // A project's settings; GitHub issues are under Tasks. `path` is the address under /project/<id>/settings/.
 export const REPO_SETTINGS = [
     { key: "general", path: "general", Icon: SlidersHorizontalIcon },
+    { key: "knowledge", path: "knowledge", Icon: BrainIcon },
     { key: "secrets", path: "secrets", Icon: KeyRoundIcon },
     { key: "webhooks", path: "webhooks", Icon: WebhookIcon },
     { key: "integrations", path: "integrations", Icon: PlugIcon },

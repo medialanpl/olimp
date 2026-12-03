@@ -292,7 +292,7 @@
         "invalidKeep": "keepWorktrees: oczekiwano liczby całkowitej od 0 do {max}.",
         "invalidLabel": "Etykieta ma od 1 do {max} znaków, bez przecinka.",
         "invalidLabels": "Najwyżej {count} etykiet.",
-        "invalidAreas": "areas: oczekiwana lista najwyżej {max} identyfikatorów projektów.",
+        "invalidAreas": "areas: oczekiwana lista identyfikatorów projektów.",
         "unknownArea": "{area} nie może być obszarem wiedzy projektu {repo}: musi to być inny zarejestrowany projekt.",
         "invalidAgentWorkflows": "agentWorkflows: oczekiwana lista najwyżej {max} identyfikatorów workflowów.",
         "unknownAgentWorkflow": "Workflow {workflow} nie należy do projektu {repo}."
@@ -1381,9 +1381,6 @@
             "keepAddress": "Zostaw {host}",
             "webhookAutomations": "Także dla zadań uruchomionych przez automatyzacje",
             "noAutomations": "Bez automatyzacji",
-            "manageWebhooks": "Zarządzaj",
-            "webhooksSummary": "{active} włączone · {paused} wstrzymane",
-            "webhooksFailing": "{count, plural, one {# nie dostarczył ostatnio} few {# nie dostarczyły ostatnio} many {# nie dostarczyło ostatnio} other {# nie dostarczyło ostatnio}}",
             "keepingSome": "{count, plural, one {Trzyma ostatnie} few {Trzyma # ostatnie} many {Trzyma # ostatnich} other {Trzyma # ostatnich}}",
             "keepingNone": "Usuwane, gdy ich zadanie się skończy",
             "onDiskSummary": "{count, plural, one {# worktree} few {# worktree} many {# worktree} other {# worktree}} · {size}",
@@ -1486,6 +1483,8 @@
         "projectSettings": {
             "general": "Ogólne",
             "generalHint": "Gdzie projekt leży na dysku i jego wpis w OLIMP.",
+            "knowledge": "Baza wiedzy",
+            "knowledgeHint": "Pamięć projektu dla jego agentów, obszary wiedzy, do których sięgają obok niej, i workflowy, które mogą uruchamiać.",
             "secrets": "Sekrety",
             "secretsHint": "Zaszyfrowane wartości dla integracji tego projektu.",
             "webhooks": "Webhooki",
