@@ -11,15 +11,19 @@ import {
     MEMORY_SECTIONS_MAX,
     MEMORY_SLUG_MAX,
     MEMORY_SOURCES_MAX,
+    NAME_MAX,
     NOTE_MAX,
     SEARCH_MIN,
     SOURCE_URL_MAX,
+    STEP_RUNS_MAX,
+    TASK_BODY_MAX,
     TITLE_MAX,
 } from "../limits.ts";
 import {
     hasHeading,
     isMemoryKind,
     isSlug,
+    type MemoryStep,
     memoryGraph,
     memorySize,
     NOTE_ID,
@@ -347,5 +351,74 @@ export async function stepMemoryRoute(
             return [201, (await store.addNotes(body.repo as string, [note], step.source))[0]];
         }
     }
+    const runs = await stepRunsRoute(store, req, url, step);
+    if (runs) return runs;
     throw new HttpError(403, "memory.stepForbidden", { repos: step.repos.join(", ") });
+}
+
+// The runs a step may queue and read: only of the workflows its project chose for its agents.
+async function stepRunsRoute(
+    store: Store,
+    req: IncomingMessage,
+    url: URL,
+    step: MemoryStep,
+): Promise<Answer | undefined> {
+    const allowed = step.workflows ?? [];
+    if (!allowed.length) return undefined;
+    const queue = /^\/api\/workflows\/([0-9a-f]{12})\/run$/.exec(url.pathname);
+    if (queue && req.method === "POST") {
+        const workflow = await store.workflow(queue[1] as string);
+        if (!workflow || workflow.repo !== step.repos[0] || !allowed.includes(workflow.id))
+            throw new HttpError(403, "run.stepWorkflowForbidden", {
+                workflow: queue[1] as string,
+                workflows: allowed.join(", "),
+            });
+        if ((step.queued ?? 0) >= STEP_RUNS_MAX)
+            throw new HttpError(429, "run.stepRunsLimit", { max: STEP_RUNS_MAX });
+        const body = await readJson(req);
+        const input = text(body.input, "input", TASK_BODY_MAX, false);
+        const title = text(body.title ?? "", "title", NAME_MAX, false);
+        step.queued = (step.queued ?? 0) + 1;
+        const template = title ? { ...workflow, name: title } : workflow;
+        return [
+            201,
+            await store.createRun(template, null, step.source.author, null, input || null),
+        ];
+    }
+    if (url.pathname === "/api/workflow-runs" && req.method === "GET") {
+        const only = url.searchParams.get("workflow");
+        const wanted = only ? allowed.filter((w) => w === only) : allowed;
+        const views = [];
+        for (const summary of await store.runs()) {
+            if (!wanted.includes(summary.workflow) || summary.repo !== step.repos[0]) continue;
+            const run = await store.run(summary.id);
+            views.push({
+                id: summary.id,
+                workflow: summary.workflow,
+                name: summary.name,
+                status: summary.status,
+                input: summary.input,
+                createdAt: summary.createdAt,
+                updatedAt: summary.updatedAt,
+                // What it waits for now, and what people answered at its gates and questions.
+                waiting:
+                    run?.status === "waiting" && run.state?.wait
+                        ? { node: run.state.wait.node, question: run.state.wait.question ?? null }
+                        : null,
+                answers: (run?.steps ?? [])
+                    .filter(
+                        (s) =>
+                            (s.type === "gate.human" || s.type === "ask-user") &&
+                            s.status !== "waiting",
+                    )
+                    .map((s) => ({
+                        node: s.node,
+                        port: s.port ?? null,
+                        answer: s.log ?? "",
+                    })),
+            });
+        }
+        return [200, views];
+    }
+    return undefined;
 }

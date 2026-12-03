@@ -307,6 +307,36 @@ test("without OLIMP_TOKEN no Authorization header is sent, with it every call ca
     }
 });
 
+test("an agent step's server adds the run tools only when its project lets it queue runs", async () => {
+    const [clientEnd, serverEnd] = InMemoryTransport.createLinkedPair();
+    const stepServer = createMcpServer({
+        OLIMP_URL: `http://127.0.0.1:${port}`,
+        OLIMP_STEP_TOKEN: "step-token",
+        OLIMP_STEP_WORKFLOWS: "1",
+    });
+    await stepServer.connect(serverEnd);
+    const other = new Client({ name: "test-step-runs", version: "0.0.0" });
+    await other.connect(clientEnd);
+    try {
+        const names = (await other.listTools()).tools.map((tool) => tool.name);
+        assert.ok(names.includes("olimp_queue_workflow_run"));
+        assert.ok(names.includes("olimp_list_workflow_runs"));
+        assert.ok(!names.includes("olimp_run_workflow"));
+        seen.length = 0;
+        await other.callTool({
+            name: "olimp_queue_workflow_run",
+            arguments: { workflow: "0123456789ab", input: "Draft", title: "Approve" },
+        });
+        assert.deepEqual(
+            [seen[0]?.method, seen[0]?.url, seen[0]?.step],
+            ["POST", "/api/workflows/0123456789ab/run", "step-token"],
+        );
+    } finally {
+        await other.close();
+        await stepServer.close();
+    }
+});
+
 test("an agent step's server has only the memory tools and signs every call with its token", async () => {
     const [clientEnd, serverEnd] = InMemoryTransport.createLinkedPair();
     const stepServer = createMcpServer({

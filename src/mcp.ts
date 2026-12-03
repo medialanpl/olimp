@@ -14,7 +14,7 @@ import { registerSkillTools } from "./mcp/skills.ts";
 import { registerSystemTools } from "./mcp/system.ts";
 import { registerTaskTools } from "./mcp/tasks.ts";
 import { registerUserTools } from "./mcp/users.ts";
-import { registerWorkflowTools } from "./mcp/workflows.ts";
+import { registerStepRunTools, registerWorkflowTools } from "./mcp/workflows.ts";
 
 // The MCP server is a thin client of the API, so the API process stays the only owner of the database.
 export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer {
@@ -22,7 +22,8 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
     const locale = env.OLIMP_LOCALE ?? DEFAULT_LOCALE;
     // Once OLIMP has accounts, every call acts as the account of this token.
     const token = env.OLIMP_TOKEN?.trim();
-    // An agent step's own server: only the memory tools, with the token OLIMP issued for the step.
+    // An agent step's own server: the memory tools (and runs of the workflows its project lets its
+    // agents queue), with the token OLIMP issued for the step.
     const step = env.OLIMP_STEP_TOKEN?.trim();
 
     // Every write is a JSON body: the API refuses other content types on non-GET requests.
@@ -125,6 +126,7 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
     const server = new McpServer({ name: "olimp", version: "0.0.1" });
     if (step) {
         registerMemoryTools(server, call, true);
+        if (env.OLIMP_STEP_WORKFLOWS === "1") registerStepRunTools(server, call);
         return server;
     }
     registerProjectTools(server, call);

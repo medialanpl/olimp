@@ -96,6 +96,8 @@
         "notFinished": "Workflow run {run} is still {status}: retry it once it has finished.",
         "notCancellable": "Workflow run {run} cannot be cancelled: it is {status}.",
         "notAsking": "Workflow run {run} is not waiting for an answer.",
+        "stepWorkflowForbidden": "This step may queue runs only of the workflows its project chose for its agents ({workflows}), not of {workflow}.",
+        "stepRunsLimit": "This step has queued {max} runs, its limit.",
         "notResumable": "Workflow run {run} cannot be resumed: it is {status}, and only a run whose last step failed goes on from that step.",
         "threadBusy": "Workflow run {run} of this thread is still {status}: continue once it has finished.",
         "invalidAnswer": "A gate takes the answer approve or reject, not {answer}."
@@ -286,7 +288,9 @@
         "invalidLabel": "A label is 1 to {max} characters, without a comma.",
         "invalidLabels": "At most {count} labels.",
         "invalidAreas": "areas: expected a list of up to {max} project ids.",
-        "unknownArea": "{area} cannot be a knowledge area of {repo}: it must be another registered project."
+        "unknownArea": "{area} cannot be a knowledge area of {repo}: it must be another registered project.",
+        "invalidAgentWorkflows": "agentWorkflows: expected a list of up to {max} workflow ids.",
+        "unknownAgentWorkflow": "Workflow {workflow} is not a workflow of {repo}."
     },
     "github": {
         "localProject": "Project {repo} is not on GitHub.",
@@ -1466,6 +1470,9 @@
             "areasTitle": "Knowledge areas",
             "areasHint": "Other projects whose memory is shared knowledge of this one, such as a company's or a person's. Agent steps here reach that memory with the same tools, beside the project's own.",
             "areasNone": "No other project yet: add one, e.g. a folder for the company's knowledge, to share its memory.",
+            "agentWorkflowsTitle": "Workflows agents may start",
+            "agentWorkflowsHint": "Agent steps here may queue runs of the workflows ticked below and read their answers, e.g. one whose gate asks you to approve a draft. Nothing else in OLIMP is within their reach.",
+            "agentWorkflowsNone": "This project has no workflows yet.",
             "initGit": "Initialize git",
             "initGitTitle": "Set up git in {folder}",
             "initGitHint": "With git the folder gets a history, and every task gets a branch of its own. OLIMP makes a first commit of the files as they stand, without node_modules and .env files, and sends nothing anywhere."

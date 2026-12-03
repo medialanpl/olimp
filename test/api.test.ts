@@ -2031,6 +2031,104 @@ test("a step's token reaches only its project's and areas' memory and notes, wri
     assert.deepEqual([late.status, late.json.code], [401, "memory.invalidStepToken"]);
 });
 
+test("a step queues and lists runs only of the workflows its project chose for its agents", async () => {
+    const { call, store } = await setup();
+    await store.addRepo("other", "main");
+    const definition: Workflow["definition"] = {
+        nodes: [
+            { id: "start", type: "start" },
+            { id: "ok", type: "gate.human", message: "{{task}}" },
+        ],
+        edges: [{ from: "start.next", to: "ok" }],
+    };
+    const approval = await store.createWorkflow({ name: "Approval", repo: "demo", definition });
+    const other = await store.createWorkflow({ name: "Other", repo: "demo", definition });
+    const foreign = await store.createWorkflow({ name: "Foreign", repo: "other", definition });
+
+    const patch = (agentWorkflows: unknown) =>
+        call("PATCH", "/api/repos/demo/settings", json, { agentWorkflows });
+    assert.equal((await patch([foreign.id])).json.code, "project.unknownAgentWorkflow");
+    assert.equal((await patch(["nope"])).json.code, "project.invalidAgentWorkflows");
+    const saved = await patch([approval.id]);
+    assert.deepEqual(
+        [saved.status, (saved.json.settings as { agentWorkflows: string[] }).agentWorkflows],
+        [200, [approval.id]],
+    );
+
+    const source = { task: null, run: "0123456789ab", node: "work", author: "a1b2c3d4e5f6" };
+    const token = issueStepToken({ repos: ["demo"], source, workflows: [approval.id] });
+    const step = { ...json, "x-olimp-step": token };
+    const queued = await call("POST", `/api/workflows/${approval.id}/run`, step, {
+        input: "Draft: the first e-mail",
+        title: "Approve: first e-mail",
+    });
+    assert.deepEqual(
+        [queued.status, queued.json.name, queued.json.input, queued.json.author],
+        [201, "Approve: first e-mail", "Draft: the first e-mail", source.author],
+    );
+    for (const id of [other.id, foreign.id]) {
+        const refused = await call("POST", `/api/workflows/${id}/run`, step, { input: "x" });
+        assert.deepEqual([refused.status, refused.json.code], [403, "run.stepWorkflowForbidden"]);
+    }
+    await call("POST", `/api/workflows/${other.id}/run`, json, { input: "not the step's" });
+    const runs = (await call("GET", "/api/workflow-runs", step)).json as unknown as {
+        name: string;
+        status: string;
+        answers: unknown[];
+    }[];
+    assert.deepEqual(
+        runs.map((r) => [r.name, r.status, r.answers]),
+        [["Approve: first e-mail", "queued", []]],
+    );
+    revokeStepToken(token);
+
+    const limited = issueStepToken({ repos: ["demo"], source, workflows: [approval.id] });
+    const again = { ...json, "x-olimp-step": limited };
+    for (let i = 0; i < 10; i++)
+        assert.equal(
+            (await call("POST", `/api/workflows/${approval.id}/run`, again, { input: "x" })).status,
+            201,
+        );
+    const over = await call("POST", `/api/workflows/${approval.id}/run`, again, { input: "x" });
+    assert.deepEqual([over.status, over.json.code], [429, "run.stepRunsLimit"]);
+    revokeStepToken(limited);
+
+    const memoryOnly = issueStepToken({ repos: ["demo"], source });
+    const refused = await call(
+        "POST",
+        `/api/workflows/${approval.id}/run`,
+        {
+            ...json,
+            "x-olimp-step": memoryOnly,
+        },
+        { input: "x" },
+    );
+    assert.deepEqual([refused.status, refused.json.code], [403, "memory.stepForbidden"]);
+    revokeStepToken(memoryOnly);
+});
+
+test("a run queued with a title is named by it", async () => {
+    const { call, store } = await setup();
+    const workflow = await store.createWorkflow({
+        name: "Approval",
+        repo: "demo",
+        definition: {
+            nodes: [
+                { id: "start", type: "start" },
+                { id: "ok", type: "gate.human", message: "{{task}}" },
+            ],
+            edges: [{ from: "start.next", to: "ok" }],
+        },
+    });
+    const named = await call("POST", `/api/workflows/${workflow.id}/run`, json, {
+        input: "x",
+        title: "Price list",
+    });
+    assert.equal(named.json.name, "Price list");
+    const plain = await call("POST", `/api/workflows/${workflow.id}/run`, json, { input: "x" });
+    assert.equal(plain.json.name, "Approval");
+});
+
 test("bad notes are refused with a code, in both languages", async () => {
     const { call } = await setup();
     const pl = { ...json, "accept-language": "pl" };

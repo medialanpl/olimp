@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { extname, join } from "node:path";
 import type { Servers } from "./agents.ts";
 import type { Config } from "./config.ts";
-import { MEMORY_SEARCH_HITS, MEMORY_SLUG_MAX } from "./limits.ts";
+import { MEMORY_SEARCH_HITS, MEMORY_SLUG_MAX, STEP_RUNS_MAX } from "./limits.ts";
 import type {
     MemoryKind,
     MemoryPage,
@@ -174,6 +174,9 @@ export const MEMORY_SERVER = "olimp-memory";
 export interface MemoryStep {
     repos: string[];
     source: NoteSource;
+    // Workflows of the step's project (repos[0]) it may queue runs of, and how many it queued.
+    workflows?: string[];
+    queued?: number;
 }
 
 // Only a token's hash is kept, in this process, never in the database.
@@ -190,14 +193,29 @@ export const stepOf = (token: string): MemoryStep | null => steps.get(digest(tok
 export const revokeStepToken = (token: string) => steps.delete(digest(token));
 
 // OLIMP's own MCP server in step mode: only the memory tools, signed with the step's token.
-export const memoryServers = (cfg: Config, token: string): Servers => ({
+// With `workflows`, it also has the tools that queue and list runs of the project's chosen ones.
+export const memoryServers = (cfg: Config, token: string, workflows = false): Servers => ({
     [MEMORY_SERVER]: {
         kind: "stdio",
         command: process.execPath,
         args: [MCP_SERVER_FILE],
-        env: { OLIMP_URL: `http://127.0.0.1:${cfg.port}`, OLIMP_STEP_TOKEN: token },
+        env: {
+            OLIMP_URL: `http://127.0.0.1:${cfg.port}`,
+            OLIMP_STEP_TOKEN: token,
+            ...(workflows && { OLIMP_STEP_WORKFLOWS: "1" }),
+        },
     },
 });
+
+// What the agent of a step learns about the workflows it may queue.
+export const workflowsRequest = (workflows: { id: string; name: string }[]) =>
+    workflows.length
+        ? `With olimp_queue_workflow_run of the ${MEMORY_SERVER} server you may queue runs of ` +
+          `these workflows of the project: ${workflows.map((w) => `${w.name} (${w.id})`).join(", ")}. ` +
+          "Queue one when your instructions ask for it, e.g. to put one draft before a person " +
+          "for approval; olimp_list_workflow_runs shows their runs, the answers people gave and " +
+          `what still waits. One step queues at most ${STEP_RUNS_MAX} runs.`
+        : "";
 
 export const memoryRequest = (repo: string, areas: string[]) =>
     `Project ${repo} has a knowledge base beside this repository's own files, reached with the ` +

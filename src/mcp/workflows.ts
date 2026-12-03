@@ -130,10 +130,15 @@ export function registerWorkflowTools(server: McpServer, call: Call): void {
         {
             description:
                 "Queue a run of the workflow now. input is the request for this run; every agent " +
-                "step reads it after its own instructions.",
-            inputSchema: { id, input: z.string().max(TASK_BODY_MAX).optional() },
+                "step reads it after its own instructions. title names this run in lists and " +
+                "notifications instead of the workflow's name.",
+            inputSchema: {
+                id,
+                input: z.string().max(TASK_BODY_MAX).optional(),
+                title: z.string().max(NAME_MAX).optional(),
+            },
         },
-        ({ id, input }) => call("POST", `/api/workflows/${id}/run`, { input }),
+        ({ id, input, title }) => call("POST", `/api/workflows/${id}/run`, { input, title }),
     );
     server.registerTool(
         "olimp_build_workflow",
@@ -251,5 +256,40 @@ export function registerWorkflowTools(server: McpServer, call: Call): void {
             inputSchema: { id: id.describe("Any run of the thread") },
         },
         ({ id }) => call("GET", `/api/workflow-runs/${id}/thread`),
+    );
+}
+
+// An agent step's own tools: runs of the workflows its project chose for its agents, nothing else.
+export function registerStepRunTools(server: McpServer, call: Call): void {
+    server.registerTool(
+        "olimp_queue_workflow_run",
+        {
+            description:
+                "Queue a run of one of the workflows this project lets its agents queue (your " +
+                "instructions name them), e.g. one that puts a draft before a person for approval. " +
+                "input is the run's request, which its steps and gates read; title names the run " +
+                "in lists and notifications. Replies with the run.",
+            inputSchema: {
+                workflow: id.describe("The workflow's id"),
+                input: z.string().min(1).max(TASK_BODY_MAX),
+                title: z.string().max(NAME_MAX).optional(),
+            },
+        },
+        ({ workflow, ...body }) => call("POST", `/api/workflows/${workflow}/run`, body),
+    );
+    server.registerTool(
+        "olimp_list_workflow_runs",
+        {
+            description:
+                "List the runs of the workflows this project lets its agents queue, newest first: " +
+                "status, title, request, what a waiting run asks, and the answers people gave at " +
+                "its gates and questions (port approve or reject, with their comment).",
+            inputSchema: { workflow: id.optional().describe("Only runs of this workflow") },
+        },
+        ({ workflow }) =>
+            call(
+                "GET",
+                workflow ? `/api/workflow-runs?workflow=${workflow}` : "/api/workflow-runs",
+            ),
     );
 }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AGENTS } from "../agents.ts";
 import {
     AGENT_CONFIG_MAX,
+    AGENT_WORKFLOWS_MAX,
     AREAS_MAX,
     COMMAND_MAX,
     COMMANDS_MAX,
@@ -118,7 +119,10 @@ export function registerProjectSettingsTools(server: McpServer, call: Call): voi
                 "upkeep (weaving and lint) runs; off, agents rely on the repository's own files " +
                 "(AGENTS.md, CLAUDE.md). areas: other projects whose memory is a knowledge area " +
                 "of this one (a company's or a person's): with memory on, its agent steps read " +
-                "and write their memory beside its own; replaces the list.",
+                "and write their memory beside its own; replaces the list. agentWorkflows: workflows of " +
+                "this project (ids) its agent steps may queue runs of with the olimp-memory " +
+                "server's olimp_queue_workflow_run, e.g. one whose gate asks a person to approve " +
+                "a draft; needs memory on; replaces the list.",
             inputSchema: {
                 repo,
                 instructions: z.string().max(INSTRUCTIONS_MAX).optional(),
@@ -145,6 +149,7 @@ export function registerProjectSettingsTools(server: McpServer, call: Call): voi
                     .array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/))
                     .max(AREAS_MAX)
                     .optional(),
+                agentWorkflows: z.array(id).max(AGENT_WORKFLOWS_MAX).optional(),
                 typeLabel: z.boolean().optional(),
                 prReview: z.boolean().optional(),
                 autoMergeLabel: z

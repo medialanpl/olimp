@@ -13,7 +13,13 @@ import {
 import type { Config } from "./config.ts";
 import { missingVariables, specOf, variablesOf } from "./integrations.ts";
 import { message } from "./jobs.ts";
-import { issueStepToken, memoryRequest, memoryServers, revokeStepToken } from "./memory.ts";
+import {
+    issueStepToken,
+    memoryRequest,
+    memoryServers,
+    revokeStepToken,
+    workflowsRequest,
+} from "./memory.ts";
 import { type Streamed, shellQuote, stream } from "./proc.ts";
 import { projectEnv } from "./project.ts";
 import type { Pull } from "./reviews.ts";
@@ -314,12 +320,26 @@ export async function runAgent(
             ? await installSkill(store, cfg, step.skill, tree, user.home ?? cfg.installationHome)
             : null;
         const areas: string[] = [];
+        const queueable: { id: string; name: string }[] = [];
         // An agent that takes no MCP servers gets no knowledge base rather than a failed step.
         if (project?.settings.memory && AGENT_SPECS[step.agent].mcp) {
             for (const area of project.settings.areas)
                 if (area !== source.repo && (await store.repo(area))) areas.push(area);
-            memoryToken = issueStepToken({ repos: [source.repo, ...areas], source });
-            Object.assign(servers, memoryServers(cfg, memoryToken));
+            // Only the chosen workflows that are still this project's, and never from a step of a
+            // run of one of them, so that queued runs cannot queue more of themselves.
+            const within = source.run ? (await store.run(source.run))?.workflow : undefined;
+            const chain = within !== undefined && project.settings.agentWorkflows.includes(within);
+            for (const id of chain ? [] : project.settings.agentWorkflows) {
+                const workflow = await store.workflow(id);
+                if (workflow?.repo === source.repo)
+                    queueable.push({ id: workflow.id, name: workflow.name });
+            }
+            memoryToken = issueStepToken({
+                repos: [source.repo, ...areas],
+                source,
+                workflows: queueable.map((w) => w.id),
+            });
+            Object.assign(servers, memoryServers(cfg, memoryToken, queueable.length > 0));
         }
         const commands = [...(project?.commands ?? []), ...(step.commands ?? [])];
         const attached =
@@ -334,7 +354,11 @@ export async function runAgent(
             files,
             await globalInstructions(store),
             project?.settings.instructions ?? "",
-            memoryToken ? memoryRequest(source.repo, areas) : "",
+            memoryToken
+                ? [memoryRequest(source.repo, areas), workflowsRequest(queueable)]
+                      .filter(Boolean)
+                      .join("\n\n")
+                : "",
         );
         const call = runner.call(text, tree, servers, env, commands, {
             model:

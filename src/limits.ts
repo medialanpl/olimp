@@ -28,6 +28,9 @@ export const ISSUE_LABEL_MAX = 50;
 export const PR_LABELS_MAX = 10;
 // Knowledge areas a project shares its memory with.
 export const AREAS_MAX = 5;
+// Workflows a project's agent steps may queue, and runs one step may queue.
+export const AGENT_WORKFLOWS_MAX = 10;
+export const STEP_RUNS_MAX = 10;
 export const WORKTREE_SCRIPTS_MAX = 20;
 export const SCRIPT_MAX = 32 * 1024;
 export const SCRIPT_NAME_MAX = 120;

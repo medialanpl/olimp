@@ -445,6 +445,17 @@ them, run as through the panel with the step as the source of every write; anyth
 changed meanwhile refuses it (`memory.pageConflict`, `memory.sectionConflict`) and the agent reads
 again. In a workflow the next step reads what the steps before it wrote.
 
+**Runs an agent queues.** A project's `settings.agentWorkflows` names workflows of its own that its
+agent steps may queue, e.g. one whose gate asks a person to approve a draft. `runAgent` maps the
+step token to those that still belong to the project (none for a step of a run of one of them, so
+queued runs never queue more), sets `OLIMP_STEP_WORKFLOWS=1` on the
+`olimp-memory` server, which then also registers `olimp_queue_workflow_run` and
+`olimp_list_workflow_runs`, and names the workflows in the prompt. `stepMemoryRoute` answers
+`POST /api/workflows/:id/run` for those workflows only (`run.stepWorkflowForbidden`, 403), at most
+`STEP_RUNS_MAX` per step (`run.stepRunsLimit`, 429), authored by the step's author, and
+`GET /api/workflow-runs` with their runs and the answers given at their gates and questions. A
+step without chosen workflows gets neither tool and both routes stay `memory.stepForbidden`.
+
 **Upkeep.** The built-in automations weave unwoven notes into sections (`weave`, the oldest notes
 first through `olimp_list_unwoven_notes` with `oldest: true`) and check the memory's health
 (`lint`); their prompts and the one of a source's ingest task (below) work only through the tools

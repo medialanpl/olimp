@@ -108,8 +108,12 @@ export async function workflowsRoute(
     const workflow = flow && (await store.workflow(flow[1] as string));
     if (flow && workflow) {
         if (flow[2] && method === "POST") {
-            const input = text((await readJson(req)).input, "input", TASK_BODY_MAX, false);
-            return [201, await store.createRun(workflow, null, author, null, input || null)];
+            const body = await readJson(req);
+            const input = text(body.input, "input", TASK_BODY_MAX, false);
+            // A run's own name tells it apart from the workflow's other runs in lists and alerts.
+            const title = text(body.title ?? "", "title", NAME_MAX, false);
+            const template = title ? { ...workflow, name: title } : workflow;
+            return [201, await store.createRun(template, null, author, null, input || null)];
         }
         if (!flow[2] && method === "GET") return [200, workflow];
         if (!flow[2] && method === "PATCH") {

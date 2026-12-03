@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, repoPath } from "@/lib/api";
 import { useFormat } from "@/lib/format";
-import { keys, useRepos, useRepoWrite, useWebhooks } from "@/lib/queries";
+import { keys, useRepos, useRepoWrite, useWebhooks, useWorkflows } from "@/lib/queries";
 import type { Repo } from "@/lib/types";
 import { Section, useIsAdmin } from "@/pages/project/shared";
 import { Toggle } from "@/pages/project/tasks";
@@ -130,9 +130,54 @@ function KnowledgeBase({ repo }: { repo: Repo }) {
                         <p className="text-sm text-muted-foreground">{t("repo.areasNone")}</p>
                     )}
                     <FormError error={write.error} />
+                    <AgentWorkflows repo={repo} />
                 </div>
             )}
         </Section>
+    );
+}
+
+// The workflows its agent steps may queue runs of, e.g. one whose gate asks for an approval.
+function AgentWorkflows({ repo }: { repo: Repo }) {
+    const t = useTranslations("web");
+    const workflows = useWorkflows();
+    const write = useRepoWrite(repo.id);
+    const own = (workflows.data ?? []).filter((w) => w.repo === repo.id);
+    const chosen = repo.settings.agentWorkflows;
+    const toggle = (id: string, on: boolean) =>
+        write.mutate({
+            method: "PATCH",
+            path: "settings",
+            body: { agentWorkflows: on ? [...chosen, id] : chosen.filter((w) => w !== id) },
+        });
+    return (
+        <div className="space-y-2 pt-4">
+            <p className="text-sm font-medium">{t("repo.agentWorkflowsTitle")}</p>
+            <p className="text-sm text-muted-foreground">{t("repo.agentWorkflowsHint")}</p>
+            {workflows.isPending ? (
+                <Loading>
+                    <Skeleton className="h-5 w-64 max-w-full" />
+                </Loading>
+            ) : own.length ? (
+                <ul className="grid gap-2 sm:grid-cols-2">
+                    {own.map((workflow) => (
+                        <li key={workflow.id}>
+                            <Label className="font-normal">
+                                <Checkbox
+                                    checked={chosen.includes(workflow.id)}
+                                    disabled={write.isPending}
+                                    onCheckedChange={(on) => toggle(workflow.id, on === true)}
+                                />
+                                {workflow.name}
+                            </Label>
+                        </li>
+                    ))}
+                </ul>
+            ) : (
+                <p className="text-sm text-muted-foreground">{t("repo.agentWorkflowsNone")}</p>
+            )}
+            <FormError error={write.error} />
+        </div>
     );
 }
 
