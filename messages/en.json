@@ -869,6 +869,10 @@
             "notVisited": "The run has not reached this node.",
             "openWorkflow": "Open workflow",
             "partOf": "Sub-run of {id}",
+            "answer": {
+                "approved": "Approved",
+                "rejected": "Rejected"
+            },
             "wait": {
                 "gate": "Waiting for your approval",
                 "ask": "The workflow asks you",

@@ -235,6 +235,10 @@ test("archiving a task closes its terminals; a removed worktree has none to open
     await store.update(task.id, { status: "done" });
     assert.equal((await call("PUT", `/api/tasks/${task.id}/archive`, {})).status, 200);
     assert.deepEqual((await call("GET", base)).json.sessions, []);
+    // Before the second setup: on a shared MySQL database it registers "kit" again, as a git repo.
+    const other = await store.createTask({ repo: "kit", title: "Shell", body: "" });
+    const shell = await call("POST", `/api/tasks/${other.id}/terminals`, { shell: "/bin/no" });
+    assert.deepEqual([shell.status, shell.json.code], [400, "terminal.unknownShell"]);
 
     const git = await setup(true);
     const tree = await git.store.createTask({
@@ -245,9 +249,6 @@ test("archiving a task closes its terminals; a removed worktree has none to open
     });
     const gone = await git.call("POST", `/api/tasks/${tree.id}/terminals`, {});
     assert.deepEqual([gone.status, gone.json.code], [409, "terminal.noFolder"]);
-    const other = await store.createTask({ repo: "kit", title: "Shell", body: "" });
-    const shell = await call("POST", `/api/tasks/${other.id}/terminals`, { shell: "/bin/no" });
-    assert.deepEqual([shell.status, shell.json.code], [400, "terminal.unknownShell"]);
 });
 
 test("a thread's Claude session can be taken over from its folder", async () => {

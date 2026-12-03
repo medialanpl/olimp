@@ -57,11 +57,13 @@ export function UserTurn({
     text,
     author: authorId,
     createdAt,
+    lead,
     children,
 }: {
     text: string;
     author: string | null;
     createdAt: string;
+    lead?: ReactNode;
     children?: ReactNode;
 }) {
     const t = useTranslations("web");
@@ -72,12 +74,15 @@ export function UserTurn({
     return (
         <div className="flex flex-col items-end gap-1.5 pl-10">
             <div className="max-w-full rounded-2xl rounded-tr-md bg-muted px-4 py-3">
-                <div className={cn("relative", long && !whole && "max-h-48 overflow-hidden")}>
-                    <Markdown>{text}</Markdown>
-                    {long && !whole && (
-                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-muted to-transparent" />
-                    )}
-                </div>
+                {lead}
+                {text && (
+                    <div className={cn("relative", long && !whole && "max-h-48 overflow-hidden")}>
+                        <Markdown>{text}</Markdown>
+                        {long && !whole && (
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-muted to-transparent" />
+                        )}
+                    </div>
+                )}
                 <p className="mt-1.5 text-right text-xs text-muted-foreground">
                     {author(authorId)} · {format.dateTime(createdAt)}
                 </p>

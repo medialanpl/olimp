@@ -1,5 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertCircleIcon, GitBranchIcon, StepForwardIcon, WorkflowIcon } from "lucide-react";
+import {
+    AlertCircleIcon,
+    CheckIcon,
+    GitBranchIcon,
+    StepForwardIcon,
+    WorkflowIcon,
+    XIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
@@ -118,10 +125,42 @@ function AgentStep({
     );
 }
 
+const isAnswered = (step: Step) =>
+    (step.type === "gate.human" && (step.port === "approve" || step.port === "reject")) ||
+    (step.type === "ask-user" && step.port === "answered");
+
+// The answer that let the run go on, as the person's own turn; a gate logs "<answer>: <comment>".
+function AnswerTurn({ run, step }: { run: WorkflowRun; step: Step }) {
+    const t = useTranslations("web");
+    const gate = step.type === "gate.human";
+    const approved = step.port === "approve";
+    return (
+        <UserTurn
+            text={gate ? step.log.replace(/^(approve|reject)(: )?/, "") : step.log}
+            author={step.answeredBy ?? run.author}
+            createdAt={step.finishedAt ?? step.startedAt}
+            lead={
+                gate && (
+                    <p
+                        className={cn(
+                            "mb-1 flex items-center gap-1.5 text-sm font-medium",
+                            approved ? "text-constructive" : "text-destructive",
+                        )}
+                    >
+                        {approved ? <CheckIcon className="size-4" /> : <XIcon className="size-4" />}
+                        {t(approved ? "runs.answer.approved" : "runs.answer.rejected")}
+                    </p>
+                )
+            }
+        />
+    );
+}
+
 // Checks, conditions, gates and git steps read as one line between the agents' turns.
 function NodeStep({ run, step }: { run: WorkflowRun; step: Step }) {
     const nodeTitle = useNodeTitle();
     const node = nodeById(run.definition, step.node);
+    const answered = isAnswered(step);
     return (
         <div className="space-y-2 pl-11">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -131,12 +170,13 @@ function NodeStep({ run, step }: { run: WorkflowRun; step: Step }) {
                 {node && <span>{nodeTitle(node.type)}</span>}
                 <StepFacts step={step} />
             </div>
-            {step.log.trim() && (
+            {answered && <AnswerTurn run={run} step={step} />}
+            {!answered && step.log.trim() && (
                 <p className="line-clamp-3 whitespace-pre-wrap break-words text-xs text-muted-foreground">
                     {step.log}
                 </p>
             )}
-            {step.error && (
+            {!answered && step.error && (
                 <p className="whitespace-pre-wrap break-words font-mono text-xs text-destructive">
                     {step.error}
                 </p>

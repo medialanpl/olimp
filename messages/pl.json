@@ -869,6 +869,10 @@
             "notVisited": "Run nie dotarł do tego węzła.",
             "openWorkflow": "Otwórz workflow",
             "partOf": "Podrun {id}",
+            "answer": {
+                "approved": "Zaakceptowano",
+                "rejected": "Odrzucono"
+            },
             "wait": {
                 "gate": "Czeka na Twoją akceptację",
                 "ask": "Workflow ma pytanie",

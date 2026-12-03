@@ -1052,7 +1052,8 @@ request, status and the answer of its last agent step); nodes do not resume the 
 sessions. The thread's pull request becomes the continuation's `prUrl`, so a `github.draft-pr`
 node pushes the new commits to it instead of opening another. A retry of a continuation stays in
 its thread. The run page's Conversation shows the whole thread (`GET …/thread`) with a composer
-below it; the lists keep one entry per run.
+below it; the answer given at a gate or question reads there as that person's own turn (the step
+keeps `answeredBy`). The lists keep one entry per run.
 
 ## Composer: models, attachments and variants
 

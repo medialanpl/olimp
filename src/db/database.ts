@@ -337,6 +337,7 @@ export interface Step extends Partial<Usage> {
     port?: string | null;
     // Subtasks and runs it started.
     children?: Child[];
+    answeredBy?: string | null;
 }
 
 export interface Child {

@@ -1337,7 +1337,7 @@ test("a gate parks the run with its worktree until someone answers, then the run
     assert.equal((await projectWorktrees(cfg, repo)).find((t) => t.id === queued.id)?.active, true);
     assert.equal(await store.nextJob(), undefined);
 
-    assert.equal(await answerRun(store, waiting, "approve", "Go", null), true);
+    assert.equal(await answerRun(store, waiting, "approve", "Go", "u1"), true);
     assert.equal(await answerRun(store, waiting, "reject", null, null), false);
     const resumed = await again(store, queued.id);
     assert.equal(resumed.status, "queued");
@@ -1353,6 +1353,7 @@ test("a gate parks the run with its worktree until someone answers, then the run
         ],
     );
     assert.equal(done.state?.outputs.gate?.comment, "Go");
+    assert.equal(done.steps[1]?.answeredBy, "u1");
     assert.equal(done.state?.wait, null);
     // The change of the step before the gate is in the pull request's branch.
     const file = await run("git", ["-C", bare, "show", `olimp/${queued.id}:CHANGED.md`]);

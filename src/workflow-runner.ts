@@ -666,6 +666,7 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
             const out = await settle(walk, node, resumed);
             if ("wait" in out) throw new Error(`node ${node.id} cannot wait twice`);
             finish(step, out);
+            if (resumed.answer !== undefined) step.answeredBy = resumed.answeredBy ?? null;
             // A fork leaves from its join, whose port is not one of the fork's.
             if (out.from) step.port = null;
             at = advance(def, out.from ?? node.id, out.port, state.loops);
