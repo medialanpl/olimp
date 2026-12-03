@@ -96,6 +96,8 @@
         "notFinished": "Uruchomienie workflow {run} ma jeszcze stan {status}: ponów je, gdy się zakończy.",
         "notCancellable": "Uruchomienia workflow {run} nie można anulować: ma stan {status}.",
         "notAsking": "Uruchomienie workflow {run} nie czeka na odpowiedź.",
+        "stepWorkflowForbidden": "Ten krok może uruchamiać tylko workflowy, które projekt udostępnił swoim agentom ({workflows}), nie {workflow}.",
+        "stepRunsLimit": "Ten krok uruchomił już {max} workflowów, swój limit.",
         "notResumable": "Uruchomienia workflow {run} nie da się wznowić: ma stan {status}, a wznawia się tylko uruchomienie, którego ostatni krok się nie udał.",
         "threadBusy": "Uruchomienie workflow {run} z tego wątku ma jeszcze stan {status}: kontynuuj, gdy się zakończy.",
         "invalidAnswer": "Bramka przyjmuje odpowiedź approve albo reject, nie {answer}."
@@ -286,7 +288,9 @@
         "invalidLabel": "Etykieta ma od 1 do {max} znaków, bez przecinka.",
         "invalidLabels": "Najwyżej {count} etykiet.",
         "invalidAreas": "areas: oczekiwana lista najwyżej {max} identyfikatorów projektów.",
-        "unknownArea": "{area} nie może być obszarem wiedzy projektu {repo}: musi to być inny zarejestrowany projekt."
+        "unknownArea": "{area} nie może być obszarem wiedzy projektu {repo}: musi to być inny zarejestrowany projekt.",
+        "invalidAgentWorkflows": "agentWorkflows: oczekiwana lista najwyżej {max} identyfikatorów workflowów.",
+        "unknownAgentWorkflow": "Workflow {workflow} nie należy do projektu {repo}."
     },
     "github": {
         "localProject": "Projekt {repo} nie jest na GitHubie.",
@@ -1466,6 +1470,9 @@
             "areasTitle": "Obszary wiedzy",
             "areasHint": "Inne projekty, których pamięć jest wspólną wiedzą tego projektu, np. firmy albo osoby. Kroki agentów tutaj sięgają do tej pamięci tymi samymi narzędziami, obok pamięci projektu.",
             "areasNone": "Nie ma jeszcze innego projektu: dodaj np. folder na wiedzę firmy, żeby dzielić jego pamięć.",
+            "agentWorkflowsTitle": "Workflowy, które agenci mogą uruchamiać",
+            "agentWorkflowsHint": "Kroki agentów tego projektu mogą uruchamiać zaznaczone workflowy i czytać odpowiedzi z ich bramek, np. workflow, którego bramka prosi o akceptację szkicu. Do niczego innego w OLIMP nie sięgają.",
+            "agentWorkflowsNone": "Ten projekt nie ma jeszcze workflowów.",
             "initGit": "Załóż gita",
             "initGitTitle": "Załóż gita w {folder}",
             "initGitHint": "Z gitem folder dostaje historię, a każde zadanie własną gałąź. OLIMP robi pierwszy commit plików w obecnym stanie, bez node_modules i plików .env, i niczego nigdzie nie wysyła."

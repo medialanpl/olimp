@@ -183,7 +183,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/repos/:id/branches` | `{base, branches}`: the project's branches (local and origin's, without `olimp/*`) and its base; `repo.noGit` for a folder without git |
 | `POST /api/repos/:id/branches` `{name}` | create a local branch from the base (origin's for a project on GitHub) without checking it out or pushing it; `{base, branches}` as above (`repo.invalidBranch` for a name git refuses or one under `olimp/`, `repo.branchExists`) |
 | `PUT /api/repos/:id/branch` `{branch}` | set the base: new tasks start from it and their pull requests target it (`repo.unknownBranch`) |
-| `PATCH /api/repos/:id/settings` `{instructions?, workspace?, keepWorktrees?, worktreeScripts?, defaultSkill?, teamSkills?, draftPr?, prLabels?, typeLabel?, prReview?, autoMergeLabel?, memory?, areas?}` | the project's own settings, see [Project settings](#project-settings); `prReview` only for a project on GitHub (`github.localProject`), with `prReviewAuthor` set to the caller who turns it on; `autoMergeLabel` and `worktreeScripts` admin only; `memory`: the knowledge base, off by default (see [Repository memory](#repository-memory)); `areas`: up to 5 other projects whose memory is a knowledge area of this one (`project.unknownArea`) |
+| `PATCH /api/repos/:id/settings` `{instructions?, workspace?, keepWorktrees?, worktreeScripts?, defaultSkill?, teamSkills?, draftPr?, prLabels?, typeLabel?, prReview?, autoMergeLabel?, memory?, areas?, agentWorkflows?}` | the project's own settings, see [Project settings](#project-settings); `prReview` only for a project on GitHub (`github.localProject`), with `prReviewAuthor` set to the caller who turns it on; `autoMergeLabel` and `worktreeScripts` admin only; `memory`: the knowledge base, off by default (see [Repository memory](#repository-memory)); `areas`: up to 5 other projects whose memory is a knowledge area of this one (`project.unknownArea`); `agentWorkflows`: up to 10 workflows of the project its agent steps may queue (`project.unknownAgentWorkflow`, see [Runs an agent queues](#runs-an-agent-queues)) |
 | `GET /api/repos/:id/github/issues`, `…/github/prs` | the project's open issues or pull requests on GitHub (up to 100) with their labels and colors (`github.localProject` for a project not on GitHub, `github.unavailable` when `gh` fails) |
 | `GET /api/repos/:id/github/issues/:n`, `…/github/prs/:n` | one with its body and comments; a pull request also with `merge`: GitHub's `status`, `ready` (a person may merge), `auto` (every check passed, at least one ran), `headSha`, the repository's `methods` and each check |
 | `POST /api/repos/:id/github/prs/:n/merge` `{method, sha}` | merge with the installation's `gh` login, pinned to the head commit read before (`github.mergeRefused` when GitHub refuses, e.g. a newer commit); admin only |
@@ -227,7 +227,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/workflows`, `POST /api/workflows` `{name, description?, repo, definition}` | list, create |
 | `POST /api/workflows/build` `{repo, request}` | the project's agent plans a workflow from the request: `{name, description, definition}`, not saved; `workflow.buildFailed` when it could not |
 | `GET`, `PATCH`, `DELETE /api/workflows/:id` | read, change (any of the fields), delete (refused with `workflow.inUse` while an automation uses it) |
-| `POST /api/workflows/:id/run` `{input?}` | queue a run now; `input` is the request every agent step reads after its own instructions |
+| `POST /api/workflows/:id/run` `{input?, title?}` | queue a run now; `input` is the request every agent step reads after its own instructions, `title` names the run in lists and notifications instead of the workflow's name |
 | `GET /api/workflow-runs`, `GET /api/workflow-runs/:id` | recent runs; one run with its definition, the state of every step (an agent step also with its `agent` and usage) and the usage of all its steps; `run.notFound` if there is none |
 | `GET /api/workflow-runs/:id/trace`, `POST …/cancel`, `POST …/retry` | the events of every agent step with its `node`; cancel (a waiting run also cancels the subtasks it waits for); queue again with the definition it ran with |
 | `POST /api/workflow-runs/:id/resume` | a run whose last step failed is queued again in place and goes on from that step with the outputs, loop counters and sessions of the steps before it, in its kept worktree or one made again from its branch (files outside git are then gone); `run.notResumable` otherwise |
@@ -587,6 +587,25 @@ name nodes, at most 50 nodes. Definitions saved before the graph editor are read
 A run copies the workflow's name, repository and definition when it is queued, so editing or
 deleting the workflow does not change runs already queued. Tasks and workflow runs share one
 queue: oldest first.
+
+### Runs an agent queues
+
+A project can let its agent steps queue runs of chosen workflows of its own (`agentWorkflows` in
+its settings, the knowledge base on): typically one whose `gate.human` or `ask-user` puts a draft
+or a question before a person, so that an agent working on its own asks for each approval
+separately and the project's `waiting` webhook tells that person. The step's `olimp-memory` server
+then also has `olimp_queue_workflow_run` (`{workflow, input, title?}`, at most 10 runs a step,
+`run.stepRunsLimit`; any other workflow is `run.stepWorkflowForbidden`) and
+`olimp_list_workflow_runs`: the runs of those workflows, newest first, with what a waiting run asks
+and the answers given at its gates and questions (the port, `approve` or `reject`, and the
+comment). The steps of those workflows' own runs get neither tool, so a queued run never queues
+more. A queued run is authored by the step's author, like the step itself. The prompt names
+the workflows; the step reaches nothing else in OLIMP.
+
+```sh
+curl -s -X PATCH localhost:4850/api/repos/name/settings -H 'content-type: application/json' \
+  -d '{"agentWorkflows":["<workflow id>"]}'
+```
 
 ### Notes
 

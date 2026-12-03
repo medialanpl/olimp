@@ -4,6 +4,7 @@ import type { Config } from "./config.ts";
 import { HttpError } from "./http.ts";
 import { variablesOf } from "./integrations.ts";
 import {
+    AGENT_WORKFLOWS_MAX,
     AREAS_MAX,
     INSTRUCTIONS_MAX,
     ISSUE_LABEL_MAX,
@@ -65,6 +66,9 @@ export interface RepoSettings {
     memory: boolean;
     // Projects whose memory is a knowledge area of this one: its agent steps read and write it too.
     areas: string[];
+    // Workflows of this project its agent steps may queue runs of (with the knowledge base on),
+    // e.g. one that asks a person to approve a draft.
+    agentWorkflows: string[];
 }
 
 export const noSettings = (): RepoSettings => ({
@@ -82,6 +86,7 @@ export const noSettings = (): RepoSettings => ({
     autoMergeLabel: null,
     memory: false,
     areas: [],
+    agentWorkflows: [],
 });
 
 function flagOf(value: unknown, field: string): boolean {
@@ -221,6 +226,16 @@ export function settingsPatch(current: RepoSettings, body: Record<string, unknow
         )
             throw new HttpError(400, "project.invalidAreas", { max: AREAS_MAX });
         next.areas = [...new Set(body.areas as string[])];
+    }
+    // The caller checks that each is a workflow of this project.
+    if (body.agentWorkflows !== undefined) {
+        if (
+            !Array.isArray(body.agentWorkflows) ||
+            body.agentWorkflows.length > AGENT_WORKFLOWS_MAX ||
+            !body.agentWorkflows.every((w) => typeof w === "string" && /^[0-9a-f]{12}$/.test(w))
+        )
+            throw new HttpError(400, "project.invalidAgentWorkflows", { max: AGENT_WORKFLOWS_MAX });
+        next.agentWorkflows = [...new Set(body.agentWorkflows as string[])];
     }
     return next;
 }

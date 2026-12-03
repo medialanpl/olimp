@@ -101,6 +101,14 @@ export async function projectSettingsRoute(
                 for (const area of body.areas === undefined ? [] : settings.areas)
                     if (area === id || !(await store.repo(area)))
                         throw new HttpError(400, "project.unknownArea", { repo: id, area });
+                for (const workflow of body.agentWorkflows === undefined
+                    ? []
+                    : settings.agentWorkflows)
+                    if ((await store.workflow(workflow))?.repo !== id)
+                        throw new HttpError(400, "project.unknownAgentWorkflow", {
+                            repo: id,
+                            workflow,
+                        });
                 if (body.worktreeScripts !== undefined)
                     await checkScripts(settings.worktreeScripts);
                 if (settings.prReview && !repo.settings.prReview) {
