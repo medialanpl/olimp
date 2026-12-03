@@ -18,7 +18,7 @@ import { ensureSandbox } from "../src/clones.ts";
 import { loadConfig } from "../src/config.ts";
 import { must } from "../src/proc.ts";
 import { noSettings, projectEnv, settingsFrom } from "../src/project.ts";
-import { notifyJob } from "../src/webhooks.ts";
+import { notifyJob, plainExcerpt } from "../src/webhooks.ts";
 import { openStore } from "./fixtures.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "olimp-project-")));
@@ -388,8 +388,13 @@ test("an ntfy webhook posts to its server's root with the topic and its sealed t
         assert.equal(sent[0]?.url, "https://ntfy.example/ntfy/");
         assert.equal(sent[0]?.headers.authorization, "Bearer tk_secret");
         const { message, click, ...rest } = sent[0]?.body ?? {};
-        assert.deepEqual(rest, { topic: "olimp-x7", title: "OLIMP", tags: ["x"], priority: 4 });
-        assert.match(String(message), /^❌ site: “Ship it” failed\. http.*\ntests failed$/);
+        assert.deepEqual(rest, {
+            topic: "olimp-x7",
+            title: "❌ site: “Ship it” failed.",
+            tags: ["x"],
+            priority: 4,
+        });
+        assert.equal(message, "tests failed");
         assert.match(String(click), new RegExp(`/tasks/${task.id}$`));
 
         const kept = await call("PATCH", `/api/repos/site/webhooks/${id}`, { name: "Mine" });
@@ -584,4 +589,23 @@ test("settings saved with plain setup commands read back as setup scripts", () =
     });
     assert.equal(settings.draftPr, true);
     assert.equal("setupCommands" in settings, false);
+});
+
+test("an ntfy notification shows a gate's Markdown as a short plain excerpt", () => {
+    const markdown = [
+        "## Price list",
+        "",
+        "**What:** a [[pricing]] proposal, see [the page](https://x.example).",
+        "",
+        "| Plan | Price |",
+        "|---|---|",
+        "| Care | 149 |",
+        "",
+        "- `one` point",
+    ].join("\n");
+    assert.equal(
+        plainExcerpt(markdown, "Price list"),
+        "What: a pricing proposal, see the page.\none point",
+    );
+    assert.equal(plainExcerpt("x".repeat(400)).length, 280);
 });
