@@ -35,6 +35,7 @@ export {
     nodeById,
     OPTIONS_MAX,
     OUTPUT_OPS,
+    ownWords,
     portsOf,
     promptReviewers,
     splitFrom,

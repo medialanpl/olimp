@@ -9,8 +9,9 @@ import {
     TimerIcon,
     XIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslations } from "use-intl";
+import { CATEGORY_TONE, toneOf } from "@/components/flow/graph";
 import { Markdown } from "@/components/markdown";
 import { FormError } from "@/components/page";
 import { ChildLink } from "@/components/run/steps";
@@ -18,10 +19,59 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { labelOf, nodeById } from "@/lib/flow";
+import { labelOf, nodeById, ownWords } from "@/lib/flow";
 import { useFormat } from "@/lib/format";
 import { keys } from "@/lib/queries";
-import type { RunWait, WorkflowRun } from "@/lib/types";
+import type { NodeType, RunWait, WorkflowRun } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+// A step a person decides on, framed as its node is in the workflow editor.
+export function NodeCard({
+    type,
+    icon,
+    title,
+    meta,
+    aside,
+    live,
+    children,
+}: {
+    type: NodeType | undefined;
+    icon: ReactNode;
+    title: ReactNode;
+    meta: ReactNode;
+    aside?: ReactNode;
+    live?: boolean;
+    children?: ReactNode;
+}) {
+    const tone = type ? toneOf(type) : CATEGORY_TONE.flow;
+    return (
+        <section
+            aria-live={live ? "polite" : undefined}
+            className={cn(
+                "relative space-y-4 overflow-hidden rounded-2xl border bg-card p-4 pt-5 shadow-sm sm:p-5 sm:pt-6",
+                tone.card,
+            )}
+        >
+            <span aria-hidden className={cn("absolute inset-x-0 top-0 h-1", tone.bar)} />
+            <div className="flex items-center gap-3">
+                <span
+                    className={cn(
+                        "flex size-10 shrink-0 items-center justify-center rounded-xl [&_svg]:size-4",
+                        tone.tile,
+                    )}
+                >
+                    {icon}
+                </span>
+                <div className="min-w-0 flex-1">
+                    <h2 className="font-semibold">{title}</h2>
+                    <p className="truncate text-xs text-muted-foreground">{meta}</p>
+                </div>
+                {aside}
+            </div>
+            {children}
+        </section>
+    );
+}
 
 export function WaitCard({ run, wait }: { run: WorkflowRun; wait: RunWait }) {
     const t = useTranslations("web");
@@ -40,29 +90,33 @@ export function WaitCard({ run, wait }: { run: WorkflowRun; wait: RunWait }) {
             {t("runs.wait.until", { when: format.dateTime(wait.until) })}
         </p>
     ) : null;
-    const head = (icon: React.ReactNode, title: string) => (
-        <div className="flex items-center gap-2">
-            <span className="flex size-8 items-center justify-center rounded-xl bg-info/10 text-info [&_svg]:size-4">
-                {icon}
-            </span>
-            <div className="min-w-0">
-                <h2 className="font-semibold">{title}</h2>
-                <p className="truncate text-xs text-muted-foreground">
-                    {node ? labelOf(node) : wait.node} ·{" "}
-                    {t("runs.wait.since", { when: format.relative(wait.since) })}
-                </p>
-            </div>
-        </div>
-    );
+    const question = wait.question
+        ? ownWords(run.definition, run.state?.outputs ?? {}, wait.question)
+        : "";
+    const [icon, title] =
+        wait.kind === "gate"
+            ? [<HandIcon key="icon" />, t("runs.wait.gate")]
+            : wait.kind === "ask"
+              ? [<MessageCircleQuestionIcon key="icon" />, t("runs.wait.ask")]
+              : wait.kind === "ci"
+                ? [<TimerIcon key="icon" />, t("runs.wait.ci", { pr: wait.pr ?? "" })]
+                : [
+                      <SquareStackIcon key="icon" />,
+                      t(wait.mode === "any" ? "runs.wait.childrenAny" : "runs.wait.childrenAll", {
+                          count: wait.children?.length ?? 0,
+                      }),
+                  ];
     return (
-        <section
-            aria-live="polite"
-            className="space-y-4 rounded-2xl border border-info/40 bg-info/5 p-4 sm:p-5"
+        <NodeCard
+            type={node?.type}
+            icon={icon}
+            title={title}
+            meta={`${node ? labelOf(node) : wait.node} · ${t("runs.wait.since", { when: format.relative(wait.since) })}`}
+            live
         >
             {wait.kind === "gate" ? (
                 <>
-                    {head(<HandIcon />, t("runs.wait.gate"))}
-                    {wait.question ? <Markdown>{wait.question}</Markdown> : null}
+                    {question ? <Markdown>{question}</Markdown> : null}
                     <Textarea
                         value={comment}
                         onChange={(e) => setComment(e.target.value)}
@@ -102,8 +156,7 @@ export function WaitCard({ run, wait }: { run: WorkflowRun; wait: RunWait }) {
                 </>
             ) : wait.kind === "ask" ? (
                 <>
-                    {head(<MessageCircleQuestionIcon />, t("runs.wait.ask"))}
-                    {wait.question ? <Markdown>{wait.question}</Markdown> : null}
+                    {question ? <Markdown>{question}</Markdown> : null}
                     {wait.options?.length ? (
                         <div className="flex flex-wrap gap-2">
                             {wait.options.map((option) => (
@@ -142,7 +195,6 @@ export function WaitCard({ run, wait }: { run: WorkflowRun; wait: RunWait }) {
                 </>
             ) : wait.kind === "ci" ? (
                 <>
-                    {head(<TimerIcon />, t("runs.wait.ci", { pr: wait.pr ?? "" }))}
                     {run.prUrl ? (
                         <a
                             href={run.prUrl}
@@ -157,23 +209,15 @@ export function WaitCard({ run, wait }: { run: WorkflowRun; wait: RunWait }) {
                     {until}
                 </>
             ) : (
-                <>
-                    {head(
-                        <SquareStackIcon />,
-                        t(wait.mode === "any" ? "runs.wait.childrenAny" : "runs.wait.childrenAll", {
-                            count: wait.children?.length ?? 0,
-                        }),
-                    )}
-                    <ul className="grid gap-2 sm:grid-cols-2">
-                        {(wait.children ?? []).map((child) => (
-                            <li key={child.id}>
-                                <ChildLink child={child} />
-                            </li>
-                        ))}
-                    </ul>
-                </>
+                <ul className="grid gap-2 sm:grid-cols-2">
+                    {(wait.children ?? []).map((child) => (
+                        <li key={child.id}>
+                            <ChildLink child={child} />
+                        </li>
+                    ))}
+                </ul>
             )}
             <FormError error={send.error} />
-        </section>
+        </NodeCard>
     );
 }

@@ -3,6 +3,7 @@ import {
     AlertCircleIcon,
     CheckIcon,
     GitBranchIcon,
+    HandIcon,
     StepForwardIcon,
     WorkflowIcon,
     XIcon,
@@ -11,14 +12,16 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 import { AgentAvatar, agentLabel } from "@/components/agent-mark";
+import { useAuthorName } from "@/components/author";
 import { useNodeTitle, usePortLabel } from "@/components/flow/graph";
 import { Markdown } from "@/components/markdown";
 import { FormError } from "@/components/page";
 import { PromptBox } from "@/components/prompt-box";
 import { ChildLink, StepState } from "@/components/run/steps";
-import { WaitCard } from "@/components/run/wait-card";
+import { NodeCard, WaitCard } from "@/components/run/wait-card";
 import { Activity, UserTurn } from "@/components/task-chat";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
@@ -125,42 +128,38 @@ function AgentStep({
     );
 }
 
-const isAnswered = (step: Step) =>
-    (step.type === "gate.human" && (step.port === "approve" || step.port === "reject")) ||
-    (step.type === "ask-user" && step.port === "answered");
-
-// The answer that let the run go on, as the person's own turn; a gate logs "<answer>: <comment>".
-function AnswerTurn({ run, step }: { run: WorkflowRun; step: Step }) {
+// A decided gate is its own card in the thread; a gate logs "<answer>: <comment>".
+function GateStep({ run, step }: { run: WorkflowRun; step: Step }) {
     const t = useTranslations("web");
-    const gate = step.type === "gate.human";
+    const format = useFormat();
+    const author = useAuthorName();
+    const nodeTitle = useNodeTitle();
+    const node = nodeById(run.definition, step.node);
     const approved = step.port === "approve";
+    const comment = step.log.replace(/^(approve|reject)(: )?/, "");
     return (
-        <UserTurn
-            text={gate ? step.log.replace(/^(approve|reject)(: )?/, "") : step.log}
-            author={step.answeredBy ?? run.author}
-            createdAt={step.finishedAt ?? step.startedAt}
-            lead={
-                gate && (
-                    <p
-                        className={cn(
-                            "mb-1 flex items-center gap-1.5 text-sm font-medium",
-                            approved ? "text-constructive" : "text-destructive",
-                        )}
-                    >
-                        {approved ? <CheckIcon className="size-4" /> : <XIcon className="size-4" />}
-                        {t(approved ? "runs.answer.approved" : "runs.answer.rejected")}
-                    </p>
-                )
+        <NodeCard
+            type="gate.human"
+            icon={<HandIcon />}
+            title={node ? labelOf(node) : step.node}
+            meta={`${nodeTitle("gate.human")} · ${author(step.answeredBy ?? run.author)} · ${format.dateTime(step.finishedAt ?? step.startedAt)}`}
+            aside={
+                <Badge variant={approved ? "constructive" : "destructive"} className="shrink-0">
+                    {approved ? <CheckIcon /> : <XIcon />}
+                    {t(approved ? "runs.answer.approved" : "runs.answer.rejected")}
+                </Badge>
             }
-        />
+        >
+            {comment && <Markdown>{comment}</Markdown>}
+        </NodeCard>
     );
 }
 
-// Checks, conditions, gates and git steps read as one line between the agents' turns.
+// Checks, conditions, questions and git steps read as one line between the agents' turns.
 function NodeStep({ run, step }: { run: WorkflowRun; step: Step }) {
     const nodeTitle = useNodeTitle();
     const node = nodeById(run.definition, step.node);
-    const answered = isAnswered(step);
+    const answered = step.type === "ask-user" && step.port === "answered";
     return (
         <div className="space-y-2 pl-11">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -170,7 +169,13 @@ function NodeStep({ run, step }: { run: WorkflowRun; step: Step }) {
                 {node && <span>{nodeTitle(node.type)}</span>}
                 <StepFacts step={step} />
             </div>
-            {answered && <AnswerTurn run={run} step={step} />}
+            {answered && (
+                <UserTurn
+                    text={step.log}
+                    author={step.answeredBy ?? run.author}
+                    createdAt={step.finishedAt ?? step.startedAt}
+                />
+            )}
             {!answered && step.log.trim() && (
                 <p className="line-clamp-3 whitespace-pre-wrap break-words text-xs text-muted-foreground">
                     {step.log}
@@ -237,19 +242,27 @@ function RunTurns({ run, last }: { run: WorkflowRun; last: boolean }) {
                 author={run.author}
                 createdAt={run.createdAt}
             />
-            {run.steps.map((step) =>
-                step.type === "agent" && step.agent ? (
-                    <AgentStep
-                        key={`${step.node}-${step.startedAt}`}
-                        run={run}
-                        step={step}
-                        agent={step.agent}
-                        events={visit(step)}
-                    />
-                ) : (
-                    <NodeStep key={`${step.node}-${step.startedAt}`} run={run} step={step} />
-                ),
-            )}
+            {run.steps.map((step) => {
+                const key = `${step.node}-${step.startedAt}`;
+                if (step.type === "agent" && step.agent)
+                    return (
+                        <AgentStep
+                            key={key}
+                            run={run}
+                            step={step}
+                            agent={step.agent}
+                            events={visit(step)}
+                        />
+                    );
+                // A waiting gate is the wait card below.
+                if (step.type === "gate.human" && step.status === "waiting" && wait) return null;
+                if (
+                    step.type === "gate.human" &&
+                    (step.port === "approve" || step.port === "reject")
+                )
+                    return <GateStep key={key} run={run} step={step} />;
+                return <NodeStep key={key} run={run} step={step} />;
+            })}
             {wait && <WaitCard run={run} wait={wait} />}
             {run.error && run.error !== run.steps.at(-1)?.error && (
                 <Alert variant="destructive">

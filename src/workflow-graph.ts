@@ -657,6 +657,15 @@ export function render(
     });
 }
 
+// A run's thread already shows what agents wrote, so a wait's question keeps only its own words.
+export function ownWords(def: Definition, outputs: Outputs, question: string): string {
+    let rest = question;
+    for (const [id, { summary }] of Object.entries(outputs))
+        if (typeof summary === "string" && summary && nodeById(def, id)?.type === "agent")
+            rest = rest.replaceAll(summary, "");
+    return rest.trim();
+}
+
 export const mentionsTask = (text: string) => /\{\{\s*task\s*\}\}/.test(text);
 
 // `*` within a path segment, `**` across segments, `?` one character.
