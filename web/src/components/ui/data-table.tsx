@@ -114,7 +114,7 @@ export function DataTable<TData extends RowData>({
                                 search.setFilterValue(event.target.value);
                                 table.setPageIndex(0);
                             }}
-                            className="h-9 w-full sm:w-56"
+                            className="h-9 grow basis-40 sm:grow-0 sm:basis-56"
                         />
                     )}
                     {toolbarStart}

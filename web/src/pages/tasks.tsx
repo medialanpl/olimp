@@ -2,9 +2,11 @@ import type { CellData, Column } from "@tanstack/react-table";
 import {
     ArchiveIcon,
     ArchiveRestoreIcon,
+    ArrowDownUpIcon,
     ArrowUpRightIcon,
     BellIcon,
     BotIcon,
+    ChevronDownIcon,
     CornerDownRightIcon,
     FilterIcon,
     GitPullRequestIcon,
@@ -34,7 +36,16 @@ import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
 import type { DataTableColumnDef, DataTableFeatures } from "@/components/ui/data-table-features";
 import { DataTableRowActions } from "@/components/ui/data-table-row-actions";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Toggle } from "@/components/ui/toggle";
@@ -578,11 +589,14 @@ export function TasksPage() {
                                 onClick={() => void archiveFinished()}
                             >
                                 {archiving ? <Spinner /> : <ArchiveIcon />}
-                                {confirm
-                                    ? t("tasks.archiveFinishedConfirm", {
-                                          count: archivable.length,
-                                      })
-                                    : t("tasks.archiveFinished")}
+                                {confirm ? (
+                                    t("tasks.archiveFinishedConfirm", { count: archivable.length })
+                                ) : (
+                                    // An icon on a phone, so both actions share a row.
+                                    <span className="max-sm:sr-only">
+                                        {t("tasks.archiveFinished")}
+                                    </span>
+                                )}
                             </Button>
                         )}
                         <Button asChild>
@@ -665,13 +679,15 @@ export function TasksPage() {
                                 {activeFilters > 0 && <Count value={activeFilters} />}
                             </Toggle>
                             <div className={folded}>
-                                {/* A whole row on a phone: the fold measures against the root's width. */}
                                 <Tabs
                                     className="max-sm:w-full"
                                     value={kind}
                                     onValueChange={(v) => setParam("kind", v === "all" ? null : v)}
                                 >
-                                    <TabsList aria-label={t("tasks.kind")}>
+                                    <TabsList
+                                        aria-label={t("tasks.kind")}
+                                        className="max-sm:w-full"
+                                    >
                                         {KINDS.map((k) => (
                                             <TabsTrigger key={k} value={k}>
                                                 {t(`tasks.${k}`)}
@@ -687,7 +703,6 @@ export function TasksPage() {
                                 </Tabs>
                                 <Toggle
                                     variant="outline"
-                                    size="sm"
                                     pressed={onlyNeedsYou}
                                     onPressedChange={(on) =>
                                         setParam("view", on ? NEEDS_YOU : null)
@@ -711,6 +726,7 @@ export function TasksPage() {
                                     selected={statuses}
                                     onSelectedChange={(next) => setParam("status", next)}
                                     labels={facetLabels}
+                                    size="default"
                                 />
                                 <FacetedFilter
                                     title={t("fields.workflow")}
@@ -722,6 +738,7 @@ export function TasksPage() {
                                     selected={workflows}
                                     onSelectedChange={(next) => setParam("workflow", next)}
                                     labels={facetLabels}
+                                    size="default"
                                 />
                                 {!project && (
                                     <FacetedFilter
@@ -734,13 +751,13 @@ export function TasksPage() {
                                         selected={projects}
                                         onSelectedChange={(next) => setParam("project", next)}
                                         labels={facetLabels}
+                                        size="default"
                                     />
                                 )}
                                 {(onlyNeedsYou ||
                                     statuses.length + workflows.length + projects.length > 0) && (
                                     <Button
                                         variant="ghost"
-                                        size="sm"
                                         onClick={() =>
                                             setParams(
                                                 (current) => {
@@ -761,18 +778,32 @@ export function TasksPage() {
                     }
                     toolbarEnd={
                         <div className={folded}>
-                            <span className="text-xs text-muted-foreground">
-                                {t("tasks.sortBy")}
-                            </span>
-                            <Tabs
-                                value={sort === "createdAt" ? "created" : "recent"}
-                                onValueChange={(v) => setParam("sort", v === "created" ? v : null)}
-                            >
-                                <TabsList aria-label={t("tasks.sortBy")}>
-                                    <TabsTrigger value="recent">{t("tasks.recent")}</TabsTrigger>
-                                    <TabsTrigger value="created">{t("tasks.created")}</TabsTrigger>
-                                </TabsList>
-                            </Tabs>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button variant="outline">
+                                        <ArrowDownUpIcon />
+                                        <span className="sr-only">{t("tasks.sortBy")}</span>
+                                        {t(sort === "createdAt" ? "tasks.created" : "tasks.recent")}
+                                        <ChevronDownIcon />
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                    <DropdownMenuLabel>{t("tasks.sortBy")}</DropdownMenuLabel>
+                                    <DropdownMenuRadioGroup
+                                        value={sort === "createdAt" ? "created" : "recent"}
+                                        onValueChange={(v) =>
+                                            setParam("sort", v === "created" ? v : null)
+                                        }
+                                    >
+                                        <DropdownMenuRadioItem value="recent">
+                                            {t("tasks.recent")}
+                                        </DropdownMenuRadioItem>
+                                        <DropdownMenuRadioItem value="created">
+                                            {t("tasks.created")}
+                                        </DropdownMenuRadioItem>
+                                    </DropdownMenuRadioGroup>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                         </div>
                     }
                 />

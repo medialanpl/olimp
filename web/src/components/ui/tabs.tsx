@@ -41,7 +41,8 @@ function Tabs({
                 data-slot="tabs"
                 value={value}
                 onValueChange={setValue}
-                className={cn("group/tabs flex flex-col gap-4", className)}
+                // Bounded by its parent even as a flex item, so a list too wide folds into "…".
+                className={cn("group/tabs flex min-w-0 max-w-full flex-col gap-4", className)}
                 {...props}
             />
         </TabsOverflowContext.Provider>
@@ -78,7 +79,6 @@ function TabsList({
     const listRef = React.useRef<HTMLDivElement | null>(null);
     const moreRef = React.useRef<HTMLButtonElement | null>(null);
     const itemElsRef = React.useRef(new Map<string, HTMLElement>());
-    const widthCacheRef = React.useRef(new Map<string, number>());
     // null: every tab shown, as on the first paint.
     const [visibleCount, setVisibleCount] = React.useState<number | null>(null);
 
@@ -95,44 +95,45 @@ function TabsList({
 
     const recompute = React.useCallback(() => {
         const list = listRef.current;
-        if (!list) return;
+        // Out of the layout (display: none above it) there is no room to measure.
+        if (!list?.getClientRects().length) return;
         const values = itemsRef.current.map((item) => item.props.value);
+        const more = moreRef.current;
+        const moreWidth = more?.offsetWidth || MORE_BUTTON_FALLBACK_WIDTH;
 
-        // flex-1 stretches the triggers, so grow is off while measuring; a hidden trigger
-        // measures 0 and keeps its last width.
-        const measurable: { el: HTMLElement; prevFlex: string }[] = [];
-        for (const el of itemElsRef.current.values()) {
-            if (el.offsetWidth > 0) {
-                measurable.push({ el, prevFlex: el.style.flex });
-                el.style.flex = "0 0 auto";
-            }
+        // Measured unfolded and without flex-1's stretch: a list sized by its content then takes
+        // all the room it can get, so it unfolds again once the room is back.
+        const triggers = [...itemElsRef.current.values()];
+        const restore = [...triggers, ...(more ? [more] : [])].map((el) => {
+            const { display, flex } = el.style;
+            return () => {
+                el.style.display = display;
+                el.style.flex = flex;
+            };
+        });
+        for (const el of triggers) {
+            el.style.flex = "0 0 auto";
+            el.style.display = "inline-flex";
         }
-        for (const [value, el] of itemElsRef.current) {
-            if (el.offsetWidth > 0)
-                widthCacheRef.current.set(value, el.getBoundingClientRect().width);
-        }
-        for (const { el, prevFlex } of measurable) el.style.flex = prevFlex;
-
-        // The list is w-fit, so its own width would feed back into the limit; width:100% for a
-        // moment gives the room actually available.
-        const prevWidth = list.style.width;
-        list.style.width = "100%";
-        const fullWidth = list.getBoundingClientRect().width + SUBPIXEL_TOLERANCE;
-        list.style.width = prevWidth;
-
+        if (more) more.style.display = "none";
+        const widths = values.map(
+            (value) => itemElsRef.current.get(value)?.getBoundingClientRect().width ?? 0,
+        );
         const styles = getComputedStyle(list);
         const available =
-            fullWidth -
+            list.getBoundingClientRect().width +
+            SUBPIXEL_TOLERANCE -
             (Number.parseFloat(styles.paddingLeft) || 0) -
             (Number.parseFloat(styles.paddingRight) || 0);
+        for (const undo of restore) undo();
+
         const gap = Number.parseFloat(styles.columnGap) || 0;
-        const widths = values.map((value) => widthCacheRef.current.get(value) ?? 0);
         const totalAll =
             widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(values.length - 1, 0);
 
         let next: number | null = null;
         if (totalAll > available) {
-            let used = (moreRef.current?.offsetWidth || MORE_BUTTON_FALLBACK_WIDTH) + gap;
+            let used = moreWidth + gap;
             let count = 0;
             for (const width of widths) {
                 const needed = width + (count > 0 ? gap : 0);
@@ -153,8 +154,13 @@ function TabsList({
         if (!list) return;
         const observer = new ResizeObserver(() => recompute());
         observer.observe(list);
-        // A folded w-fit list does not grow with its parent, so the parent is watched too.
-        if (list.parentElement) observer.observe(list.parentElement);
+        // A folded list sized by its content does not grow with the page, so the first box
+        // around the Tabs root is watched too.
+        let outer = list.parentElement;
+        if (outer) observer.observe(outer);
+        do outer = outer?.parentElement ?? null;
+        while (outer && getComputedStyle(outer).display === "contents");
+        if (outer) observer.observe(outer);
         return () => observer.disconnect();
     }, [enabled, signature, recompute]);
 

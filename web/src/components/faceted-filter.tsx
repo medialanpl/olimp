@@ -21,6 +21,7 @@ type FacetedFilterProps = {
     selected: string[];
     onSelectedChange: (next: string[]) => void;
     labels: { empty: string; clear: string };
+    size?: "sm" | "default";
 };
 
 export function FacetedFilter({
@@ -29,6 +30,7 @@ export function FacetedFilter({
     selected,
     onSelectedChange,
     labels,
+    size = "sm",
 }: FacetedFilterProps) {
     const toggle = (value: string) =>
         onSelectedChange(
@@ -40,7 +42,7 @@ export function FacetedFilter({
     return (
         <Popover>
             <PopoverTrigger asChild>
-                <Button variant="outline" size="sm" className="border-dashed">
+                <Button variant="outline" size={size} className="border-dashed">
                     <PlusCircle />
                     {title}
                     {selected.length > 0 && (
