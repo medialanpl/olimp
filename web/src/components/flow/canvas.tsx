@@ -12,6 +12,7 @@ import {
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { startsPan } from "@/lib/pan";
 import type { Point } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -138,7 +139,7 @@ function useCanvas(width: number, height: number, focusX: number, pan: boolean) 
 
     const handlers = {
         onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
-            if ((e.target as Element).closest("button, a, input, textarea, [role=dialog]")) return;
+            if (!startsPan(e.currentTarget, e.target as Element)) return;
             drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
             e.currentTarget.setPointerCapture(e.pointerId);
         },
