@@ -936,6 +936,11 @@ export class SqliteDatabase implements Database {
         return this.readAutomation(id);
     }
 
+    async adoptAutomation(id: string, author: string): Promise<boolean> {
+        const sql = "UPDATE automations SET author = ? WHERE id = ? AND author IS NULL";
+        return Number(this.db.prepare(sql).run(author, id).changes) > 0;
+    }
+
     async deleteAutomation(id: string): Promise<boolean> {
         return Number(this.db.prepare("DELETE FROM automations WHERE id = ?").run(id).changes) > 0;
     }

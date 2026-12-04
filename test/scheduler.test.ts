@@ -259,3 +259,35 @@ test("a condition runs in the project's folder with its secrets and decides by e
     assert.equal(stored?.condition, "exit 3");
     assert.equal((await store.automation(base.id))?.condition, "exit 3");
 });
+
+test("with accounts the memory upkeep runs as an admin, also upkeep made before them", async () => {
+    const { store } = await fresh();
+    const repo = await withMemory(store);
+    await ensureUpkeep(store, repo);
+    assert.deepEqual(
+        (await store.automations()).map((a) => a.author),
+        [null, null],
+    );
+    const member = (await store.createUser({ name: "bo", role: "member" }, null))?.user;
+    await ensureUpkeep(store, repo, member ?? null);
+    assert.deepEqual(
+        (await store.automations()).map((a) => a.author),
+        [null, null],
+    );
+    const ada = (await store.createUser({ name: "ada", role: "admin" }, null))?.user;
+    await ensureUpkeep(store, repo, member ?? null);
+    assert.deepEqual(
+        (await store.automations()).map((a) => a.author),
+        [ada?.id, ada?.id],
+    );
+    const [weave] = (await store.automations()).filter((a) => a.builtin === "weave");
+    const task = await store.runAutomation(weave?.id as string);
+    assert.equal(task?.author, ada?.id);
+    // Once set, the author stays when another admin turns the knowledge base on again.
+    const cy = (await store.createUser({ name: "cy", role: "admin" }, null))?.user;
+    await ensureUpkeep(store, repo, cy ?? null);
+    assert.deepEqual(
+        (await store.automations()).map((a) => a.author),
+        [ada?.id, ada?.id],
+    );
+});

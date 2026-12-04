@@ -1,5 +1,5 @@
 import { projectAgent } from "./settings.ts";
-import type { Automation, Builtin, Repo, Store } from "./store.ts";
+import type { Automation, Builtin, Repo, Store, User } from "./store.ts";
 import type { Upload } from "./uploads.ts";
 
 const DAY = 24 * 60 * 60_000;
@@ -65,20 +65,35 @@ export const UPKEEP: Record<Builtin, { name: string; cron: string; body: string 
     lint: { name: "Memory lint", cron: "0 4 * * 0", body: LINT },
 };
 
+// With accounts the upkeep runs as an admin, like any automation as its author: the admin who
+// turned the knowledge base on, else the first admin. Without accounts it has none and runs on the
+// installation's logins.
+async function upkeepAuthor(store: Store, actor: User | null): Promise<string | null> {
+    if (actor?.role === "admin") return actor.id;
+    return (await store.users()).find((u) => u.role === "admin")?.id ?? null;
+}
+
 // Gives a project with a knowledge base the memory upkeep it lacks, turned on; one turned off or
-// changed stays so.
-export async function ensureUpkeep(store: Store, repo: Repo): Promise<void> {
+// changed stays so. Upkeep made before accounts gets an author once there is an admin.
+export async function ensureUpkeep(
+    store: Store,
+    repo: Repo,
+    actor: User | null = null,
+): Promise<void> {
     if (!repo.settings.memory) return;
-    const have = new Set(
-        (await store.automations()).filter((a) => a.repo === repo.id).map((a) => a.builtin),
-    );
+    const author = await upkeepAuthor(store, actor);
+    const builtins = (await store.automations()).filter((a) => a.repo === repo.id && a.builtin);
+    if (author)
+        for (const a of builtins.filter((a) => !a.author))
+            await store.adoptAutomation(a.id, author);
+    const have = new Set(builtins.map((a) => a.builtin));
     for (const [kind, { name, cron, body }] of Object.entries(UPKEEP)) {
         if (have.has(kind as Builtin)) continue;
         const agent = await projectAgent(store, repo);
         const input = { name, cron, body, title: name, agent, repo: repo.id, enabled: true };
         await store.createAutomation(
             { ...input, workflow: null, skill: null, integrations: [] },
-            null,
+            author,
             kind as Builtin,
         );
     }

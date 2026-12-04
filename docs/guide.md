@@ -408,7 +408,10 @@ the database. Without a login of the step's agent (`.claude/.credentials.json` o
 `.codex/auth.json` in that `HOME`) the step fails with a message naming the account and this
 command; it never falls back to the installation's login. Logins are kept as files, as Claude Code
 and Codex keep them on Linux. Data from before accounts has no author and runs as before, on the
-installation's logins.
+installation's logins. A project's built-in memory upkeep is the exception: once there is an
+admin it runs as one (the admin who turns the knowledge base on, else the first admin), also upkeep
+made before accounts, which takes that author when OLIMP starts or the project's settings are
+saved.
 
 **Second logins and defaults** (Settings → Agent accounts). Beside the login in
 `HOME`, an account (or, without accounts, the installation) can add more logins of Claude and

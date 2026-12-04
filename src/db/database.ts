@@ -640,6 +640,8 @@ export interface Database {
     automations(): Promise<Automation[]>;
     updateAutomation(id: string, input: AutomationInput): Promise<Automation | undefined>;
     deleteAutomation(id: string): Promise<boolean>;
+    // Gives an automation without an author one; one with an author keeps it.
+    adoptAutomation(id: string, author: string): Promise<boolean>;
     automationsOf(workflow: string): Promise<Automation[]>;
     // Queues the automation's task or workflow run. With a slot (the scheduled minute) only an
     // enabled automation runs and only once per slot; the slot is stored in the same transaction
