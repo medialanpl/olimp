@@ -598,20 +598,8 @@ export function TasksPage() {
                         </Tabs>
                     </span>
                 }
-                // Below lg the app bar carries the new task and the toolbar the archiving.
-                actions={
-                    !isMobile && (
-                        <>
-                            {archiveButton(false)}
-                            <Button asChild>
-                                <Link to={newTask}>
-                                    <PlusIcon />
-                                    {t("nav.newTask")}
-                                </Link>
-                            </Button>
-                        </>
-                    )
-                }
+                // New task lives in the sidebar; below lg the toolbar carries the archiving.
+                actions={!isMobile && archiveButton(false)}
             />
             {tasks.isPending || runs.isPending ? (
                 <Loading>

@@ -422,14 +422,8 @@ function CreateForm({ cancel, onAdded }: { cancel: ReactNode; onAdded: (repo: Re
     );
 }
 
-// The sidebar's "Add project" menu: a local folder, a clone or a new repository.
-export function AddRepoMenu({
-    compact = false,
-    onAdded,
-}: {
-    compact?: boolean;
-    onAdded?: () => void;
-}) {
+// The "Add project" menu: a local folder, a clone or a new repository.
+export function AddRepoMenu({ wide = false, onAdded }: { wide?: boolean; onAdded?: () => void }) {
     const t = useTranslations("web");
     const navigate = useNavigate();
     const [form, setForm] = useState<Form | null>(null);
@@ -449,24 +443,17 @@ export function AddRepoMenu({
             {/* Not modal: a modal menu would keep the page inert under the dialog it opens. */}
             <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
-                    {compact ? (
-                        <Button
-                            ref={trigger}
-                            variant="outline"
-                            size="icon-sm"
-                            aria-label={t("nav.addProject")}
-                            className="shrink-0 group-data-[collapsible=icon]:hidden"
-                        >
-                            <FolderPlusIcon />
-                        </Button>
-                    ) : (
-                        <Button ref={trigger}>
-                            <FolderPlusIcon />
-                            {t("nav.addProject")}
-                        </Button>
-                    )}
+                    <Button
+                        ref={trigger}
+                        variant={wide ? "outline" : "default"}
+                        size={wide ? "lg" : "default"}
+                        className={cn(wide && "w-full")}
+                    >
+                        <FolderPlusIcon />
+                        {t("nav.addProject")}
+                    </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align={compact ? "start" : "end"} className="w-60">
+                <DropdownMenuContent align={wide ? "start" : "end"} className="w-60">
                     <DropdownMenuLabel>{t("nav.addProject")}</DropdownMenuLabel>
                     <DropdownMenuItem onSelect={() => setForm("folder")}>
                         <FolderOpenIcon />

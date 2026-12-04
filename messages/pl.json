@@ -384,7 +384,7 @@
             "dragEnd": "Upuszczono {repo} na pozycji {position} z {count}.",
             "dragCancel": "Anulowano przenoszenie {repo}.",
             "storedIn": "Przechowywane w",
-            "projectSettings": "Ustawienia projektów",
+            "projectSettings": "Ustawienia projektu",
             "copyPath": "Kliknij, aby skopiować",
             "pathCopied": "Skopiowano",
             "settingsOf": "Ustawienia {repo}",

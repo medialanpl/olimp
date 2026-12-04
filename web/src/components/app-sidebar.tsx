@@ -21,7 +21,6 @@ import {
     ArchiveIcon,
     CheckIcon,
     ChevronLeftIcon,
-    ChevronRightIcon,
     ChevronsUpDownIcon,
     CopyIcon,
     FolderGit2Icon,
@@ -75,9 +74,6 @@ import {
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
-    SidebarMenuSub,
-    SidebarMenuSubButton,
-    SidebarMenuSubItem,
     SidebarSeparator,
     SidebarTrigger,
     useSidebar,
@@ -114,15 +110,9 @@ import symbolReversed from "../../../docs/brand/olimp-symbol-reversed.svg";
 
 const RECENT = 4;
 
-// The level of the menu: null is the main one, {} the settings, with `repo` the project whose own
-// settings are open there.
-type Drill = null | { repo?: string };
-
-function drillOf(pathname: string): Drill {
-    const repo = pathname.match(/^\/project\/([^/]+)\/settings\//)?.[1];
-    if (repo) return { repo };
-    return pathname.startsWith("/settings/general/") ? {} : null;
-}
+// The level of the menu: the main one or the settings.
+const drillOf = (pathname: string) =>
+    /^\/project\/[^/]+\/settings\//.test(pathname) || pathname.startsWith("/settings/general/");
 
 // shortcut: kept per browser in localStorage, move to the account when one person uses several.
 function useStoredList(key: string) {
@@ -341,11 +331,13 @@ function ProjectSwitcher({
     active,
     setOrder,
     close,
+    hrefOf = (id) => `/project/${id}`,
 }: {
     ordered: Repo[];
     active: string;
     setOrder: (ids: string[]) => void;
     close: () => void;
+    hrefOf?: (id: string) => string;
 }) {
     const t = useTranslations("web");
     const navigate = useNavigate();
@@ -465,7 +457,7 @@ function ProjectSwitcher({
                                                 setOpen(false);
                                                 setQuery("");
                                                 close();
-                                                navigate(`/project/${r.id}`);
+                                                navigate(hrefOf(r.id));
                                             }}
                                         />
                                     ))}
@@ -474,6 +466,15 @@ function ProjectSwitcher({
                         </DndContext>
                     </CommandList>
                 </Command>
+                <div className="border-t p-2">
+                    <AddRepoMenu
+                        wide
+                        onAdded={() => {
+                            setOpen(false);
+                            close();
+                        }}
+                    />
+                </div>
             </PopoverContent>
         </Popover>
     );
@@ -590,79 +591,23 @@ function StoredIn({ home }: { home: string }) {
 }
 
 // One project under the settings: a row that folds its own sections out in place.
-function ProjectSettings({
-    repo,
-    open,
-    onToggle,
+// The settings level replaces the menu, Back in the header returns to it. Under the general
+// settings one project's sections, with the switcher to another that keeps the open section.
+function SettingsNav({
+    ordered,
+    active,
+    setOrder,
     close,
 }: {
-    repo: Repo;
-    open: boolean;
-    onToggle: () => void;
+    ordered: Repo[];
+    active: string | null;
+    setOrder: (ids: string[]) => void;
     close: () => void;
 }) {
     const t = useTranslations("web");
     const { pathname } = useLocation();
-    const current = pathname.startsWith(`/project/${repo.id}/settings/`);
-    const item = useRef<HTMLLIElement>(null);
-    // Centered, so neither edge's scroll fade hides the project's sections.
-    useEffect(() => {
-        if (current) item.current?.scrollIntoView({ block: "center" });
-    }, [current]);
-    return (
-        <SidebarMenuItem ref={item}>
-            <SidebarMenuButton
-                onClick={onToggle}
-                aria-expanded={open}
-                isActive={current && !open}
-                title={repo.id}
-            >
-                {repo.git ? (
-                    <FolderGit2Icon className="text-brand" />
-                ) : (
-                    <FolderIcon className="text-brand" />
-                )}
-                <span className="truncate font-medium">{repo.id}</span>
-                <ChevronRightIcon
-                    className={cn("ml-auto transition-transform", open && "rotate-90")}
-                />
-            </SidebarMenuButton>
-            {open && (
-                <SidebarMenuSub aria-label={t("nav.settingsOf", { repo: repo.id })}>
-                    {REPO_SETTINGS.map(({ key, path, Icon }) => {
-                        const to = `/project/${repo.id}/settings/${path}`;
-                        return (
-                            <SidebarMenuSubItem key={key}>
-                                <SidebarMenuSubButton asChild isActive={pathname === to}>
-                                    <Link to={to} onClick={close}>
-                                        <Icon />
-                                        <span>{t(`projectSettings.${key}`)}</span>
-                                    </Link>
-                                </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
-                        );
-                    })}
-                </SidebarMenuSub>
-            )}
-        </SidebarMenuItem>
-    );
-}
-
-// The settings level replaces the menu, Back in the header returns to it. The projects fold out
-// under the general settings, the one whose page is open unfolded.
-function SettingsNav({ repo, close }: { repo?: string; close: () => void }) {
-    const t = useTranslations("web");
-    const { pathname } = useLocation();
     const home = useSettings().data?.home;
-    const repos = useRepos().data;
-    const [open, setOpen] = useState<string[]>(repo ? [repo] : []);
-    const [openFor, setOpenFor] = useState(repo);
-    if (openFor !== repo) {
-        setOpenFor(repo);
-        if (repo && !open.includes(repo)) setOpen([...open, repo]);
-    }
-    const toggle = (id: string) =>
-        setOpen(open.includes(id) ? open.filter((o) => o !== id) : [...open, id]);
+    const section = pathname.match(/^\/project\/[^/]+\/settings\/([^/]+)/)?.[1] ?? "general";
     return (
         <>
             <SidebarGroup>
@@ -688,34 +633,32 @@ function SettingsNav({ repo, close }: { repo?: string; close: () => void }) {
                 </SidebarMenu>
                 {home && <StoredIn home={home} />}
             </SidebarGroup>
-            {!!repos?.length && (
-                <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+            {active && (
+                <SidebarGroup>
                     <SidebarGroupLabel>{t("nav.projectSettings")}</SidebarGroupLabel>
                     <SidebarMenu>
-                        {repos.map((r) => (
-                            <ProjectSettings
-                                key={r.id}
-                                repo={r}
-                                open={open.includes(r.id)}
-                                onToggle={() => toggle(r.id)}
+                        <SidebarMenuItem>
+                            <ProjectSwitcher
+                                ordered={ordered}
+                                active={active}
+                                setOrder={setOrder}
                                 close={close}
+                                hrefOf={(id) => `/project/${id}/settings/${section}`}
                             />
-                        ))}
+                        </SidebarMenuItem>
                     </SidebarMenu>
-                </SidebarGroup>
-            )}
-            {/* Folded to icons the projects have no room: the open one's sections stay as icons. */}
-            {repo && (
-                <SidebarGroup className="hidden border-t group-data-[collapsible=icon]:flex">
-                    <SidebarMenu>
+                    <SidebarMenu
+                        aria-label={t("nav.settingsOf", { repo: active })}
+                        className="mt-2"
+                    >
                         {REPO_SETTINGS.map(({ key, path, Icon }) => {
-                            const to = `/project/${repo}/settings/${path}`;
+                            const to = `/project/${active}/settings/${path}`;
                             return (
                                 <SidebarMenuItem key={key}>
                                     <SidebarMenuButton
                                         asChild
                                         isActive={pathname === to}
-                                        tooltip={`${repo}: ${t(`projectSettings.${key}`)}`}
+                                        tooltip={`${active}: ${t(`projectSettings.${key}`)}`}
                                     >
                                         <Link to={to} onClick={close}>
                                             <Icon />
@@ -870,7 +813,7 @@ export function AppSidebar() {
         setDrill(drillOf(pathname));
     }
     const header = useRef<HTMLDivElement>(null);
-    const drillTo = (next: Drill) => {
+    const drillTo = (next: boolean) => {
         // The clicked button leaves with its level, so focus goes to the first button of the new one.
         flushSync(() => setDrill(next));
         header.current?.querySelector<HTMLElement>("[data-sidebar=menu-button]")?.focus();
@@ -891,14 +834,14 @@ export function AppSidebar() {
                         <SidebarMenuItem>
                             <SidebarMenuButton
                                 tooltip={t("nav.back")}
-                                onClick={() => drillTo(null)}
+                                onClick={() => drillTo(false)}
                             >
                                 <ChevronLeftIcon />
                                 <span>{t("nav.back")}</span>
                             </SidebarMenuButton>
                         </SidebarMenuItem>
                     ) : (
-                        <SidebarMenuItem className="flex items-center gap-2">
+                        <SidebarMenuItem>
                             <SidebarMenuButton
                                 asChild
                                 variant="active"
@@ -913,7 +856,6 @@ export function AppSidebar() {
                                     </span>
                                 </Link>
                             </SidebarMenuButton>
-                            <AddRepoMenu compact onAdded={close} />
                         </SidebarMenuItem>
                     )}
                 </SidebarMenu>
@@ -939,7 +881,12 @@ export function AppSidebar() {
                 className="[--scroll-fade-reveal:min(calc(var(--spacing)*24),50%)] group-data-[variant=inset]:-mx-2 group-data-[variant=inset]:px-2"
             >
                 {drill ? (
-                    <SettingsNav repo={drill.repo} close={close} />
+                    <SettingsNav
+                        ordered={ordered}
+                        active={active}
+                        setOrder={setOrder}
+                        close={close}
+                    />
                 ) : (
                     <>
                         {repos.data && !repos.data.length && (
@@ -1005,7 +952,7 @@ export function AppSidebar() {
                                 to="/settings/general/appearance"
                                 aria-label={t("nav.generalSettings")}
                                 onClick={() => {
-                                    setDrill({});
+                                    setDrill(true);
                                     close();
                                 }}
                             >
