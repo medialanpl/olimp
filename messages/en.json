@@ -535,6 +535,7 @@
             "regular": "Regular",
             "automations": "Automations",
             "all": "All",
+            "filters": "Filters",
             "sortBy": "Sort by",
             "recent": "Recent",
             "created": "Created",

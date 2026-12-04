@@ -6,6 +6,7 @@ import {
     BellIcon,
     BotIcon,
     CornerDownRightIcon,
+    FilterIcon,
     GitPullRequestIcon,
     ListChecksIcon,
     MailIcon,
@@ -441,6 +442,7 @@ export function TasksPage() {
     const archive = useArchive();
     const [confirm, setConfirm] = useState(false);
     const [archiving, setArchiving] = useState(false);
+    const [filtersOpen, setFiltersOpen] = useState(false);
 
     useEffect(() => {
         if (!confirm) return;
@@ -516,6 +518,15 @@ export function TasksPage() {
         }));
     };
     const facetLabels = { empty: t("table.noResults"), clear: t("table.clear") };
+    const activeFilters = [
+        kind !== "all",
+        onlyNeedsYou,
+        statuses.length,
+        workflows.length,
+        projects.length,
+    ].filter(Boolean).length;
+    // On a phone the filters and the sort fold under one button, as in Corivo.
+    const folded = cn("contents", !filtersOpen && "max-sm:hidden");
 
     // Archiving skips running and pinned tasks, so nothing waiting leaves the view.
     const archivable = rows.filter((row) => !row.run && isFinished(row) && !row.pinned);
@@ -642,98 +653,114 @@ export function TasksPage() {
                     pageSizeOptions={[25, 50, 100]}
                     toolbarStart={
                         <>
-                            {/* A whole row on a phone: the fold measures against the root's width. */}
-                            <Tabs
-                                className="max-sm:w-full"
-                                value={kind}
-                                onValueChange={(v) => setParam("kind", v === "all" ? null : v)}
-                            >
-                                <TabsList aria-label={t("tasks.kind")}>
-                                    {KINDS.map((k) => (
-                                        <TabsTrigger key={k} value={k}>
-                                            {t(`tasks.${k}`)}
-                                            <Count
-                                                value={
-                                                    inView.filter((task) => ofKind(task, k)).length
-                                                }
-                                            />
-                                        </TabsTrigger>
-                                    ))}
-                                </TabsList>
-                            </Tabs>
                             <Toggle
                                 variant="outline"
-                                size="sm"
-                                pressed={onlyNeedsYou}
-                                onPressedChange={(on) => setParam("view", on ? NEEDS_YOU : null)}
+                                className="sm:hidden"
+                                pressed={filtersOpen}
+                                onPressedChange={setFiltersOpen}
+                                aria-expanded={filtersOpen}
                             >
-                                <BellIcon />
-                                {t("dashboard.needsYou")}
-                                <Count value={ofKindRows.filter(needsYou).length} />
+                                <FilterIcon />
+                                {t("tasks.filters")}
+                                {activeFilters > 0 && <Count value={activeFilters} />}
                             </Toggle>
-                            <FacetedFilter
-                                title={t("fields.status")}
-                                options={facet(
-                                    ofKindRows.map((task) => task.status),
-                                    statuses,
-                                    (s) => t(`status.${s as RunStatus}`),
-                                ).sort(
-                                    (a, b) =>
-                                        STATUSES.indexOf(a.value as RunStatus) -
-                                        STATUSES.indexOf(b.value as RunStatus),
-                                )}
-                                selected={statuses}
-                                onSelectedChange={(next) => setParam("status", next)}
-                                labels={facetLabels}
-                            />
-                            <FacetedFilter
-                                title={t("fields.workflow")}
-                                options={facet(
-                                    ofKindRows.map((row) => row.workflow ?? ""),
-                                    workflows,
-                                    (w) => w || t("tasks.plainTask"),
-                                ).sort((a, b) => a.label.localeCompare(b.label))}
-                                selected={workflows}
-                                onSelectedChange={(next) => setParam("workflow", next)}
-                                labels={facetLabels}
-                            />
-                            {!project && (
-                                <FacetedFilter
-                                    title={t("fields.project")}
-                                    options={facet(
-                                        ofKindRows.map((task) => task.repo),
-                                        projects,
-                                        (p) => p,
-                                    ).sort((a, b) => a.value.localeCompare(b.value))}
-                                    selected={projects}
-                                    onSelectedChange={(next) => setParam("project", next)}
-                                    labels={facetLabels}
-                                />
-                            )}
-                            {(onlyNeedsYou ||
-                                statuses.length + workflows.length + projects.length > 0) && (
-                                <Button
-                                    variant="ghost"
+                            <div className={folded}>
+                                {/* A whole row on a phone: the fold measures against the root's width. */}
+                                <Tabs
+                                    className="max-sm:w-full"
+                                    value={kind}
+                                    onValueChange={(v) => setParam("kind", v === "all" ? null : v)}
+                                >
+                                    <TabsList aria-label={t("tasks.kind")}>
+                                        {KINDS.map((k) => (
+                                            <TabsTrigger key={k} value={k}>
+                                                {t(`tasks.${k}`)}
+                                                <Count
+                                                    value={
+                                                        inView.filter((task) => ofKind(task, k))
+                                                            .length
+                                                    }
+                                                />
+                                            </TabsTrigger>
+                                        ))}
+                                    </TabsList>
+                                </Tabs>
+                                <Toggle
+                                    variant="outline"
                                     size="sm"
-                                    onClick={() =>
-                                        setParams(
-                                            (current) => {
-                                                const next = new URLSearchParams(current);
-                                                for (const name of FILTERS) next.delete(name);
-                                                return next;
-                                            },
-                                            { replace: true },
-                                        )
+                                    pressed={onlyNeedsYou}
+                                    onPressedChange={(on) =>
+                                        setParam("view", on ? NEEDS_YOU : null)
                                     }
                                 >
-                                    {t("table.resetFilters")}
-                                    <XIcon />
-                                </Button>
-                            )}
+                                    <BellIcon />
+                                    {t("dashboard.needsYou")}
+                                    <Count value={ofKindRows.filter(needsYou).length} />
+                                </Toggle>
+                                <FacetedFilter
+                                    title={t("fields.status")}
+                                    options={facet(
+                                        ofKindRows.map((task) => task.status),
+                                        statuses,
+                                        (s) => t(`status.${s as RunStatus}`),
+                                    ).sort(
+                                        (a, b) =>
+                                            STATUSES.indexOf(a.value as RunStatus) -
+                                            STATUSES.indexOf(b.value as RunStatus),
+                                    )}
+                                    selected={statuses}
+                                    onSelectedChange={(next) => setParam("status", next)}
+                                    labels={facetLabels}
+                                />
+                                <FacetedFilter
+                                    title={t("fields.workflow")}
+                                    options={facet(
+                                        ofKindRows.map((row) => row.workflow ?? ""),
+                                        workflows,
+                                        (w) => w || t("tasks.plainTask"),
+                                    ).sort((a, b) => a.label.localeCompare(b.label))}
+                                    selected={workflows}
+                                    onSelectedChange={(next) => setParam("workflow", next)}
+                                    labels={facetLabels}
+                                />
+                                {!project && (
+                                    <FacetedFilter
+                                        title={t("fields.project")}
+                                        options={facet(
+                                            ofKindRows.map((task) => task.repo),
+                                            projects,
+                                            (p) => p,
+                                        ).sort((a, b) => a.value.localeCompare(b.value))}
+                                        selected={projects}
+                                        onSelectedChange={(next) => setParam("project", next)}
+                                        labels={facetLabels}
+                                    />
+                                )}
+                                {(onlyNeedsYou ||
+                                    statuses.length + workflows.length + projects.length > 0) && (
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() =>
+                                            setParams(
+                                                (current) => {
+                                                    const next = new URLSearchParams(current);
+                                                    for (const name of FILTERS) next.delete(name);
+                                                    return next;
+                                                },
+                                                { replace: true },
+                                            )
+                                        }
+                                    >
+                                        {t("table.resetFilters")}
+                                        <XIcon />
+                                    </Button>
+                                )}
+                            </div>
                         </>
                     }
                     toolbarEnd={
-                        <>
+                        <div className={folded}>
                             <span className="text-xs text-muted-foreground">
                                 {t("tasks.sortBy")}
                             </span>
@@ -746,7 +773,7 @@ export function TasksPage() {
                                     <TabsTrigger value="created">{t("tasks.created")}</TabsTrigger>
                                 </TabsList>
                             </Tabs>
-                        </>
+                        </div>
                     }
                 />
             )}
