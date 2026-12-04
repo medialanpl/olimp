@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import type { Config } from "../config.ts";
-import { HttpError, readJson, text } from "../http.ts";
+import { HttpError, readJson, requireAdmin, text } from "../http.ts";
 import { BUILD_REQUEST_MAX, NAME_MAX, TASK_BODY_MAX, WORKFLOW_DESCRIPTION_MAX } from "../limits.ts";
 import { listSkills } from "../skills.ts";
 import type { Store, User, WorkflowInput } from "../store.ts";
@@ -118,6 +118,12 @@ export async function workflowsRoute(
         if (!flow[2] && method === "GET") return [200, workflow];
         if (!flow[2] && method === "PATCH") {
             const input = await workflowInput(store, cfg, home, await readJson(req), workflow);
+            // An automation's condition runs in its workflow's project, with that project's secrets.
+            if (
+                input.repo !== workflow.repo &&
+                (await store.automationsOf(workflow.id)).some((a) => a.condition)
+            )
+                requireAdmin(actor);
             return [200, await store.updateWorkflow(workflow.id, input)];
         }
         if (!flow[2] && method === "DELETE") {

@@ -48,6 +48,9 @@ function conditionOf(value: unknown, current: string | null, actor: User | null)
     return command;
 }
 
+const projectOf = async (store: Store, a: AutomationInput) =>
+    a.workflow ? (await store.workflow(a.workflow))?.repo : a.repo;
+
 function cronOf(value: unknown): string {
     const cron = text(value, "cron", CRON_MAX).replace(/\s+/g, " ");
     if (!isCron(cron)) throw new HttpError(400, "automation.invalidCron", { cron });
@@ -166,7 +169,7 @@ export async function automationsRoute(
             // The condition runs with its project's secrets, so moving it to another needs an admin.
             if (
                 input.condition &&
-                (input.workflow !== current.workflow || input.repo !== current.repo)
+                (await projectOf(store, input)) !== (await projectOf(store, current))
             )
                 requireAdmin(actor);
             const updated = await store.updateAutomation(current.id, input);

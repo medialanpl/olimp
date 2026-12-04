@@ -818,9 +818,11 @@ scheduler runs before each scheduled start, in the project's folder (a workflow'
 workflow automation) with the project's secrets and without OLIMP's own variables, like a
 workflow's check, for at most 30 seconds. Exit code 0 lets the start through; any other code, a
 timeout or a missing folder skips it, and nothing is queued or notified, only a line in the
-server's log. The minute stays open, so nothing else changes. The conditions of the automations
+server's log (the exit code, never the output). The minute stays open, so a restart within it runs
+the condition again: a condition should only read state. The conditions of the automations
 due in one minute run side by side. `POST /api/automations/:id/run` ignores the condition. The
-command runs unattended as the OLIMP user, so only an admin sets or changes it.
+command runs unattended as the OLIMP user, so only an admin sets or changes it, or moves it to
+another project (by changing the automation's project or workflow, or its workflow's project).
 
 ### Trace, costs and live events
 

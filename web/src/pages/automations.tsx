@@ -55,6 +55,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
+import { useMe } from "@/lib/auth";
 import { useFormat } from "@/lib/format";
 import { keys, useAutomations, useWorkflows } from "@/lib/queries";
 import { between, lanes, scheduleOf, upcoming } from "@/lib/schedule";
@@ -205,6 +206,8 @@ function Row({
     const navigate = useNavigate();
     const client = useQueryClient();
     const [deleting, setDeleting] = useState(false);
+    const me = useMe();
+    const admin = !me || me.role === "admin";
     const refresh = () => client.invalidateQueries({ queryKey: keys.automations });
     const toggle = useMutation({
         mutationFn: (enabled: boolean) =>
@@ -342,6 +345,8 @@ function Row({
                                                     name: automation.name,
                                                 }),
                                                 enabled: false,
+                                                // Only an admin may set a condition.
+                                                ...(admin ? {} : { condition: "" }),
                                             },
                                         },
                                     })

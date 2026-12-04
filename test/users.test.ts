@@ -440,7 +440,7 @@ test("only an admin browses the machine's folders, registers one or sets the ins
 });
 
 test("only an admin sets or changes an automation's condition, anyone keeps or removes it", async () => {
-    const { call } = await setup();
+    const { call, store } = await setup();
     const { admin, member } = await accounts(call);
     const as = (token: string, body?: object) => ({ token, body: body ?? {} });
     const base = { name: "Batch", cron: "0 8 * * 1-5", repo: "demo", title: "Send" };
@@ -480,11 +480,45 @@ test("only an admin sets or changes an automation's condition, anyone keeps or r
             ).json.id,
         }),
     );
-    assert.equal(moved.json.code, "auth.adminOnly");
+    // A workflow of the same project keeps the condition where it was.
+    assert.equal(moved.json.condition, "node queue.mjs");
     const removed = await call("PATCH", path, as(member.token, { condition: "" }));
     assert.equal(removed.json.condition, null);
     const tooLong = await call("PATCH", path, as(admin.token, { condition: "x".repeat(2001) }));
     assert.equal(tooLong.json.code, "field.invalidText");
+    // A workflow automation's condition runs in the workflow's project.
+    await store.addRepo("other", "main", null, "acme/other");
+    const flow = await call(
+        "POST",
+        "/api/workflows",
+        as(admin.token, { name: "Batch flow", repo: "demo", definition: chain(step("a", "Edit")) }),
+    );
+    await call(
+        "POST",
+        "/api/automations",
+        as(admin.token, {
+            name: "Gated",
+            cron: "0 8 * * *",
+            workflow: flow.json.id,
+            condition: "true",
+        }),
+    );
+    const flowPath = `/api/workflows/${flow.json.id}`;
+    const away = await call("PATCH", flowPath, as(member.token, { repo: "other" }));
+    assert.equal(away.json.code, "auth.adminOnly");
+    const renamedFlow = await call("PATCH", flowPath, as(member.token, { name: "Renamed" }));
+    assert.equal(renamedFlow.status, 200);
+    const template = await call(
+        "POST",
+        "/api/automations",
+        as(admin.token, { ...base, condition: "true" }),
+    );
+    const elsewhere = await call(
+        "PATCH",
+        `/api/automations/${template.json.id}`,
+        as(member.token, { repo: "other" }),
+    );
+    assert.equal(elsewhere.json.code, "auth.adminOnly");
 });
 
 // agent-login runs as its own process, with only the environment given here.

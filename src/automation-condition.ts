@@ -26,22 +26,16 @@ export function conditionGate(store: Store, cfg: Config): Gate {
             console.warn(`automation ${automation.id}: condition skipped the start, no folder`);
             return false;
         }
-        let last = "";
+        // Its output is not kept: it runs with the project's secrets.
         const done = await stream("sh", ["-c", command], {
             cwd,
             env: siteEnv(await projectEnv(store, cfg, repo.id)),
             timeoutMs: CONDITION_TIMEOUT_MS,
-            onLine: (line) => {
-                if (line.trim()) last = line.trim();
-            },
+            onLine: () => {},
         });
         if (done.code === 0 && !done.stopped) return true;
         const why = done.stopped === "timeout" ? "timed out" : `exit ${done.code}`;
-        const said = (last || done.stderr.trim().split("\n").pop() || "").slice(0, 200);
-        console.log(
-            `automation ${automation.id} (${automation.name}): condition ${why}, ` +
-                `start skipped${said ? `: ${said}` : ""}`,
-        );
+        console.log(`automation ${automation.id} (${automation.name}): ${why}, start skipped`);
         return false;
     };
 }

@@ -89,6 +89,7 @@ import type { AgentName, Automation, RunStatus, Workflow } from "@/lib/types";
 import { NotFoundPage } from "@/pages/not-found";
 import { ConfirmDelete, Section } from "@/pages/project/shared";
 import { isCron } from "../../../src/cron.ts";
+import { CHECK_COMMAND_MAX } from "../../../src/limits.ts";
 
 export const TEMPLATES = [
     { id: "dependencies", cron: "0 4 * * *" },
@@ -960,7 +961,7 @@ function Editor({
                             value={draft.condition}
                             placeholder={t("automations.conditionPlaceholder")}
                             onChange={(e) => set({ condition: e.target.value })}
-                            maxLength={2000}
+                            maxLength={CHECK_COMMAND_MAX}
                             disabled={!admin}
                             className="font-mono"
                         />
