@@ -1,6 +1,13 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { CRON_MAX, NAME_MAX, REF_MAX, TASK_BODY_MAX, TITLE_MAX } from "../limits.ts";
+import {
+    CHECK_COMMAND_MAX,
+    CRON_MAX,
+    NAME_MAX,
+    REF_MAX,
+    TASK_BODY_MAX,
+    TITLE_MAX,
+} from "../limits.ts";
 import { agent, type Call, id, integrations, repo, skill } from "./shared.ts";
 
 const cron = z
@@ -9,6 +16,16 @@ const cron = z
     .describe(
         "Five-field cron in the server's local time: minute hour day-of-month month " +
             "day-of-week (0 and 7 are Sunday); *, lists, ranges and steps, e.g. '30 6 * * 1-5'",
+    );
+
+const condition = z
+    .string()
+    .max(CHECK_COMMAND_MAX)
+    .describe(
+        "Shell command run in the project's folder with its secrets before each scheduled " +
+            "start (30 s limit); any exit code but 0 skips that start without a task, run or " +
+            "notification. Running the automation by hand ignores it. Setting or changing it " +
+            "needs an admin; empty string or null removes it",
     );
 
 export function registerAutomationTools(server: McpServer, call: Call): void {
@@ -51,6 +68,7 @@ export function registerAutomationTools(server: McpServer, call: Call): void {
                 agent: agent.optional(),
                 skill: skill.optional(),
                 integrations: integrations.optional(),
+                condition: condition.optional(),
                 enabled: z.boolean().optional().describe("true by default"),
             },
         },
@@ -74,6 +92,7 @@ export function registerAutomationTools(server: McpServer, call: Call): void {
                 agent: agent.optional(),
                 skill: skill.nullable().optional(),
                 integrations: integrations.optional(),
+                condition: condition.nullable().optional(),
                 enabled: z.boolean().optional(),
             },
         },

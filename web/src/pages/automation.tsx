@@ -62,6 +62,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { api } from "@/lib/api";
+import { useMe } from "@/lib/auth";
 import { useFormat } from "@/lib/format";
 import {
     keys,
@@ -113,6 +114,8 @@ export interface Draft {
     skill: string | null;
     workflow: { id: string; name: string } | null;
     integrations: string[];
+    // A shell command that decides each scheduled start; empty for none.
+    condition: string;
 }
 
 export const blankDraft = (): Draft => ({
@@ -124,6 +127,7 @@ export const blankDraft = (): Draft => ({
     skill: null,
     workflow: null,
     integrations: [],
+    condition: "",
 });
 
 export const draftOf = (a: Automation, workflows: Workflow[]): Draft => ({
@@ -137,13 +141,19 @@ export const draftOf = (a: Automation, workflows: Workflow[]): Draft => ({
         ? { id: a.workflow, name: workflows.find((w) => w.id === a.workflow)?.name ?? a.workflow }
         : null,
     integrations: a.integrations ?? [],
+    condition: a.condition ?? "",
 });
 
 // The task's title is the automation's name, so its tasks are told apart in the lists. A built-in
 // automation keeps the name OLIMP gave it.
 const payloadOf = (repo: string, d: Draft, builtin: boolean) => {
     const name = builtin ? {} : { name: d.name.trim() };
-    const common = { ...name, cron: cronOf(d.schedule), enabled: d.enabled };
+    const common = {
+        ...name,
+        cron: cronOf(d.schedule),
+        enabled: d.enabled,
+        condition: d.condition.trim() || null,
+    };
     if (d.workflow) return { ...common, workflow: d.workflow.id };
     return {
         ...common,
@@ -854,6 +864,8 @@ function Editor({
     // Only a blank automation starts with the templates; a template or a copy is already chosen.
     const [templates, setTemplates] = useState(!saved && !initial.name);
     const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
+    const me = useMe();
+    const admin = !me || me.role === "admin";
     const list = `/project/${repo}/automations`;
     const cron = cronOf(draft.schedule);
     const ready = !!draft.name.trim() && isCron(cron) && (!!draft.workflow || !!draft.body.trim());
@@ -941,6 +953,21 @@ function Editor({
                             builtin={!!saved?.builtin}
                             set={set}
                         />
+                    </Section>
+                    <Section title={t("automations.condition")}>
+                        <Input
+                            aria-label={t("automations.condition")}
+                            value={draft.condition}
+                            placeholder={t("automations.conditionPlaceholder")}
+                            onChange={(e) => set({ condition: e.target.value })}
+                            maxLength={2000}
+                            disabled={!admin}
+                            className="font-mono"
+                        />
+                        <p className="mt-2 max-w-prose text-xs text-muted-foreground">
+                            {t("automations.conditionHint")}
+                            {!admin && ` ${t("automations.conditionAdminOnly")}`}
+                        </p>
                     </Section>
                     <Section title={t("automations.enable")}>
                         <Label className="flex w-fit items-center gap-3">

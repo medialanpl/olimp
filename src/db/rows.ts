@@ -260,6 +260,7 @@ export const toAutomation = (r: Row): Automation => ({
     skill: r.skill ?? null,
     // Template automations from before integrations have none.
     integrations: r.workflow ? null : JSON.parse(r.integrations ?? "[]"),
+    condition: r.run_if ?? null,
     lastRunAt: r.last_run_at ?? null,
     author: r.author ?? null,
     createdAt: r.created_at as string,

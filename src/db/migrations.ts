@@ -834,4 +834,13 @@ export const MIGRATIONS: { version: number; sql: { sqlite: string; mysql: string
             mysql: [`ALTER TABLE tasks ADD COLUMN used_model ${REF}`],
         },
     },
+    // A shell command that decides whether a scheduled start of an automation queues anything
+    // (`condition` is reserved in MySQL).
+    {
+        version: 26,
+        sql: {
+            sqlite: "ALTER TABLE automations ADD COLUMN run_if TEXT;",
+            mysql: ["ALTER TABLE automations ADD COLUMN run_if TEXT"],
+        },
+    },
 ];

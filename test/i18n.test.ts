@@ -45,6 +45,7 @@ const LOWERCASE = new Set([
     "web.repo.scripts.timeoutHint",
     "web.flow.simulateLeaves",
     "web.workflows.namePlaceholder",
+    "web.automations.conditionPlaceholder",
     "web.addRepo.repoPlaceholder",
     "web.prompt.branchAuto",
     "web.repo.format.ntfy",

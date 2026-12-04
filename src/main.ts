@@ -3,6 +3,7 @@ import { createServer } from "node:net";
 import { AGENTS } from "./agents.ts";
 import { addFolder } from "./api/projects.ts";
 import { createApi } from "./api.ts";
+import { conditionGate } from "./automation-condition.ts";
 import { banner } from "./banner.ts";
 import { EventBus, publishing } from "./bus.ts";
 import { ensureSandbox } from "./clones.ts";
@@ -171,7 +172,7 @@ export async function start(folder: string | null = null): Promise<void> {
         });
     startWorker(store, cfg);
     startWaits(store, cfg);
-    startScheduler(store);
+    startScheduler(store, conditionGate(store, cfg));
     startGithubPoller(store, cfg);
     startAutoMerge(store, cfg);
     startEventPurge(store);

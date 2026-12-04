@@ -1,8 +1,15 @@
 import type { IncomingMessage } from "node:http";
 import type { Config } from "../config.ts";
 import { isCron, nextMatch, parseCron } from "../cron.ts";
-import { HttpError, readJson, text } from "../http.ts";
-import { CRON_MAX, NAME_MAX, REF_MAX, TASK_BODY_MAX, TITLE_MAX } from "../limits.ts";
+import { HttpError, readJson, requireAdmin, text } from "../http.ts";
+import {
+    CHECK_COMMAND_MAX,
+    CRON_MAX,
+    NAME_MAX,
+    REF_MAX,
+    TASK_BODY_MAX,
+    TITLE_MAX,
+} from "../limits.ts";
 import { projectAgent } from "../settings.ts";
 import type { Automation, AutomationInput, Repo, Store, User } from "../store.ts";
 import {
@@ -31,6 +38,16 @@ async function workflowRef(store: Store, value: unknown): Promise<string> {
     return id;
 }
 
+// The command runs unattended as the OLIMP user, so only an admin sets or changes it; anyone may
+// remove it. An empty string removes it too.
+function conditionOf(value: unknown, current: string | null, actor: User | null): string | null {
+    if (value === null) return null;
+    const command = text(value, "condition", CHECK_COMMAND_MAX, false);
+    if (!command) return null;
+    if (command !== current) requireAdmin(actor);
+    return command;
+}
+
 function cronOf(value: unknown): string {
     const cron = text(value, "cron", CRON_MAX).replace(/\s+/g, " ");
     if (!isCron(cron)) throw new HttpError(400, "automation.invalidCron", { cron });
@@ -48,6 +65,7 @@ async function automationInput(
     cfg: Config,
     home: string,
     body: Record<string, unknown>,
+    actor: User | null,
     base?: AutomationInput,
 ): Promise<AutomationInput> {
     const keep = <K extends keyof AutomationInput>(key: K, parse: () => AutomationInput[K]) =>
@@ -56,6 +74,10 @@ async function automationInput(
         name: keep("name", () => text(body.name, "name", NAME_MAX)),
         cron: keep("cron", () => cronOf(body.cron)),
         enabled: keep("enabled", () => body.enabled === undefined || flag(body.enabled, "enabled")),
+        condition:
+            body.condition === undefined
+                ? (base?.condition ?? null)
+                : conditionOf(body.condition, base?.condition ?? null, actor),
     };
     const workflow =
         body.workflow === undefined
@@ -124,7 +146,7 @@ export async function automationsRoute(
     if (path === "/api/automations") {
         if (method === "GET") return [200, (await store.automations()).map(scheduled)];
         if (method === "POST") {
-            const input = await automationInput(store, cfg, home, await readJson(req));
+            const input = await automationInput(store, cfg, home, await readJson(req), actor);
             return [201, scheduled(await store.createAutomation(input, author))];
         }
     }
@@ -140,7 +162,7 @@ export async function automationsRoute(
                 FIXED.some((k) => body[k] !== undefined && body[k] !== current[k])
             )
                 throw new HttpError(409, "automation.builtin");
-            const input = await automationInput(store, cfg, home, body, current);
+            const input = await automationInput(store, cfg, home, body, actor, current);
             const updated = await store.updateAutomation(current.id, input);
             return [200, updated && scheduled(updated)];
         }

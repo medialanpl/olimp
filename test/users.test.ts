@@ -439,6 +439,36 @@ test("only an admin browses the machine's folders, registers one or sets the ins
     }
 });
 
+test("only an admin sets or changes an automation's condition, anyone keeps or removes it", async () => {
+    const { call } = await setup();
+    const { admin, member } = await accounts(call);
+    const as = (token: string, body?: object) => ({ token, body: body ?? {} });
+    const base = { name: "Batch", cron: "0 8 * * 1-5", repo: "demo", title: "Send" };
+    const refused = await call(
+        "POST",
+        "/api/automations",
+        as(member.token, { ...base, condition: "node queue.mjs" }),
+    );
+    assert.equal(refused.json.code, "auth.adminOnly");
+    const made = await call(
+        "POST",
+        "/api/automations",
+        as(admin.token, { ...base, condition: "  node queue.mjs  " }),
+    );
+    assert.equal(made.json.condition, "node queue.mjs");
+    const path = `/api/automations/${made.json.id}`;
+    const renamed = await call("PATCH", path, as(member.token, { name: "Renamed" }));
+    assert.equal(renamed.json.condition, "node queue.mjs");
+    const same = await call("PATCH", path, as(member.token, { condition: "node queue.mjs" }));
+    assert.equal(same.status, 200);
+    const changed = await call("PATCH", path, as(member.token, { condition: "true" }));
+    assert.equal(changed.json.code, "auth.adminOnly");
+    const removed = await call("PATCH", path, as(member.token, { condition: "" }));
+    assert.equal(removed.json.condition, null);
+    const tooLong = await call("PATCH", path, as(admin.token, { condition: "x".repeat(2001) }));
+    assert.equal(tooLong.json.code, "field.invalidText");
+});
+
 // agent-login runs as its own process, with only the environment given here.
 async function agentLogin(
     cfg: Config,

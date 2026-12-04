@@ -221,9 +221,9 @@ curl -s localhost:4850/api/tasks
 | `GET /api/skills?repo=` | skills of all sources: `id` (`owner/repo:name`), `name`, `description`, `source`; with `repo` the project's own skills first (`id` `./name`, `source` `.`) |
 | `GET /api/skill?ref=&repo=` | `{ref, content}`: a skill's `SKILL.md`; a `./name` skill needs its `repo` |
 | `GET /api/models` | the models a task can ask for, `{agent, value, label, description}`: Claude's as its CLI lists them for your login (cached an hour), Codex's from OLIMP's list |
-| `GET /api/automations`, `POST /api/automations` `{name, cron, repo, title, body?, agent?, skill?, integrations?, enabled?}` or `{name, cron, workflow, enabled?}` | list, create |
+| `GET /api/automations`, `POST /api/automations` `{name, cron, repo, title, body?, agent?, skill?, integrations?, condition?, enabled?}` or `{name, cron, workflow, condition?, enabled?}` | list, create; `condition` is a shell command that decides each scheduled start (see [Automations](#automations)), set or changed by an admin only (`auth.adminOnly`) |
 | `GET /api/automations/:id` | one automation; with `nextRunAt`, when the scheduler starts it next (null while it is off), as in the list |
-| `PATCH /api/automations/:id` `{…any of the above}` | change, e.g. `{"enabled": false}`; `"skill": null` removes the skill; `workflow` switches to a workflow, `"workflow": null` back to a template |
+| `PATCH /api/automations/:id` `{…any of the above}` | change, e.g. `{"enabled": false}`; `"skill": null` removes the skill; `"condition": null` or `""` removes the condition (anyone may); `workflow` switches to a workflow, `"workflow": null` back to a template |
 | `DELETE /api/automations/:id` | delete (its tasks and runs keep the `automation` id); a project's built-in memory upkeep (`builtin`: `weave` or `lint`) is refused with `automation.builtin`, as is renaming or moving it, but it can be turned off or rescheduled |
 | `POST /api/automations/:id/run` | queue its task or workflow run now |
 | `GET /api/workflows`, `POST /api/workflows` `{name, description?, repo, definition}` | list, create |
@@ -812,6 +812,15 @@ An automation queues either a task from its template or a run of a workflow
 (`{"name":"Nightly","cron":"0 3 * * *","workflow":"<id>"}`), never both
 (`automation.taskAndWorkflow`). The task or run keeps the automation's id in `automation` and is
 queued as the automation's `author`.
+
+An automation may have a `condition`: a shell command (at most 2000 characters) that the
+scheduler runs before each scheduled start, in the project's folder (a workflow's project for a
+workflow automation) with the project's secrets and without OLIMP's own variables, like a
+workflow's check, for at most 30 seconds. Exit code 0 lets the start through; any other code, a
+timeout or a missing folder skips it, and nothing is queued or notified, only a line in the
+server's log. The minute stays open, so nothing else changes. The conditions of the automations
+due in one minute run side by side. `POST /api/automations/:id/run` ignores the condition. The
+command runs unattended as the OLIMP user, so only an admin sets or changes it.
 
 ### Trace, costs and live events
 

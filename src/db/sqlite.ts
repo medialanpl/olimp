@@ -875,8 +875,8 @@ export class SqliteDatabase implements Database {
         this.db
             .prepare(
                 "INSERT INTO automations (id, name, cron, workflow, repo, title, body, agent, " +
-                    "skill, integrations, enabled, created_at, author, builtin) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "skill, integrations, run_if, enabled, created_at, author, builtin) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .run(
                 id,
@@ -889,6 +889,7 @@ export class SqliteDatabase implements Database {
                 input.agent,
                 input.skill,
                 input.integrations && JSON.stringify(input.integrations),
+                input.condition ?? null,
                 input.enabled ? 1 : 0,
                 new Date().toISOString(),
                 author,
@@ -915,7 +916,8 @@ export class SqliteDatabase implements Database {
         this.db
             .prepare(
                 "UPDATE automations SET name = ?, cron = ?, workflow = ?, repo = ?, title = ?, " +
-                    "body = ?, agent = ?, skill = ?, integrations = ?, enabled = ? WHERE id = ?",
+                    "body = ?, agent = ?, skill = ?, integrations = ?, run_if = ?, enabled = ? " +
+                    "WHERE id = ?",
             )
             .run(
                 input.name,
@@ -927,6 +929,7 @@ export class SqliteDatabase implements Database {
                 input.agent,
                 input.skill,
                 input.integrations && JSON.stringify(input.integrations),
+                input.condition ?? null,
                 input.enabled ? 1 : 0,
                 id,
             );
