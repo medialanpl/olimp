@@ -163,6 +163,12 @@ export async function automationsRoute(
             )
                 throw new HttpError(409, "automation.builtin");
             const input = await automationInput(store, cfg, home, body, actor, current);
+            // The condition runs with its project's secrets, so moving it to another needs an admin.
+            if (
+                input.condition &&
+                (input.workflow !== current.workflow || input.repo !== current.repo)
+            )
+                requireAdmin(actor);
             const updated = await store.updateAutomation(current.id, input);
             return [200, updated && scheduled(updated)];
         }

@@ -463,6 +463,24 @@ test("only an admin sets or changes an automation's condition, anyone keeps or r
     assert.equal(same.status, 200);
     const changed = await call("PATCH", path, as(member.token, { condition: "true" }));
     assert.equal(changed.json.code, "auth.adminOnly");
+    const moved = await call(
+        "PATCH",
+        path,
+        as(member.token, {
+            workflow: (
+                await call(
+                    "POST",
+                    "/api/workflows",
+                    as(admin.token, {
+                        name: "Flow",
+                        repo: "demo",
+                        definition: chain(step("a", "Edit")),
+                    }),
+                )
+            ).json.id,
+        }),
+    );
+    assert.equal(moved.json.code, "auth.adminOnly");
     const removed = await call("PATCH", path, as(member.token, { condition: "" }));
     assert.equal(removed.json.condition, null);
     const tooLong = await call("PATCH", path, as(admin.token, { condition: "x".repeat(2001) }));
