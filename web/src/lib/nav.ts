@@ -29,7 +29,7 @@ import { useLocation, useSearchParams } from "react-router";
 
 export const NEW_TASK = "/tasks/new";
 
-// The project of the last task created in this browser, which the new task form starts with.
+// The project last worked on in this browser: the sidebar shows it, the new task form starts with it.
 const LAST_REPO = "olimp.newTaskRepo";
 
 export function lastRepo(): string | null {

@@ -1125,11 +1125,13 @@ panel: a sidebar that collapses to icons (Ctrl+B) and becomes a sheet below 1024
 the horizontal lockup (the symbol when collapsed, the reversed files on dark) imported from
 `docs/brand`, "New task" (C, with the current repository) and "Add project" (open
 a local folder with a folder picker, clone from GitHub into a named folder, or a new repository with
-an owner, private or public, empty or from a template), Dashboard and All tasks, then the repositories:
-each with its tasks, memory, skills, git, GitHub (for a project on GitHub), automations, workflows,
-settings and four recent threads, reordered by drag and drop
-or the arrow keys on the handle (order and folding kept in the browser's `localStorage`); a header
-with breadcrumbs (repository, then section).
+an owner, private or public, empty or from a template), then the project switcher: the active
+project (the page's own, the open task's, else the last one worked on, which the new task form
+also starts with) and a searchable list of the others (P), reordered by drag and drop or the arrow
+keys on the handle (the order kept in the browser's `localStorage`), a dot on each project with a
+running task. Below it the active project's tasks, memory, skills, git, automations, workflows and
+settings, its pinned and four recent threads, then Dashboard and All tasks; a header with
+breadcrumbs (repository, then section).
 
 A workflow run is a task in the panel: the task list shows runs beside tasks (the Workflow filter
 picks them out), and `/tasks/:id` opens either, with no Runs section. The page knows the kind from

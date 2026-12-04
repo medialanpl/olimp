@@ -368,8 +368,6 @@
             "pinned": "Pinned",
             "recent": "Recent",
             "more": "More…",
-            "expand": "Expand {repo}",
-            "collapse": "Collapse {repo}",
             "reorder": "Reorder {repo}, position {position} of {count}",
             "createRepo": "New project…",
             "openFolder": "Open local folder…",
@@ -391,7 +389,10 @@
             "pathCopied": "Copied",
             "settingsOf": "Settings of {repo}",
             "automations": "Automations",
-            "skills": "Skills"
+            "skills": "Skills",
+            "switchProject": "Switch project, now {repo}",
+            "searchProjects": "Search projects…",
+            "workspace": "Workspace"
         },
         "header": {
             "live": "Live",
@@ -1651,7 +1652,8 @@
                 "search": "Search",
                 "sidebar": "Show or hide the sidebar",
                 "send": "Send a message (in a message field)",
-                "terminal": "Open or leave the terminal (on a task)"
+                "terminal": "Open or leave the terminal (on a task)",
+                "projects": "Switch project"
             },
             "templates": "Templates",
             "templatesHint": "Prompt templates the task composer inserts at the cursor.",

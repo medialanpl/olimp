@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from "react";
 
-export const SHORTCUTS = ["newTask", "search", "sidebar", "send", "terminal"] as const;
+export const SHORTCUTS = ["newTask", "projects", "search", "sidebar", "send", "terminal"] as const;
 export type Shortcut = (typeof SHORTCUTS)[number];
 export type KeyMap = Record<Shortcut, string>;
 
 // A combo is "Mod+Alt+Shift+<KeyboardEvent.code>": the code, not the key, so Shift and Alt do not change it.
 export const DEFAULTS: KeyMap = {
     newTask: "KeyC",
+    projects: "KeyP",
     search: "Mod+KeyK",
     sidebar: "Mod+KeyB",
     send: "Mod+Enter",

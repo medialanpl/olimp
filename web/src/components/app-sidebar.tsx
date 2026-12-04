@@ -22,6 +22,7 @@ import {
     CheckIcon,
     ChevronLeftIcon,
     ChevronRightIcon,
+    ChevronsUpDownIcon,
     CopyIcon,
     FolderGit2Icon,
     FolderIcon,
@@ -35,9 +36,9 @@ import {
     PlusIcon,
     SettingsIcon,
 } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useMatch, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 import { AddRepoMenu } from "@/components/add-repo";
 import { EmptyState } from "@/components/empty-state";
@@ -49,12 +50,21 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import {
+    Command,
+    CommandEmpty,
+    CommandGroup,
+    CommandInput,
+    CommandItem,
+    CommandList,
+} from "@/components/ui/command";
+import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
     Sidebar,
     SidebarContent,
@@ -63,7 +73,6 @@ import {
     SidebarGroupLabel,
     SidebarHeader,
     SidebarMenu,
-    SidebarMenuAction,
     SidebarMenuButton,
     SidebarMenuItem,
     SidebarMenuSub,
@@ -76,7 +85,15 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { VersionDialog } from "@/components/version-dialog";
 import { useAuth, useMe } from "@/lib/auth";
-import { NEW_TASK, REPO_SETTINGS, repoPages, SETTINGS, useCurrentRepo } from "@/lib/nav";
+import {
+    lastRepo,
+    NEW_TASK,
+    REPO_SETTINGS,
+    rememberRepo,
+    repoPages,
+    SETTINGS,
+    useCurrentRepo,
+} from "@/lib/nav";
 import { inOrder } from "@/lib/order";
 import {
     useArchive,
@@ -89,7 +106,7 @@ import {
     useVersion,
 } from "@/lib/queries";
 import { prNumber, threadsOf } from "@/lib/reads";
-import { triggered } from "@/lib/shortcuts";
+import { keysOf, triggered, useKeyMap } from "@/lib/shortcuts";
 import type { Repo, Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import symbol from "../../../docs/brand/olimp-symbol.svg";
@@ -155,14 +172,6 @@ function Logo() {
     );
 }
 
-function ListLabel({ children }: { children: ReactNode }) {
-    return (
-        <li className="px-2 pt-2 pb-0.5 text-[0.65rem] font-medium tracking-wide text-sidebar-foreground/50 uppercase">
-            {children}
-        </li>
-    );
-}
-
 function RecentTask({ task, pinned, close }: { task: Task; pinned: boolean; close: () => void }) {
     const t = useTranslations("web");
     const { pathname } = useLocation();
@@ -172,10 +181,10 @@ function RecentTask({ task, pinned, close }: { task: Task; pinned: boolean; clos
     const action =
         "flex size-5 items-center justify-center rounded-sm text-sidebar-foreground/60 opacity-0 ring-sidebar-ring outline-hidden group-hover/task:opacity-100 group-focus-within/task:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 [@media(hover:none)]:opacity-100 [&_svg]:size-3.5";
     return (
-        <SidebarMenuSubItem className="group/task">
+        <SidebarMenuItem className="group/task">
             <Tooltip>
                 <TooltipTrigger asChild className="gap-1">
-                    <SidebarMenuSubButton
+                    <SidebarMenuButton
                         asChild
                         size="sm"
                         isActive={pathname === `/tasks/${task.id}`}
@@ -184,7 +193,7 @@ function RecentTask({ task, pinned, close }: { task: Task; pinned: boolean; clos
                         <Link to={`/tasks/${task.id}`} onClick={close}>
                             <span
                                 className={cn(
-                                    "size-1.5 shrink-0 rounded-full",
+                                    "ml-1.5 size-1.5 shrink-0 rounded-full",
                                     STATUS_DOT[task.status],
                                 )}
                             />
@@ -200,7 +209,7 @@ function RecentTask({ task, pinned, close }: { task: Task; pinned: boolean; clos
                                 </span>
                             )}
                         </Link>
-                    </SidebarMenuSubButton>
+                    </SidebarMenuButton>
                 </TooltipTrigger>
                 <TooltipContent side="right" className="max-w-80">
                     {task.title}
@@ -230,87 +239,270 @@ function RecentTask({ task, pinned, close }: { task: Task; pinned: boolean; clos
                     </button>
                 )}
             </span>
-        </SidebarMenuSubItem>
+        </SidebarMenuItem>
     );
 }
 
-function RepoItem({
+function RepoIcon({ repo }: { repo?: Repo }) {
+    return repo && !repo.git ? (
+        <FolderIcon className="text-brand" />
+    ) : (
+        <FolderGit2Icon className="text-brand" />
+    );
+}
+
+// The project the sidebar shows: the page's own, the open task's, else the last one worked on.
+function useActiveRepo(ordered: Repo[]): string | null {
+    const current = useCurrentRepo();
+    const taskId = useMatch("/tasks/:id")?.params.id;
+    const tasks = useTasks();
+    const here = current ?? tasks.data?.find((task) => task.id === taskId)?.repo ?? null;
+    useEffect(() => {
+        if (here) rememberRepo(here);
+    }, [here]);
+    if (here) return here;
+    const saved = lastRepo();
+    return ordered.find((repo) => repo.id === saved)?.id ?? ordered[0]?.id ?? null;
+}
+
+function ProjectOption({
     repo,
+    active,
+    busy,
     position,
     count,
-    open,
-    onToggle,
-    close,
+    sortable: canSort,
+    onSelect,
 }: {
     repo: Repo;
+    active: boolean;
+    busy: boolean;
     position: number;
     count: number;
-    open: boolean;
-    onToggle: () => void;
-    close: () => void;
+    sortable: boolean;
+    onSelect: () => void;
 }) {
     const t = useTranslations("web");
-    const { pathname } = useLocation();
-    const current = useCurrentRepo();
-    const tasks = useTasks();
-    const pins = usePins();
-    const sortable = useSortable({ id: repo.id });
-    const threads = threadsOf(tasks.data ?? []).filter(
-        (task) => task.repo === repo.id && !task.archivedAt,
-    );
-    // Pinned tasks on top, in the order they were pinned, then the latest few.
-    const pinned = (pins.data ?? []).flatMap((id) => threads.filter((task) => task.id === id));
-    const rest = threads.filter((task) => !pinned.includes(task));
-    const items = repoPages(repo.id);
+    const sortable = useSortable({ id: repo.id, disabled: !canSort });
     const reorder = t("nav.reorder", { repo: repo.id, position: position + 1, count });
     return (
-        <SidebarMenuItem
+        <CommandItem
             ref={sortable.setNodeRef}
+            value={repo.id}
+            data-checked={active}
+            onSelect={onSelect}
             style={{
                 transform: CSS.Translate.toString(sortable.transform),
                 transition: sortable.transition,
             }}
-            className={cn(sortable.isDragging && "z-10 opacity-60")}
+            className={cn("pl-1", sortable.isDragging && "z-10 opacity-60")}
         >
             <button
                 type="button"
                 ref={sortable.setActivatorNodeRef}
                 {...sortable.attributes}
                 {...sortable.listeners}
+                // The item would open the project on the click that ends a drag, cmdk would move
+                // the selection on the keys that drag.
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                    sortable.listeners?.onKeyDown?.(e);
+                    if (e.key !== "Tab") e.preventDefault();
+                }}
                 aria-label={reorder}
                 title={reorder}
-                className="absolute top-0 -left-4 flex h-8 w-4 cursor-grab touch-none items-center justify-center rounded-sm text-sidebar-foreground/50 opacity-0 ring-sidebar-ring outline-hidden group-has-[>[data-sidebar=menu-button]:hover]/menu-item:opacity-100 hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 active:cursor-grabbing group-data-[collapsible=icon]:hidden [@media(hover:none)]:opacity-100"
+                className={cn(
+                    "flex h-6 w-4 shrink-0 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground opacity-0 outline-hidden group-hover/command-item:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing [@media(hover:none)]:opacity-100",
+                    !canSort && "invisible",
+                )}
             >
                 <GripVerticalIcon className="size-3" />
             </button>
-            <SidebarMenuButton asChild isActive={current === repo.id} tooltip={repo.id}>
-                <Link to={`/project/${repo.id}`} onClick={close} title={repo.id}>
-                    {repo.git ? (
-                        <FolderGit2Icon className="text-brand" />
-                    ) : (
-                        <FolderIcon className="text-brand" />
-                    )}
-                    <span className="truncate font-medium">{repo.id}</span>
-                    <span className="ml-auto font-mono text-[0.7rem] text-sidebar-foreground/60">
-                        {repo.defaultBranch}
+            <RepoIcon repo={repo} />
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+                <span className={cn("truncate", active && "font-medium")}>{repo.id}</span>
+                {busy && (
+                    <span className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT.running)}>
+                        <span className="sr-only">{t("status.running")}</span>
                     </span>
-                </Link>
-            </SidebarMenuButton>
-            <SidebarMenuAction
-                onClick={onToggle}
-                aria-expanded={open}
-                aria-label={t(open ? "nav.collapse" : "nav.expand", { repo: repo.id })}
+                )}
+                <span className="ml-auto font-mono text-[0.7rem] text-muted-foreground">
+                    {repo.defaultBranch}
+                </span>
+            </span>
+        </CommandItem>
+    );
+}
+
+// The active project and a searchable list to switch to another, opened with its shortcut (P by
+// default). The handles reorder the list by mouse, touch and keyboard while nothing is searched.
+function ProjectSwitcher({
+    ordered,
+    active,
+    setOrder,
+    close,
+}: {
+    ordered: Repo[];
+    active: string;
+    setOrder: (ids: string[]) => void;
+    close: () => void;
+}) {
+    const t = useTranslations("web");
+    const navigate = useNavigate();
+    const keyMap = useKeyMap();
+    const tasks = useTasks();
+    const [open, setOpen] = useState(false);
+    const [query, setQuery] = useState("");
+    const sensors = useSensors(
+        useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+        useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    );
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (!triggered(e, "projects")) return;
+            e.preventDefault();
+            setOpen((value) => !value);
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    }, []);
+    const repo = ordered.find((r) => r.id === active);
+    const busy = new Set(
+        (tasks.data ?? []).filter((task) => task.status === "running").map((task) => task.repo),
+    );
+    const ids = ordered.map((r) => r.id);
+    const place = (id: UniqueIdentifier) => ({
+        repo: String(id),
+        position: ids.indexOf(String(id)) + 1,
+        count: ids.length,
+    });
+    const onDragEnd = ({ active: dragged, over }: DragEndEvent) => {
+        if (!over || dragged.id === over.id) return;
+        setOrder(arrayMove(ids, ids.indexOf(String(dragged.id)), ids.indexOf(String(over.id))));
+    };
+    const shortcut = keysOf(keyMap.projects).join("+");
+    return (
+        <Popover
+            open={open}
+            onOpenChange={(next) => {
+                setOpen(next);
+                if (!next) setQuery("");
+            }}
+        >
+            <PopoverTrigger asChild>
+                <SidebarMenuButton
+                    tooltip={`${active} (${shortcut})`}
+                    aria-label={t("nav.switchProject", { repo: active })}
+                    className="h-10 border border-sidebar-border data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground group-data-[collapsible=icon]:border-transparent"
+                >
+                    <RepoIcon repo={repo} />
+                    <span className="truncate font-medium">{active}</span>
+                    {busy.has(active) && (
+                        <span
+                            className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT.running)}
+                        />
+                    )}
+                    <span className="ml-auto font-mono text-[0.7rem] text-sidebar-foreground/60">
+                        {repo?.defaultBranch}
+                    </span>
+                    <ChevronsUpDownIcon className="text-sidebar-foreground/60" />
+                </SidebarMenuButton>
+            </PopoverTrigger>
+            <PopoverContent
+                align="start"
+                collisionPadding={8}
+                className="w-(--radix-popover-trigger-width) min-w-64 gap-0 p-0"
             >
-                <ChevronRightIcon className={cn("transition-transform", open && "rotate-90")} />
-            </SidebarMenuAction>
-            {open && (
-                <SidebarMenuSub>
-                    {items.map(({ to, key, Icon }) => (
-                        <SidebarMenuSubItem key={key}>
-                            <SidebarMenuSubButton
+                <Command>
+                    <CommandInput
+                        value={query}
+                        onValueChange={setQuery}
+                        placeholder={t("nav.searchProjects")}
+                        aria-label={t("nav.searchProjects")}
+                    />
+                    <CommandList>
+                        <CommandEmpty>{t("search.empty")}</CommandEmpty>
+                        <DndContext
+                            sensors={sensors}
+                            collisionDetection={closestCenter}
+                            modifiers={[restrictToVerticalAxis, restrictToParentElement]}
+                            onDragEnd={onDragEnd}
+                            accessibility={{
+                                screenReaderInstructions: { draggable: t("nav.dragHint") },
+                                announcements: {
+                                    onDragStart: ({ active: a }) => t("nav.dragStart", place(a.id)),
+                                    onDragOver: ({ active: a, over }) =>
+                                        over
+                                            ? t("nav.dragOver", {
+                                                  ...place(over.id),
+                                                  repo: String(a.id),
+                                              })
+                                            : undefined,
+                                    onDragEnd: ({ active: a, over }) =>
+                                        over
+                                            ? t("nav.dragEnd", {
+                                                  ...place(over.id),
+                                                  repo: String(a.id),
+                                              })
+                                            : t("nav.dragCancel", { repo: String(a.id) }),
+                                    onDragCancel: ({ active: a }) =>
+                                        t("nav.dragCancel", { repo: String(a.id) }),
+                                },
+                            }}
+                        >
+                            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+                                <CommandGroup heading={`${t("nav.projects")} · ${ids.length}`}>
+                                    {ordered.map((r, position) => (
+                                        <ProjectOption
+                                            key={r.id}
+                                            repo={r}
+                                            active={r.id === active}
+                                            busy={busy.has(r.id)}
+                                            position={position}
+                                            count={ids.length}
+                                            sortable={!query}
+                                            onSelect={() => {
+                                                setOpen(false);
+                                                setQuery("");
+                                                close();
+                                                navigate(`/project/${r.id}`);
+                                            }}
+                                        />
+                                    ))}
+                                </CommandGroup>
+                            </SortableContext>
+                        </DndContext>
+                    </CommandList>
+                </Command>
+            </PopoverContent>
+        </Popover>
+    );
+}
+
+// The active project's pages, then its pinned and latest tasks.
+function ProjectNav({ repo, close }: { repo: string; close: () => void }) {
+    const t = useTranslations("web");
+    const { pathname } = useLocation();
+    const current = useCurrentRepo();
+    const tasks = useTasks();
+    const pins = usePins();
+    const threads = threadsOf(tasks.data ?? []).filter(
+        (task) => task.repo === repo && !task.archivedAt,
+    );
+    // Pinned tasks on top, in the order they were pinned, then the latest few.
+    const pinned = (pins.data ?? []).flatMap((id) => threads.filter((task) => task.id === id));
+    const rest = threads.filter((task) => !pinned.includes(task));
+    return (
+        <>
+            <SidebarGroup>
+                <SidebarMenu>
+                    {repoPages(repo).map(({ to, key, Icon }) => (
+                        <SidebarMenuItem key={key}>
+                            <SidebarMenuButton
                                 asChild
+                                tooltip={t(`nav.${key}`)}
                                 isActive={
-                                    current === repo.id &&
+                                    current === repo &&
                                     (pathname === to.split("?")[0] ||
                                         (key !== "tasks" && pathname.startsWith(`${to}/`)))
                                 }
@@ -319,138 +511,45 @@ function RepoItem({
                                     <Icon />
                                     <span>{t(`nav.${key}`)}</span>
                                 </Link>
-                            </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
+                            </SidebarMenuButton>
+                        </SidebarMenuItem>
                     ))}
-                    {pinned.length > 0 && <ListLabel>{t("nav.pinned")}</ListLabel>}
-                    {pinned.map((task) => (
-                        <RecentTask key={task.id} task={task} pinned close={close} />
-                    ))}
-                    {rest.length > 0 && <ListLabel>{t("nav.recent")}</ListLabel>}
-                    {rest.slice(0, RECENT).map((task) => (
-                        <RecentTask key={task.id} task={task} pinned={false} close={close} />
-                    ))}
-                    {rest.length > RECENT && (
-                        <SidebarMenuSubItem>
-                            <SidebarMenuSubButton asChild size="sm">
-                                <Link
-                                    to={`/project/${repo.id}`}
-                                    onClick={close}
-                                    className="text-sidebar-foreground/70"
-                                >
-                                    <span>{t("nav.more")}</span>
-                                </Link>
-                            </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                    )}
-                </SidebarMenuSub>
-            )}
-        </SidebarMenuItem>
-    );
-}
-
-// Sortable projects: the grip drags by mouse, touch and keyboard, the others make room.
-function RepoTree({ close }: { close: () => void }) {
-    const t = useTranslations("web");
-    const repos = useRepos();
-    const [order, setOrder] = useStoredList("olimp.repoOrder");
-    const [collapsed, setCollapsed] = useStoredList("olimp.repoCollapsed");
-    const sensors = useSensors(
-        useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-        useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-    );
-    const group = useRef<HTMLDivElement>(null);
-    // A scroll-driven fade keeps its old state after the list changes height until the next scroll.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: the restart is what a collapse triggers
-    useLayoutEffect(() => {
-        const content = group.current?.closest<HTMLElement>("[data-slot=sidebar-content]");
-        if (!content) return;
-        content.style.animation = "none";
-        void content.offsetHeight;
-        content.style.animation = "";
-    }, [collapsed]);
-    if (!repos.data) return null;
-    if (!repos.data.length)
-        return (
-            <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-                <SidebarGroupLabel>{t("nav.projects")}</SidebarGroupLabel>
-                <EmptyState
-                    icon={<FolderGit2Icon />}
-                    title={t("repos.emptyTitle")}
-                    description={t("repos.empty")}
-                    className="p-4 [&_.empty-glass-glow]:hidden"
-                >
-                    <AddRepoMenu onAdded={close} />
-                </EmptyState>
+                </SidebarMenu>
             </SidebarGroup>
-        );
-    const ids = inOrder(repos.data, order).map((repo) => repo.id);
-    const ordered = inOrder(repos.data, ids);
-    const place = (id: UniqueIdentifier) => ({
-        repo: String(id),
-        position: ids.indexOf(String(id)) + 1,
-        count: ids.length,
-    });
-    const onDragEnd = ({ active, over }: DragEndEvent) => {
-        if (!over || active.id === over.id) return;
-        setOrder(arrayMove(ids, ids.indexOf(String(active.id)), ids.indexOf(String(over.id))));
-    };
-    return (
-        <SidebarGroup ref={group}>
-            <SidebarGroupLabel asChild>
-                <Link
-                    to="/settings/general/projects"
-                    onClick={close}
-                    className="hover:text-sidebar-foreground"
-                >
-                    {t("nav.projects")}
-                </Link>
-            </SidebarGroupLabel>
-            <DndContext
-                sensors={sensors}
-                collisionDetection={closestCenter}
-                modifiers={[restrictToVerticalAxis, restrictToParentElement]}
-                onDragEnd={onDragEnd}
-                accessibility={{
-                    screenReaderInstructions: { draggable: t("nav.dragHint") },
-                    announcements: {
-                        onDragStart: ({ active }) => t("nav.dragStart", place(active.id)),
-                        onDragOver: ({ active, over }) =>
-                            over
-                                ? t("nav.dragOver", { ...place(over.id), repo: String(active.id) })
-                                : undefined,
-                        onDragEnd: ({ active, over }) =>
-                            over
-                                ? t("nav.dragEnd", { ...place(over.id), repo: String(active.id) })
-                                : t("nav.dragCancel", { repo: String(active.id) }),
-                        onDragCancel: ({ active }) =>
-                            t("nav.dragCancel", { repo: String(active.id) }),
-                    },
-                }}
-            >
-                <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+            {pinned.length > 0 && (
+                <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+                    <SidebarGroupLabel>{t("nav.pinned")}</SidebarGroupLabel>
                     <SidebarMenu>
-                        {ordered.map((repo, position) => (
-                            <RepoItem
-                                key={repo.id}
-                                repo={repo}
-                                position={position}
-                                count={ordered.length}
-                                open={!collapsed.includes(repo.id)}
-                                onToggle={() =>
-                                    setCollapsed(
-                                        collapsed.includes(repo.id)
-                                            ? collapsed.filter((id) => id !== repo.id)
-                                            : [...collapsed, repo.id],
-                                    )
-                                }
-                                close={close}
-                            />
+                        {pinned.map((task) => (
+                            <RecentTask key={task.id} task={task} pinned close={close} />
                         ))}
                     </SidebarMenu>
-                </SortableContext>
-            </DndContext>
-        </SidebarGroup>
+                </SidebarGroup>
+            )}
+            {rest.length > 0 && (
+                <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+                    <SidebarGroupLabel>{t("nav.recent")}</SidebarGroupLabel>
+                    <SidebarMenu>
+                        {rest.slice(0, RECENT).map((task) => (
+                            <RecentTask key={task.id} task={task} pinned={false} close={close} />
+                        ))}
+                        {rest.length > RECENT && (
+                            <SidebarMenuItem>
+                                <SidebarMenuButton asChild size="sm">
+                                    <Link
+                                        to={`/project/${repo}`}
+                                        onClick={close}
+                                        className="pl-6 text-sidebar-foreground/70"
+                                    >
+                                        <span>{t("nav.more")}</span>
+                                    </Link>
+                                </SidebarMenuButton>
+                            </SidebarMenuItem>
+                        )}
+                    </SidebarMenu>
+                </SidebarGroup>
+            )}
+        </>
     );
 }
 
@@ -754,11 +853,14 @@ function AccountMenu({ close }: { close: () => void }) {
 export function AppSidebar() {
     const t = useTranslations("web");
     const { pathname } = useLocation();
-    const current = useCurrentRepo();
     const { setOpenMobile, state } = useSidebar();
     // On a phone the sidebar is a sheet over the page: a click on a link closes it.
     const close = () => setOpenMobile(false);
-    const newTask = current ? `${NEW_TASK}?repo=${current}` : NEW_TASK;
+    const repos = useRepos();
+    const [order, setOrder] = useStoredList("olimp.repoOrder");
+    const ordered = inOrder(repos.data ?? [], order);
+    const active = useActiveRepo(ordered);
+    const newTask = active ? `${NEW_TASK}?repo=${active}` : NEW_TASK;
     useNewTaskShortcut(newTask);
     // The menu opens on the level of the current page and follows navigation, as in the kit.
     const [drill, setDrill] = useState(() => drillOf(pathname));
@@ -815,48 +917,74 @@ export function AppSidebar() {
                         </SidebarMenuItem>
                     )}
                 </SidebarMenu>
-                {!drill && (
+                {!drill && active && (
                     <SidebarMenu>
                         <SidebarMenuItem>
-                            <SidebarMenuButton
-                                asChild
-                                isActive={pathname === "/dashboard"}
-                                tooltip={t("nav.dashboard")}
-                            >
-                                <Link to="/dashboard" onClick={close}>
-                                    <LayoutDashboardIcon className="text-brand" />
-                                    <span>{t("nav.dashboard")}</span>
-                                </Link>
-                            </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                            <SidebarMenuButton
-                                asChild
-                                isActive={pathname === "/tasks"}
-                                tooltip={t("nav.allTasks")}
-                            >
-                                <Link to="/tasks" onClick={close}>
-                                    <LayersIcon className="text-brand" />
-                                    <span>{t("nav.allTasks")}</span>
-                                </Link>
-                            </SidebarMenuButton>
+                            <ProjectSwitcher
+                                ordered={ordered}
+                                active={active}
+                                setOrder={setOrder}
+                                close={close}
+                            />
                         </SidebarMenuItem>
                     </SidebarMenu>
                 )}
             </SidebarHeader>
             {/* Edge to edge: the inset frame pads the sidebar. */}
             {!drill && <SidebarSeparator className="mx-0 group-data-[variant=inset]:-mx-2" />}
-            {/* Only the repositories scroll. The fade reaches full size within half the scroll, as on the infra panel's
-                long list, and the content reaches the frame's edges so its clip spares the reorder handles. */}
-            {/* A new level or a collapse remounts the list, so it starts at the top with the fade reset. */}
+            {/* Only the content scrolls. The fade reaches full size within half the scroll, as on the infra panel's
+                long list. A new level, project or collapse remounts it, so it starts at the top with the fade reset. */}
             <SidebarContent
-                key={`${state}:${drill ? "settings" : "repos"}`}
+                key={`${state}:${drill ? "settings" : active}`}
                 className="[--scroll-fade-reveal:min(calc(var(--spacing)*24),50%)] group-data-[variant=inset]:-mx-2 group-data-[variant=inset]:px-2"
             >
                 {drill ? (
                     <SettingsNav repo={drill.repo} close={close} />
                 ) : (
-                    <RepoTree close={close} />
+                    <>
+                        {repos.data && !repos.data.length && (
+                            <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+                                <EmptyState
+                                    icon={<FolderGit2Icon />}
+                                    title={t("repos.emptyTitle")}
+                                    description={t("repos.empty")}
+                                    className="p-4 [&_.empty-glass-glow]:hidden"
+                                >
+                                    <AddRepoMenu onAdded={close} />
+                                </EmptyState>
+                            </SidebarGroup>
+                        )}
+                        {active && <ProjectNav repo={active} close={close} />}
+                        <SidebarGroup>
+                            <SidebarGroupLabel>{t("nav.workspace")}</SidebarGroupLabel>
+                            <SidebarMenu>
+                                <SidebarMenuItem>
+                                    <SidebarMenuButton
+                                        asChild
+                                        isActive={pathname === "/dashboard"}
+                                        tooltip={t("nav.dashboard")}
+                                    >
+                                        <Link to="/dashboard" onClick={close}>
+                                            <LayoutDashboardIcon />
+                                            <span>{t("nav.dashboard")}</span>
+                                        </Link>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                                <SidebarMenuItem>
+                                    <SidebarMenuButton
+                                        asChild
+                                        isActive={pathname === "/tasks"}
+                                        tooltip={t("nav.allTasks")}
+                                    >
+                                        <Link to="/tasks" onClick={close}>
+                                            <LayersIcon />
+                                            <span>{t("nav.allTasks")}</span>
+                                        </Link>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                            </SidebarMenu>
+                        </SidebarGroup>
+                    </>
                 )}
             </SidebarContent>
             <SidebarFooter>

@@ -368,8 +368,6 @@
             "pinned": "Przypięte",
             "recent": "Ostatnie",
             "more": "Więcej…",
-            "expand": "Rozwiń {repo}",
-            "collapse": "Zwiń {repo}",
             "reorder": "Zmień kolejność {repo}, pozycja {position} z {count}",
             "createRepo": "Nowy projekt…",
             "openFolder": "Otwórz lokalny folder…",
@@ -391,7 +389,10 @@
             "pathCopied": "Skopiowano",
             "settingsOf": "Ustawienia {repo}",
             "automations": "Automatyzacje",
-            "skills": "Skille"
+            "skills": "Skille",
+            "switchProject": "Zmień projekt, teraz {repo}",
+            "searchProjects": "Szukaj projektów…",
+            "workspace": "Obszar roboczy"
         },
         "header": {
             "live": "Na żywo",
@@ -1651,7 +1652,8 @@
                 "search": "Szukaj",
                 "sidebar": "Pokaż lub ukryj pasek boczny",
                 "send": "Wyślij wiadomość (w polu wiadomości)",
-                "terminal": "Otwórz albo opuść terminal (w zadaniu)"
+                "terminal": "Otwórz albo opuść terminal (w zadaniu)",
+                "projects": "Zmień projekt"
             },
             "templates": "Szablony",
             "templatesHint": "Szablony promptów, które pole zadania wstawia w miejscu kursora.",
