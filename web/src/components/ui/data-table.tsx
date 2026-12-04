@@ -25,6 +25,7 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table";
+import { saveColumns, savedColumns } from "@/lib/columns";
 import { cn } from "@/lib/utils";
 
 // Cells are transparent (the row gives the background), so the sticky column needs its own.
@@ -47,6 +48,7 @@ type DataTableProps<TData extends RowData> = {
     getRowHref?: (row: TData) => string;
     getRowId?: (row: TData) => string;
     initialColumnVisibility?: ColumnVisibilityState;
+    columnsStorageKey?: string;
     initialPageSize?: number;
     pageSizeOptions?: number[];
     className?: string;
@@ -63,6 +65,7 @@ export function DataTable<TData extends RowData>({
     getRowHref,
     getRowId,
     initialColumnVisibility,
+    columnsStorageKey,
     initialPageSize = 10,
     pageSizeOptions,
     className,
@@ -72,9 +75,10 @@ export function DataTable<TData extends RowData>({
     const navigate = useNavigate();
     const [sorting, setSorting] = React.useState<SortingState>([]);
     const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
-    const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>(
-        initialColumnVisibility ?? {},
-    );
+    const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>(() => ({
+        ...initialColumnVisibility,
+        ...(columnsStorageKey ? savedColumns(columnsStorageKey) : {}),
+    }));
 
     const table = useTable({
         features: dataTableFeatures,
@@ -91,7 +95,11 @@ export function DataTable<TData extends RowData>({
         autoResetPageIndex: false,
         onSortingChange: setSorting,
         onColumnFiltersChange: setColumnFilters,
-        onColumnVisibilityChange: setColumnVisibility,
+        onColumnVisibilityChange: (updater) => {
+            const next = typeof updater === "function" ? updater(columnVisibility) : updater;
+            setColumnVisibility(next);
+            if (columnsStorageKey) saveColumns(columnsStorageKey, columnVisibility, next);
+        },
     });
 
     const search = searchColumn ? table.getColumn(searchColumn) : undefined;

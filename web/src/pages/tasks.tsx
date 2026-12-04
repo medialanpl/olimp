@@ -51,7 +51,6 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Toggle } from "@/components/ui/toggle";
 import { freshInput, InputTokens } from "@/components/usage";
-import { useMe } from "@/lib/auth";
 import { useFormat } from "@/lib/format";
 import { NEW_TASK } from "@/lib/nav";
 import {
@@ -115,8 +114,8 @@ const fromRun = (run: RunSummary): Row => ({
 const hrefOf = (row: Row) => `/tasks/${row.id}`;
 
 const COLUMN_NAMES = [
-    "task",
     "status",
+    "task",
     "workflow",
     "branch",
     "lines",
@@ -321,17 +320,17 @@ const COLUMNS: DataTableColumnDef<Row>[] = [
         enableHiding: false,
     },
     {
+        id: "status",
+        accessorFn: (r) => STATUSES.indexOf(r.status),
+        header: ({ column }) => <Head column={column} name="status" />,
+        cell: ({ row }) => <StatusBadge status={row.original.status} />,
+    },
+    {
         id: "task",
         accessorKey: "title",
         enableHiding: false,
         header: ({ column }) => <Head column={column} name="task" />,
         cell: ({ row }) => <TitleCell row={row.original} />,
-    },
-    {
-        id: "status",
-        accessorFn: (r) => STATUSES.indexOf(r.status),
-        header: ({ column }) => <Head column={column} name="status" />,
-        cell: ({ row }) => <StatusBadge status={row.original.status} />,
     },
     {
         id: "workflow",
@@ -434,7 +433,6 @@ const COLUMNS: DataTableColumnDef<Row>[] = [
 export function TasksPage() {
     const t = useTranslations("web");
     const tableLabels = useTableLabels();
-    const me = useMe();
     const [params, setParams] = useSearchParams();
     const project = useParams().id;
     const archived = params.get("archived") === "1";
@@ -668,8 +666,11 @@ export function TasksPage() {
                     initialColumnVisibility={{
                         search: false,
                         project: !project,
-                        author: !!me,
+                        branch: false,
+                        author: false,
+                        updated: false,
                     }}
+                    columnsStorageKey="olimp.columns.tasks"
                     initialPageSize={50}
                     pageSizeOptions={[25, 50, 100]}
                     toolbarStart={

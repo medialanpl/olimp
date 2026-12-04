@@ -467,6 +467,7 @@ export function WorkflowsPage() {
                     getRowId={(row) => row.id}
                     getRowHref={hrefOf}
                     initialColumnVisibility={{ search: false, project: !repo }}
+                    columnsStorageKey="olimp.columns.workflows"
                     initialPageSize={50}
                     pageSizeOptions={[25, 50, 100]}
                 />
