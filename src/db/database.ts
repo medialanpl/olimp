@@ -300,6 +300,8 @@ export interface Automation extends Authored {
     agent: AgentName | null;
     skill: string | null;
     integrations: string[] | null;
+    // A shell command run before each scheduled start; any exit code but 0 skips that start.
+    condition: string | null;
     lastRunAt: string | null;
     createdAt: string;
     // The memory upkeep every project gets; OLIMP makes it, so it cannot be deleted, only turned off.
@@ -311,8 +313,8 @@ export type Builtin = "weave" | "lint";
 // The author is set when the automation is created and stays when someone else changes it.
 export type AutomationInput = Omit<
     Automation,
-    "id" | "lastRunAt" | "createdAt" | "author" | "builtin"
->;
+    "id" | "lastRunAt" | "createdAt" | "author" | "builtin" | "condition"
+> & { condition?: string | null };
 
 export interface Workflow extends Authored {
     id: string;

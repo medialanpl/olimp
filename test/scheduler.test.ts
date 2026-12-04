@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { conditionGate } from "../src/automation-condition.ts";
+import type { Config } from "../src/config.ts";
 import { ensureUpkeep, WEAVE_AGE_MS, WEAVE_BACKLOG } from "../src/memory-upkeep.ts";
+import { setSecret } from "../src/project.ts";
 import { dueAutomations, runDue } from "../src/scheduler.ts";
 import type { Automation, AutomationInput, Repo, Store, Task } from "../src/store.ts";
 import { parseDefinition } from "../src/workflows.ts";
@@ -216,4 +219,43 @@ test("memory lint runs on Sundays only when the memory changed since the last on
     await store.createMemoryPage("acme/demo", { ...page, slug: "test", kind: "page" }, none);
     await store.deleteRepo("acme/demo");
     assert.deepEqual(await queued(upcoming(4, 0, 14)), []);
+});
+
+test("a closed condition skips the start without using up the minute", async () => {
+    const { store } = await fresh();
+    const automation = await store.createAutomation({ ...template, condition: "exit 1" });
+    const asked: string[] = [];
+    const closed = async (a: Automation) => {
+        asked.push(a.id);
+        return false;
+    };
+    assert.deepEqual(await runDue(store, at(3, 0), closed), []);
+    assert.deepEqual(asked, [automation.id]);
+    assert.equal((await store.tasks()).length, 0);
+    assert.equal((await store.automation(automation.id))?.lastRunAt, null);
+    const thrown = async () => {
+        throw new Error("boom");
+    };
+    assert.deepEqual(await runDue(store, at(3, 0), thrown), []);
+    assert.equal((await runDue(store, at(3, 0, 30), async () => true)).length, 1);
+});
+
+test("a condition runs in the project's folder with its secrets and decides by exit code", async () => {
+    const { home, store } = await fresh();
+    const cfg = { home } as Config;
+    const gate = conditionGate(store, cfg);
+    const base = await store.createAutomation(template);
+    assert.equal(base.condition, null);
+    assert.equal(await gate(base), true);
+    const with_ = (condition: string) => ({ ...base, condition });
+    // No folder yet: skipped rather than run somewhere else.
+    assert.equal(await gate(with_("true")), false);
+    mkdirSync(join(home, "repos", "acme__demo"), { recursive: true });
+    await setSecret(store, cfg, "acme/demo", "QUEUE_KEY", "s3cret");
+    assert.equal(await gate(with_('test "$QUEUE_KEY" = s3cret && test -d ../../repos')), true);
+    assert.equal(await gate(with_("echo empty; exit 1")), false);
+    assert.equal(await gate(with_('test -n "$OLIMP_TOKEN"')), false);
+    const stored = await store.updateAutomation(base.id, { ...template, condition: "exit 3" });
+    assert.equal(stored?.condition, "exit 3");
+    assert.equal((await store.automation(base.id))?.condition, "exit 3");
 });
