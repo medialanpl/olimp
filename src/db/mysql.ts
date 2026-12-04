@@ -1015,6 +1015,11 @@ export class MysqlDatabase implements Database {
         return this.automation(id);
     }
 
+    async adoptAutomation(id: string, author: string): Promise<boolean> {
+        const sql = "UPDATE automations SET author = ? WHERE id = ? AND author IS NULL";
+        return (await exec(this.pool, sql, [author, id])) > 0;
+    }
+
     async deleteAutomation(id: string): Promise<boolean> {
         return (await exec(this.pool, "DELETE FROM automations WHERE id = ?", [id])) > 0;
     }

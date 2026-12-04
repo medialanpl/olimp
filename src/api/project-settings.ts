@@ -116,7 +116,7 @@ export async function projectSettingsRoute(
                     settings.prReviewAuthor = actor?.id ?? null;
                 }
                 const saved = (await store.setRepoSettings(id, settings)) as Repo;
-                await ensureUpkeep(store, saved);
+                await ensureUpkeep(store, saved, actor);
                 return [200, withGit(cfg, saved)];
             }
             break;
