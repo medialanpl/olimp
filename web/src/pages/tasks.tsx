@@ -46,6 +46,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useSidebar } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Toggle } from "@/components/ui/toggle";
@@ -454,6 +455,7 @@ export function TasksPage() {
     const [confirm, setConfirm] = useState(false);
     const [archiving, setArchiving] = useState(false);
     const [filtersOpen, setFiltersOpen] = useState(false);
+    const { isMobile } = useSidebar();
 
     useEffect(() => {
         if (!confirm) return;
@@ -553,6 +555,24 @@ export function TasksPage() {
         setArchiving(false);
         setConfirm(false);
     };
+    const archiveButton = (compact: boolean) =>
+        !archived &&
+        archivable.length > 0 && (
+            <Button
+                variant={confirm ? "destructive" : compact ? "outline" : "ghost"}
+                size={compact && !confirm ? "icon" : "default"}
+                title={compact ? t("tasks.archiveFinished") : undefined}
+                disabled={archiving}
+                onClick={() => void archiveFinished()}
+            >
+                {archiving ? <Spinner /> : <ArchiveIcon />}
+                {confirm ? (
+                    t("tasks.archiveFinishedConfirm", { count: archivable.length })
+                ) : (
+                    <span className={cn(compact && "sr-only")}>{t("tasks.archiveFinished")}</span>
+                )}
+            </Button>
+        );
 
     return (
         <RowContext.Provider value={actions}>
@@ -580,32 +600,19 @@ export function TasksPage() {
                         </Tabs>
                     </span>
                 }
+                // Below lg the app bar carries the new task and the toolbar the archiving.
                 actions={
-                    <>
-                        {!archived && archivable.length > 0 && (
-                            <Button
-                                variant={confirm ? "destructive" : "ghost"}
-                                disabled={archiving}
-                                onClick={() => void archiveFinished()}
-                            >
-                                {archiving ? <Spinner /> : <ArchiveIcon />}
-                                {confirm ? (
-                                    t("tasks.archiveFinishedConfirm", { count: archivable.length })
-                                ) : (
-                                    // An icon on a phone, so both actions share a row.
-                                    <span className="max-sm:sr-only">
-                                        {t("tasks.archiveFinished")}
-                                    </span>
-                                )}
+                    !isMobile && (
+                        <>
+                            {archiveButton(false)}
+                            <Button asChild>
+                                <Link to={newTask}>
+                                    <PlusIcon />
+                                    {t("nav.newTask")}
+                                </Link>
                             </Button>
-                        )}
-                        <Button asChild>
-                            <Link to={newTask}>
-                                <PlusIcon />
-                                {t("nav.newTask")}
-                            </Link>
-                        </Button>
-                    </>
+                        </>
+                    )
                 }
             />
             {tasks.isPending || runs.isPending ? (
@@ -777,34 +784,41 @@ export function TasksPage() {
                         </>
                     }
                     toolbarEnd={
-                        <div className={folded}>
-                            <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button variant="outline">
-                                        <ArrowDownUpIcon />
-                                        <span className="sr-only">{t("tasks.sortBy")}</span>
-                                        {t(sort === "createdAt" ? "tasks.created" : "tasks.recent")}
-                                        <ChevronDownIcon />
-                                    </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                    <DropdownMenuLabel>{t("tasks.sortBy")}</DropdownMenuLabel>
-                                    <DropdownMenuRadioGroup
-                                        value={sort === "createdAt" ? "created" : "recent"}
-                                        onValueChange={(v) =>
-                                            setParam("sort", v === "created" ? v : null)
-                                        }
-                                    >
-                                        <DropdownMenuRadioItem value="recent">
-                                            {t("tasks.recent")}
-                                        </DropdownMenuRadioItem>
-                                        <DropdownMenuRadioItem value="created">
-                                            {t("tasks.created")}
-                                        </DropdownMenuRadioItem>
-                                    </DropdownMenuRadioGroup>
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-                        </div>
+                        <>
+                            <div className={folded}>
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button variant="outline">
+                                            <ArrowDownUpIcon />
+                                            <span className="sr-only">{t("tasks.sortBy")}</span>
+                                            {t(
+                                                sort === "createdAt"
+                                                    ? "tasks.created"
+                                                    : "tasks.recent",
+                                            )}
+                                            <ChevronDownIcon />
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end">
+                                        <DropdownMenuLabel>{t("tasks.sortBy")}</DropdownMenuLabel>
+                                        <DropdownMenuRadioGroup
+                                            value={sort === "createdAt" ? "created" : "recent"}
+                                            onValueChange={(v) =>
+                                                setParam("sort", v === "created" ? v : null)
+                                            }
+                                        >
+                                            <DropdownMenuRadioItem value="recent">
+                                                {t("tasks.recent")}
+                                            </DropdownMenuRadioItem>
+                                            <DropdownMenuRadioItem value="created">
+                                                {t("tasks.created")}
+                                            </DropdownMenuRadioItem>
+                                        </DropdownMenuRadioGroup>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            </div>
+                            {isMobile && archiveButton(true)}
+                        </>
                     }
                 />
             )}

@@ -1,8 +1,12 @@
-import { Outlet, useMatch, useNavigate } from "react-router";
+import { PlusIcon } from "lucide-react";
+import { Link, Outlet, useMatch, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 import { AppSidebar } from "@/components/app-sidebar";
+import { OlimpLogo } from "@/components/logo";
+import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { useLiveEvents } from "@/lib/events";
+import { NEW_TASK, useCurrentRepo } from "@/lib/nav";
 import { notifyEnabled } from "@/lib/notify";
 
 // The event stream keeps every list live; a finished job notifies only while the tab is in the
@@ -23,6 +27,33 @@ function useLiveNotifications() {
     });
 }
 
+// Below lg the sidebar is a sheet, so the bar keeps what its header shows: the logo and the new task.
+function MobileBar() {
+    const t = useTranslations("web");
+    const repo = useCurrentRepo();
+    const composing = useMatch(NEW_TASK);
+    return (
+        <header className="flex h-14 shrink-0 items-center gap-1 px-2 lg:hidden">
+            <SidebarTrigger />
+            <Link
+                to="/dashboard"
+                aria-label="OLIMP"
+                className="rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+                <OlimpLogo className="h-10" />
+            </Link>
+            {!composing && (
+                <Button asChild className="ml-auto">
+                    <Link to={repo ? `${NEW_TASK}?repo=${repo}` : NEW_TASK}>
+                        <PlusIcon />
+                        {t("nav.newTask")}
+                    </Link>
+                </Button>
+            )}
+        </header>
+    );
+}
+
 export function AppLayout() {
     // The task page, the new task's chat, the workflow editor, the memory, the skills and the API
     // reference fill the window.
@@ -37,9 +68,7 @@ export function AppLayout() {
         <SidebarProvider className="h-svh">
             <AppSidebar />
             <SidebarInset>
-                <div className="p-2 pb-0 lg:hidden">
-                    <SidebarTrigger />
-                </div>
+                <MobileBar />
                 <div
                     className={
                         bleed
