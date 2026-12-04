@@ -137,7 +137,7 @@ function IntegrationChips({
                                 key={integration.name}
                                 value={integration.name}
                                 title={integration.name}
-                                className="h-7 gap-1.5 pr-2.5 pl-1 text-xs font-normal text-muted-foreground aria-pressed:border-primary/50 aria-pressed:bg-primary/10 aria-pressed:text-foreground data-[state=on]:bg-primary/10"
+                                className="h-7 gap-1.5 pr-2.5 pl-1 text-xs font-normal text-muted-foreground data-[state=on]:border-primary/50 data-[state=on]:bg-primary/10 data-[state=on]:text-foreground"
                             >
                                 <IntegrationLogo preset={preset} size="xs" />
                                 <span className={preset ? undefined : "font-mono"}>

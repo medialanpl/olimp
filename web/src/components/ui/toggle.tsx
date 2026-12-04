@@ -10,7 +10,8 @@ const toggleVariants = cva(
         variants: {
             variant: {
                 default: "bg-transparent",
-                outline: "border border-input bg-transparent hover:bg-muted",
+                outline:
+                    "border border-input bg-transparent hover:bg-muted data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground",
                 inverted:
                     "bg-foreground text-background hover:bg-foreground/90 hover:bg-muted hover:text-foreground aria-pressed:bg-muted data-[state=on]:bg-primary data-[state=on]:text-primary-foreground",
             },

@@ -55,7 +55,8 @@ import type { RunStatus, RunSummary, TaskSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const STATUSES: RunStatus[] = ["queued", "running", "waiting", "done", "failed", "cancelled"];
-const KINDS = ["regular", "automations", "all"] as const;
+// The default first, so it stays in sight when a narrow screen folds the rest into "…".
+const KINDS = ["all", "regular", "automations"] as const;
 type Kind = (typeof KINDS)[number];
 const FILTERS = ["status", "workflow", "project", "view"];
 const NEEDS_YOU = "needs-you";
@@ -641,7 +642,9 @@ export function TasksPage() {
                     pageSizeOptions={[25, 50, 100]}
                     toolbarStart={
                         <>
+                            {/* A whole row on a phone: the fold measures against the root's width. */}
                             <Tabs
+                                className="max-sm:w-full"
                                 value={kind}
                                 onValueChange={(v) => setParam("kind", v === "all" ? null : v)}
                             >

@@ -85,7 +85,6 @@ import {
 } from "@/lib/schedule";
 import { skillOf } from "@/lib/skill-ref";
 import type { AgentName, Automation, RunStatus, Workflow } from "@/lib/types";
-import { cn } from "@/lib/utils";
 import { NotFoundPage } from "@/pages/not-found";
 import { ConfirmDelete, Section } from "@/pages/project/shared";
 import { isCron } from "../../../src/cron.ts";
@@ -345,9 +344,6 @@ function Templates({ repo, onUse }: { repo: string; onUse: (draft: Partial<Draft
     );
 }
 
-const PICKED =
-    "data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground";
-
 function When({ value, onChange }: { value: Schedule; onChange: (s: Schedule) => void }) {
     const t = useTranslations("web");
     const describe = useDescribe();
@@ -385,7 +381,7 @@ function When({ value, onChange }: { value: Schedule; onChange: (s: Schedule) =>
                 className="flex-wrap"
             >
                 {PRESETS.map((preset) => (
-                    <ToggleGroupItem key={preset} value={preset} className={PICKED}>
+                    <ToggleGroupItem key={preset} value={preset}>
                         {t(`automations.presets.${preset}`)}
                     </ToggleGroupItem>
                 ))}
@@ -406,11 +402,7 @@ function When({ value, onChange }: { value: Schedule; onChange: (s: Schedule) =>
                         className="flex-wrap"
                     >
                         {WEEK.map((day) => (
-                            <ToggleGroupItem
-                                key={day}
-                                value={String(day)}
-                                className={cn("min-w-11", PICKED)}
-                            >
+                            <ToggleGroupItem key={day} value={String(day)} className="min-w-11">
                                 {describe.weekday(day)}
                             </ToggleGroupItem>
                         ))}
