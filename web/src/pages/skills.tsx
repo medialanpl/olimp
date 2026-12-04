@@ -1,5 +1,6 @@
 import {
     ArrowUpRightIcon,
+    ChevronLeftIcon,
     CloudIcon,
     FolderGit2Icon,
     PlusIcon,
@@ -138,12 +139,17 @@ export function ProjectSkillsPage() {
     const fallback = all.find((s) => s.id === repo.data?.settings.defaultSkill) ?? all[0];
     const selected = all.find((s) => s.id === params.get("skill")) ?? fallback ?? null;
     const error = repo.error ?? skills.error;
+    // Below lg one pane at a time: the list (it also shows a failed load), then the skill picked.
+    const picked = params.has("skill") && !error;
     return (
         // `relative` keeps the list's absolute `sr-only` labels from stretching the window's scroll.
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+        <div className="relative flex min-h-0 flex-1 flex-col lg:flex-row">
             <nav
                 aria-label={t("nav.skills")}
-                className="flex shrink-0 flex-col border-b bg-card lg:w-80 lg:border-r lg:border-b-0 xl:w-96"
+                className={cn(
+                    "flex min-h-0 flex-col bg-card max-lg:flex-1 lg:w-80 lg:shrink-0 lg:border-r xl:w-96",
+                    picked && "max-lg:hidden",
+                )}
             >
                 <div className="space-y-3 border-b p-3">
                     <div className="flex items-center justify-between gap-2 pl-1">
@@ -188,7 +194,7 @@ export function ProjectSkillsPage() {
                     </Select>
                     <FormError error={refresh.error} />
                 </div>
-                <div className="scroll-fade relative max-h-72 min-h-0 space-y-3 overflow-y-auto p-1.5 lg:max-h-none lg:flex-1">
+                <div className="scroll-fade relative min-h-0 flex-1 space-y-3 overflow-y-auto p-1.5">
                     {error ? (
                         <ErrorState
                             error={error}
@@ -216,8 +222,19 @@ export function ProjectSkillsPage() {
                     )}
                 </div>
             </nav>
-            <div className="scroll-fade min-w-0 flex-1 lg:overflow-y-auto">
+            <div
+                className={cn(
+                    "scroll-fade min-w-0 flex-1 overflow-y-auto",
+                    !picked && "max-lg:hidden",
+                )}
+            >
                 <div className="mx-auto w-full max-w-4xl space-y-6 p-4 md:p-6">
+                    <Button asChild variant="ghost" size="sm" className="-ml-2 lg:hidden">
+                        <Link to="?" replace>
+                            <ChevronLeftIcon />
+                            {t("nav.skills")}
+                        </Link>
+                    </Button>
                     {error ? null : !repo.data || !skills.data ? (
                         <DetailSkeleton />
                     ) : (
@@ -397,9 +414,9 @@ function SkillDetail({ skill, repo }: { skill: Skill; repo: Repo }) {
     return (
         <>
             <Card>
-                <CardHeader>
+                <CardHeader className="max-sm:has-data-[slot=card-action]:grid-cols-1">
                     <CardTitle className="flex min-w-0 flex-wrap items-center gap-2">
-                        <span className="truncate font-mono text-lg">{skill.name}</span>
+                        <span className="font-mono text-lg break-all">{skill.name}</span>
                         <KindBadge skill={skill} />
                         {isDefault && (
                             <Badge variant="secondary">
@@ -422,7 +439,7 @@ function SkillDetail({ skill, repo }: { skill: Skill; repo: Repo }) {
                     <p className="text-xs text-muted-foreground">
                         {t(`skills.kindHint.${kindOf(skill)}`)}
                     </p>
-                    <CardAction className="flex flex-wrap gap-2">
+                    <CardAction className="flex flex-wrap gap-2 max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-auto max-sm:justify-self-start max-sm:pt-2">
                         <Button
                             variant="ghost"
                             size="sm"

@@ -9,7 +9,6 @@ import { ErrorState, FormError, Loading } from "@/components/page";
 import { times } from "@/components/skeletons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
     Table,
@@ -24,6 +23,7 @@ import { useMe } from "@/lib/auth";
 import { useFormat } from "@/lib/format";
 import { keys, useRepos } from "@/lib/queries";
 import type { Repo } from "@/lib/types";
+import { Section } from "@/pages/project/shared";
 import { SettingCard } from "@/pages/settings/setting-card";
 
 function ProjectRow({ repo, admin }: { repo: Repo; admin: boolean }) {
@@ -155,66 +155,57 @@ function ProjectList() {
     const repos = useRepos();
     const me = useMe();
     return (
-        <Card>
-            <CardHeader className="flex flex-row items-start justify-between gap-3">
-                <div className="space-y-1.5">
-                    <CardTitle>{t("settings.registered")}</CardTitle>
-                    <CardDescription>{t("settings.registeredHint")}</CardDescription>
-                </div>
-                <AddRepoMenu />
-            </CardHeader>
-            <CardContent>
-                {repos.isPending ? (
-                    <Loading>
-                        <ProjectTable>
-                            {times(3).map((row) => (
-                                <TableRow key={row} className="hover:bg-transparent">
-                                    <TableCell>
-                                        <div className="flex items-center gap-3">
-                                            <Skeleton className="size-4" />
-                                            <div className="space-y-1.5">
-                                                <Skeleton className="h-4 w-32" />
-                                                <Skeleton className="h-3 w-44" />
-                                            </div>
-                                        </div>
-                                    </TableCell>
-                                    <TableCell>
-                                        <div className="flex gap-1.5">
-                                            <Skeleton className="h-5 w-12" />
-                                            <Skeleton className="h-5 w-16" />
-                                        </div>
-                                    </TableCell>
-                                    <TableCell>
-                                        <Skeleton className="h-4 w-20" />
-                                    </TableCell>
-                                    <TableCell>
-                                        <Skeleton className="ml-auto size-9 rounded-4xl" />
-                                    </TableCell>
-                                </TableRow>
-                            ))}
-                        </ProjectTable>
-                    </Loading>
-                ) : repos.isError ? (
-                    <ErrorState error={repos.error} onRetry={() => repos.refetch()} />
-                ) : !repos.data.length ? (
-                    <EmptyState
-                        icon={<FolderGit2Icon />}
-                        title={t("repos.emptyTitle")}
-                        description={t("repos.empty")}
-                    />
-                ) : (
+        <Section
+            title={t("settings.registered")}
+            description={t("settings.registeredHint")}
+            action={<AddRepoMenu />}
+        >
+            {repos.isPending ? (
+                <Loading>
                     <ProjectTable>
-                        {repos.data.map((repo) => (
-                            <ProjectRow
-                                key={repo.id}
-                                repo={repo}
-                                admin={!me || me.role === "admin"}
-                            />
+                        {times(3).map((row) => (
+                            <TableRow key={row} className="hover:bg-transparent">
+                                <TableCell>
+                                    <div className="flex items-center gap-3">
+                                        <Skeleton className="size-4" />
+                                        <div className="space-y-1.5">
+                                            <Skeleton className="h-4 w-32" />
+                                            <Skeleton className="h-3 w-44" />
+                                        </div>
+                                    </div>
+                                </TableCell>
+                                <TableCell>
+                                    <div className="flex gap-1.5">
+                                        <Skeleton className="h-5 w-12" />
+                                        <Skeleton className="h-5 w-16" />
+                                    </div>
+                                </TableCell>
+                                <TableCell>
+                                    <Skeleton className="h-4 w-20" />
+                                </TableCell>
+                                <TableCell>
+                                    <Skeleton className="ml-auto size-9 rounded-4xl" />
+                                </TableCell>
+                            </TableRow>
                         ))}
                     </ProjectTable>
-                )}
-            </CardContent>
-        </Card>
+                </Loading>
+            ) : repos.isError ? (
+                <ErrorState error={repos.error} onRetry={() => repos.refetch()} />
+            ) : !repos.data.length ? (
+                <EmptyState
+                    icon={<FolderGit2Icon />}
+                    title={t("repos.emptyTitle")}
+                    description={t("repos.empty")}
+                />
+            ) : (
+                <ProjectTable>
+                    {repos.data.map((repo) => (
+                        <ProjectRow key={repo.id} repo={repo} admin={!me || me.role === "admin"} />
+                    ))}
+                </ProjectTable>
+            )}
+        </Section>
     );
 }
 

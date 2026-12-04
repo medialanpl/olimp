@@ -1,11 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
-import { CheckCircle2Icon, FolderSearchIcon } from "lucide-react";
+import { CheckCircle2Icon, FolderSearchIcon, SaveIcon } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { useTranslations } from "use-intl";
 import { AgentMark } from "@/components/agent-mark";
 import { CopyButton } from "@/components/copy-button";
 import { FolderBrowser } from "@/components/folder-browser";
-import { FormError, Loading } from "@/components/page";
+import { FormActions, FormError, Loading } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import {
     Dialog,
@@ -180,22 +180,22 @@ function PasteToken({
                 {t("settings.tokenPaste")}
             </Label>
             <CommandBox label={t("settings.tokenRun")} command="claude setup-token" />
-            <div className="flex gap-2">
-                <Input
-                    id="agent-token"
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={token}
-                    placeholder="sk-ant-oat01-…"
-                    onChange={(e) => setToken(e.target.value)}
-                    className="font-mono"
-                />
+            <Input
+                id="agent-token"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={token}
+                placeholder="sk-ant-oat01-…"
+                onChange={(e) => setToken(e.target.value)}
+                className="font-mono"
+            />
+            <FormActions error={save.error}>
                 <Button type="submit" disabled={save.isPending || token.trim().length < 20}>
+                    <SaveIcon />
                     {t("common.save")}
                 </Button>
-            </div>
-            <FormError error={save.error} />
+            </FormActions>
         </form>
     );
 }

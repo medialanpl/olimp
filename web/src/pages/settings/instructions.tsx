@@ -1,7 +1,7 @@
 import { SaveIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useTranslations } from "use-intl";
-import { ErrorState, FormError, Loading } from "@/components/page";
+import { ErrorState, FormActions, Loading } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -33,7 +33,7 @@ function Editor({ initial }: { initial: string }) {
                     setText(event.target.value);
                 }}
             />
-            <div className="flex flex-wrap items-center gap-2">
+            <FormActions error={save.error}>
                 <Button type="submit" disabled={readOnly || save.isPending}>
                     <SaveIcon />
                     {t("common.save")}
@@ -45,8 +45,7 @@ function Editor({ initial }: { initial: string }) {
                           ? t("settings.instructionsAdminOnly")
                           : t("settings.instructionsSaveHint")}
                 </span>
-            </div>
-            <FormError error={save.error} />
+            </FormActions>
         </form>
     );
 }

@@ -60,6 +60,17 @@ use and configure it, with the REST API: [docs/guide.md](docs/guide.md); how it 
   page: headers from `fields.*` through `ColumnHead`, search, columns and pagination labelled by
   `useTableLabels` (`web/src/components/table-labels.tsx`), a click on the row opens its page, the
   row's actions in `DataTableRowActions`, and a `TableSkeleton` while it loads.
+- A form in the settings saves from `FormActions` (`web/src/components/page.tsx`): under its
+  fields, on the left, the save button first (primary, with the save icon), then the other actions
+  and the status; never beside the field, in the card's header or on the right. A switch or a
+  select that saves at once needs no button, and a dialog keeps its footer. The header action of a
+  card (`Section` in `web/src/pages/project/shared.tsx`) is for a link, adding or a status.
+- What a row is found by (a name, a path, a secret, who uses it) wraps, `break-all` for code and
+  `wrap-anywhere` for text, and is never cut with `truncate`; that is for a second line whose full
+  text is one click away. A view is read at a phone's width before it is done.
+- An agent is picked with `AgentSelect` and its model with `ModelSelect`
+  (`web/src/components/agent-select.tsx`): the agent by its mark, the model from the list its CLI
+  gives, and typed only for a CLI that lists none.
 - New logic gets a test; the run pipeline is tested end to end with a local bare repository and
   fake `claude`, `codex` and `gh` (`test/flow.test.ts`).
 - pnpm only. A new dependency is a question for the maintainer, not a decision.

@@ -1,6 +1,7 @@
 import { PlugIcon } from "lucide-react";
 import { useTranslations } from "use-intl";
-import { AGENT_NAMES, agentLabel } from "@/components/agent-mark";
+import { agentLabel } from "@/components/agent-mark";
+import { AgentSelect, ModelSelect } from "@/components/agent-select";
 import {
     Field,
     NONE,
@@ -26,39 +27,70 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { forkOf, labelOf, OPTIONS_MAX, promptReviewers } from "@/lib/flow";
 import { presetOf } from "@/lib/integration-catalog";
-import { useIntegrations, useSkills } from "@/lib/queries";
+import { useAgentDefaults, useIntegrations, useModels, useRepos, useSkills } from "@/lib/queries";
 import type { Definition, GraphNode, IntegrationView } from "@/lib/types";
 
-function AgentSelect({
-    id,
-    value,
-    onChange,
-    disabled,
-}: {
-    id: string;
-    value: string | undefined;
-    onChange: (value: string | undefined) => void;
-    disabled?: boolean;
-}) {
+// Who runs a step, the same for every node that starts an agent: the agent is the CLI that does
+// the work, the model is what that agent works with. With neither picked the step follows the
+// project, so both selects name what that is.
+function RunnerFields({
+    node,
+    repo,
+    readOnly,
+    field,
+    set,
+}: Pick<NodeFieldsProps<"agent" | "dispatch">, "node" | "repo" | "readOnly" | "field" | "set">) {
     const t = useTranslations("web");
+    const repos = useRepos();
+    const defaults = useAgentDefaults();
+    const models = useModels();
+    const project = repos.data?.find((r) => r.id === repo)?.agents;
+    const fallback = project?.agent ?? defaults.data?.agent ?? "claude";
+    const agent = node.agent ?? fallback;
+    const inherited = project?.models[agent] ?? defaults.data?.models[agent];
     return (
-        <Select
-            value={value ?? NONE}
-            disabled={disabled}
-            onValueChange={(v) => onChange(v === NONE ? undefined : v)}
-        >
-            <SelectTrigger id={id} className="w-full">
-                <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-                <SelectItem value={NONE}>{t("flow.field.projectAgent")}</SelectItem>
-                {AGENT_NAMES.map((agent) => (
-                    <SelectItem key={agent} value={agent}>
-                        {agentLabel(agent)}
-                    </SelectItem>
-                ))}
-            </SelectContent>
-        </Select>
+        // One under the other: side by side a narrow inspector cuts the names.
+        <div className="space-y-3 rounded-xl border p-3">
+            <Field id={field("agent")} label={t("flow.field.agent")}>
+                <AgentSelect
+                    id={field("agent")}
+                    value={node.agent ?? null}
+                    fallback={{
+                        agent: fallback,
+                        label: t("flow.field.projectAgent", { agent: agentLabel(fallback) }),
+                    }}
+                    disabled={readOnly}
+                    // A model belongs to its agent, so another agent starts from its default.
+                    onChange={(next) => set({ agent: next ?? undefined, model: undefined })}
+                />
+            </Field>
+            <Field id={field("model")} label={t("flow.field.model")}>
+                {models.isSuccess && !models.data.some((m) => m.agent === agent) ? (
+                    // A CLI that lists no models still takes one by name.
+                    <Input
+                        id={field("model")}
+                        value={node.model ?? ""}
+                        placeholder={t("flow.field.defaultModel")}
+                        disabled={readOnly}
+                        onChange={(e) => set({ model: e.target.value || undefined })}
+                    />
+                ) : (
+                    <ModelSelect
+                        id={field("model")}
+                        agent={agent}
+                        value={node.model ?? null}
+                        autoLabel={
+                            inherited
+                                ? `${t("flow.field.defaultModel")} (${inherited})`
+                                : t("flow.field.defaultModel")
+                        }
+                        disabled={readOnly}
+                        onChange={(model) => set({ model: model ?? undefined })}
+                    />
+                )}
+            </Field>
+            <p className="text-xs text-muted-foreground">{t("flow.field.runnerHint")}</p>
+        </div>
     );
 }
 
@@ -196,25 +228,7 @@ export function AgentFields(p: NodeFieldsProps<"agent">) {
                     ]}
                 />
             </Field>
-            <div className="grid grid-cols-2 gap-3">
-                <Field id={field("agent")} label={t("flow.field.agent")}>
-                    <AgentSelect
-                        id={field("agent")}
-                        value={node.agent}
-                        disabled={readOnly}
-                        onChange={(v) => set({ agent: v })}
-                    />
-                </Field>
-                <Field id={field("model")} label={t("flow.field.model")}>
-                    <Input
-                        id={field("model")}
-                        value={node.model ?? ""}
-                        placeholder={t("flow.field.defaultModel")}
-                        disabled={readOnly}
-                        onChange={(e) => set({ model: e.target.value || undefined })}
-                    />
-                </Field>
-            </div>
+            <RunnerFields {...p} />
             <IntegrationChips
                 id={field("integrations")}
                 integrations={integrations.data}
@@ -376,25 +390,7 @@ export function DispatchFields(p: NodeFieldsProps<"dispatch">) {
             >
                 <TextField {...p} name="prompt" value={node.prompt} rows={6} />
             </Field>
-            <div className="grid grid-cols-2 gap-3">
-                <Field id={field("agent")} label={t("flow.field.agent")}>
-                    <AgentSelect
-                        id={field("agent")}
-                        value={node.agent}
-                        disabled={readOnly}
-                        onChange={(v) => set({ agent: v })}
-                    />
-                </Field>
-                <Field id={field("model")} label={t("flow.field.model")}>
-                    <Input
-                        id={field("model")}
-                        value={node.model ?? ""}
-                        placeholder={t("flow.field.defaultModel")}
-                        disabled={readOnly}
-                        onChange={(e) => set({ model: e.target.value || undefined })}
-                    />
-                </Field>
-            </div>
+            <RunnerFields {...p} />
             <Field
                 id={field("budget")}
                 label={t("flow.field.budget")}

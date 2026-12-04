@@ -114,6 +114,13 @@ const RECENT = 4;
 const drillOf = (pathname: string) =>
     /^\/project\/[^/]+\/settings\//.test(pathname) || pathname.startsWith("/settings/general/");
 
+// The menu opens on the page's own item: on a phone the settings are longer than the screen.
+// Folded to icons it cannot be scrolled back, so it stays at the top.
+const showActive = (content: HTMLDivElement | null) => {
+    if (content?.closest("[data-collapsible=icon]")) return;
+    content?.querySelector("[data-active=true]")?.scrollIntoView({ block: "center" });
+};
+
 // shortcut: kept per browser in localStorage, move to the account when one person uses several.
 function useStoredList(key: string) {
     const [list, setList] = useState<string[]>(() => {
@@ -875,9 +882,10 @@ export function AppSidebar() {
             {/* Edge to edge: the inset frame pads the sidebar. */}
             {!drill && <SidebarSeparator className="mx-0 group-data-[variant=inset]:-mx-2" />}
             {/* Only the content scrolls. The fade reaches full size within half the scroll, as on the infra panel's
-                long list. A new level, project or collapse remounts it, so it starts at the top with the fade reset. */}
+                long list. A new level, project or collapse remounts it, so it opens on the active item with the fade reset. */}
             <SidebarContent
-                key={`${state}:${drill ? "settings" : active}`}
+                ref={showActive}
+                key={`${state}:${drill}:${active}`}
                 className="[--scroll-fade-reveal:min(calc(var(--spacing)*24),50%)] group-data-[variant=inset]:-mx-2 group-data-[variant=inset]:px-2"
             >
                 {drill ? (

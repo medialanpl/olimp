@@ -90,6 +90,25 @@ export function FormError({ error }: { error: unknown }) {
     );
 }
 
+// Where a settings form saves from: under its fields, on the left, the save button first, then
+// the other actions and the status; the save's error right above. The same on every view.
+export function FormActions({
+    error,
+    className,
+    children,
+}: {
+    error?: unknown;
+    className?: string;
+    children: ReactNode;
+}) {
+    return (
+        <div className={cn("space-y-2", className)}>
+            <FormError error={error} />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{children}</div>
+        </div>
+    );
+}
+
 // A number tile with an optional note under it; with `to` the whole tile is the link.
 export function Stat({
     label,

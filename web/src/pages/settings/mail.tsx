@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MailWarningIcon, RotateCcwIcon, SaveIcon, SendIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useTranslations } from "use-intl";
-import { ErrorState, FormError, Loading } from "@/components/page";
+import { ErrorState, FormActions, FormError, Loading } from "@/components/page";
 import { SiteBanner } from "@/components/site-banner";
 import { FieldSkeleton } from "@/components/skeletons";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +16,7 @@ import { api } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { keys } from "@/lib/queries";
 import type { MailView } from "@/lib/types";
+import { Section } from "@/pages/project/shared";
 
 const FROM_EXAMPLE = "OLIMP <olimp@example.com>";
 
@@ -128,8 +129,7 @@ function ServerForm({ view }: { view: MailView }) {
                     {t("mail.fromHint", { example: FROM_EXAMPLE })}
                 </p>
             </div>
-            <FormError error={write.error} />
-            <div className="flex flex-wrap items-center gap-2">
+            <FormActions error={write.error}>
                 <Button type="submit" disabled={write.isPending || !host || !from}>
                     <SaveIcon />
                     {t("common.save")}
@@ -145,7 +145,7 @@ function ServerForm({ view }: { view: MailView }) {
                         {t("mail.useEnvironment")}
                     </Button>
                 )}
-            </div>
+            </FormActions>
             <p className="text-xs text-muted-foreground">
                 {view.saved ? t("mail.savedHere") : t("mail.fromEnvironment")}
             </p>
@@ -240,19 +240,14 @@ export function Mail() {
                     description={t("mail.offHint")}
                 />
             )}
-            <Card>
-                <CardHeader className="flex flex-row items-start justify-between gap-3">
-                    <div className="space-y-1.5">
-                        <CardTitle>{t("mail.server")}</CardTitle>
-                        <CardDescription>{t("mail.serverHint")}</CardDescription>
-                    </div>
-                    {mail.data.ready && <Badge variant="constructive">{t("mail.ready")}</Badge>}
-                </CardHeader>
-                <CardContent>
-                    {/* A save starts the form again from what the server kept. */}
-                    <ServerForm key={JSON.stringify(mail.data)} view={mail.data} />
-                </CardContent>
-            </Card>
+            <Section
+                title={t("mail.server")}
+                description={t("mail.serverHint")}
+                action={mail.data.ready && <Badge variant="constructive">{t("mail.ready")}</Badge>}
+            >
+                {/* A save starts the form again from what the server kept. */}
+                <ServerForm key={JSON.stringify(mail.data)} view={mail.data} />
+            </Section>
             {mail.data.ready && <TestMail />}
         </div>
     );

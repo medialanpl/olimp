@@ -18,7 +18,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
     return (
         <>
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 truncate">{children}</dd>
+            <dd className="min-w-0 wrap-anywhere">{children}</dd>
         </>
     );
 }
@@ -32,7 +32,7 @@ export function General({ repo }: { repo: Repo }) {
         <>
             <Section title={t("repo.folderTitle")} description={t("repo.folderHint")}>
                 <div className="flex items-center gap-2 rounded-lg border bg-muted/40 py-1.5 pr-1.5 pl-3">
-                    <code className="min-w-0 flex-1 truncate font-mono text-sm" title={repo.folder}>
+                    <code className="min-w-0 flex-1 font-mono text-sm break-all">
                         {repo.folder}
                     </code>
                     <CopyButton value={repo.folder} label={t("repo.copyFolder")} />

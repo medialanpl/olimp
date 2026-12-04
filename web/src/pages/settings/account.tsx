@@ -11,16 +11,15 @@ import {
     TriangleAlertIcon,
     UserRoundIcon,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { useTranslations } from "use-intl";
 import { CopyButton } from "@/components/copy-button";
 import { EmptyState } from "@/components/empty-state";
-import { FormError } from "@/components/page";
+import { FormActions, FormError } from "@/components/page";
 import { BackupCodes, TotpSetup } from "@/components/totp-setup";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
@@ -29,31 +28,7 @@ import { useFormat } from "@/lib/format";
 import { passwordReady } from "@/lib/password";
 import type { Me } from "@/lib/types";
 import { PasswordFields } from "@/pages/password";
-
-function Section({
-    title,
-    description,
-    badge,
-    children,
-}: {
-    title: string;
-    description: string;
-    badge?: ReactNode;
-    children: ReactNode;
-}) {
-    return (
-        <Card>
-            <CardHeader className="flex flex-row items-start justify-between gap-3">
-                <div className="space-y-1.5">
-                    <CardTitle>{title}</CardTitle>
-                    <CardDescription>{description}</CardDescription>
-                </div>
-                {badge}
-            </CardHeader>
-            <CardContent>{children}</CardContent>
-        </Card>
-    );
-}
+import { Section } from "@/pages/project/shared";
 
 function PasswordInput({
     id,
@@ -122,11 +97,12 @@ function Profile({ me }: { me: Me }) {
                 {email !== (me.email ?? "") && (
                     <PasswordInput id="profile-password" value={password} onChange={setPassword} />
                 )}
-                <FormError error={save.error} />
-                <Button type="submit" disabled={save.isPending}>
-                    <SaveIcon />
-                    {t("common.save")}
-                </Button>
+                <FormActions error={save.error}>
+                    <Button type="submit" disabled={save.isPending}>
+                        <SaveIcon />
+                        {t("common.save")}
+                    </Button>
+                </FormActions>
             </form>
         </Section>
     );
@@ -161,17 +137,20 @@ function ChangePassword() {
                     again={again}
                     onAgain={setAgain}
                 />
-                <FormError error={change.error} />
-                {change.isSuccess && (
-                    <p className="text-sm text-constructive">{t("account.passwordChanged")}</p>
-                )}
-                <Button
-                    type="submit"
-                    disabled={change.isPending || !current || !passwordReady(password, again)}
-                >
-                    <KeyRoundIcon />
-                    {t("account.changePassword")}
-                </Button>
+                <FormActions error={change.error}>
+                    <Button
+                        type="submit"
+                        disabled={change.isPending || !current || !passwordReady(password, again)}
+                    >
+                        <KeyRoundIcon />
+                        {t("account.changePassword")}
+                    </Button>
+                    {change.isSuccess && (
+                        <span className="text-sm text-constructive">
+                            {t("account.passwordChanged")}
+                        </span>
+                    )}
+                </FormActions>
             </form>
         </Section>
     );
@@ -224,7 +203,7 @@ function TwoFactor({ me }: { me: Me }) {
         <Section
             title={t("account.twoFactor")}
             description={t(`account.twoFactorHint.${state}`)}
-            badge={
+            action={
                 <Badge variant={state === "off" ? "outline" : "constructive"}>
                     {t(`account.method.${state}`)}
                 </Badge>

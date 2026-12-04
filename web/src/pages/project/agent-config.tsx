@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { AGENT_NAMES, AgentMark, agentLabel } from "@/components/agent-mark";
 import { CodeEditor } from "@/components/code-editor";
-import { ErrorState, FormError, Loading } from "@/components/page";
+import { ErrorState, FormActions, Loading } from "@/components/page";
 import { times } from "@/components/skeletons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,7 @@ function Editor({
     return (
         <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-                <code className="min-w-0 flex-1 truncate font-mono text-sm" title={file.path}>
+                <code className="min-w-32 flex-1 font-mono text-sm break-all">
                     {file.scope === "user" ? `~/${file.path}` : file.path}
                 </code>
                 <Badge variant="outline">{t(`repo.scope.${file.scope}`)}</Badge>
@@ -88,7 +88,7 @@ function Editor({
                 className="max-h-[70vh] min-h-80 overflow-y-auto"
                 onChange={setText}
             />
-            <div className="flex flex-wrap items-center gap-3">
+            <FormActions error={write.error}>
                 <Button
                     disabled={readOnly || write.isPending || !changed}
                     onClick={() =>
@@ -109,8 +109,7 @@ function Editor({
                           ? t("repo.saved")
                           : null}
                 </span>
-            </div>
-            <FormError error={write.error} />
+            </FormActions>
         </div>
     );
 }

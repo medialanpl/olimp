@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { useTranslations } from "use-intl";
-import { FormError } from "@/components/page";
+import { FormActions, FormError } from "@/components/page";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -180,26 +180,27 @@ function PrLabels({ repo }: { repo: Repo }) {
     const labels = labelsOf(value);
     const changed = labels.join(",") !== repo.settings.prLabels.join(",");
     return (
-        <>
-            <form
-                className="flex w-full gap-2 sm:max-w-md"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    write.mutate({ method: "PATCH", path: "settings", body: { prLabels: labels } });
-                }}
-            >
-                <Input
-                    id="prLabels"
-                    value={value}
-                    placeholder="olimp, agent"
-                    onChange={(event) => setValue(event.target.value)}
-                />
-                <Button type="submit" variant="outline" disabled={!changed || write.isPending}>
+        <form
+            className="space-y-3"
+            onSubmit={(event) => {
+                event.preventDefault();
+                write.mutate({ method: "PATCH", path: "settings", body: { prLabels: labels } });
+            }}
+        >
+            <Input
+                id="prLabels"
+                value={value}
+                placeholder="olimp, agent"
+                className="sm:max-w-md"
+                onChange={(event) => setValue(event.target.value)}
+            />
+            <FormActions error={write.error}>
+                <Button type="submit" disabled={!changed || write.isPending}>
+                    <SaveIcon />
                     {t("common.save")}
                 </Button>
-            </form>
-            <FormError error={write.error} />
-        </>
+            </FormActions>
+        </form>
     );
 }
 
@@ -212,29 +213,33 @@ function AutoMerge({ repo }: { repo: Repo }) {
     const save = (label: string | null) =>
         write.mutate({ method: "PATCH", path: "settings", body: { autoMergeLabel: label } });
     return (
-        <>
-            <form
-                className="flex w-full flex-wrap gap-2 sm:max-w-md"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    save(value.trim());
-                }}
-            >
-                <Input
-                    id="autoMergeLabel"
-                    value={value}
-                    placeholder="risk:low"
-                    disabled={!isAdmin}
-                    onChange={(event) => setValue(event.target.value)}
-                    className="min-w-40 flex-1"
-                />
+        <form
+            className="space-y-3"
+            onSubmit={(event) => {
+                event.preventDefault();
+                save(value.trim());
+            }}
+        >
+            <Input
+                id="autoMergeLabel"
+                value={value}
+                placeholder="risk:low"
+                disabled={!isAdmin}
+                onChange={(event) => setValue(event.target.value)}
+                className="sm:max-w-md"
+            />
+            <p className="text-xs text-muted-foreground">
+                {current ? t("repo.autoMergeOn", { label: current }) : t("repo.autoMergeNone")}
+                {!isAdmin && ` ${t("repo.autoMergeAdmin")}`}
+            </p>
+            <FormActions error={write.error}>
                 <Button
                     type="submit"
-                    variant="outline"
                     disabled={
                         !isAdmin || !value.trim() || value.trim() === current || write.isPending
                     }
                 >
+                    <SaveIcon />
                     {t("common.save")}
                 </Button>
                 {current && (
@@ -250,13 +255,8 @@ function AutoMerge({ repo }: { repo: Repo }) {
                         {t("repo.autoMergeOff")}
                     </Button>
                 )}
-            </form>
-            <p className="text-xs text-muted-foreground">
-                {current ? t("repo.autoMergeOn", { label: current }) : t("repo.autoMergeNone")}
-                {!isAdmin && ` ${t("repo.autoMergeAdmin")}`}
-            </p>
-            <FormError error={write.error} />
-        </>
+            </FormActions>
+        </form>
     );
 }
 
@@ -343,8 +343,7 @@ function Commands({ repo }: { repo: Repo }) {
                     className="font-mono"
                     onChange={(e) => setText(e.target.value)}
                 />
-                <FormError error={write.error} />
-                <div className="flex flex-wrap items-center gap-3">
+                <FormActions error={write.error}>
                     <Button type="submit" disabled={write.isPending || !changed}>
                         <SaveIcon />
                         {t("common.save")}
@@ -354,7 +353,7 @@ function Commands({ repo }: { repo: Repo }) {
                             ? t("repo.saved")
                             : t("repo.commandsCount", { count: commands.length })}
                     </span>
-                </div>
+                </FormActions>
             </form>
         </Section>
     );
@@ -392,8 +391,7 @@ function Issues({ repo }: { repo: Repo }) {
                             onChange={(e) => setLabel(e.target.value)}
                         />
                     </div>
-                    <FormError error={write.error} />
-                    <div className="flex flex-wrap gap-2">
+                    <FormActions error={write.error}>
                         <Button type="submit" disabled={write.isPending || !label.trim()}>
                             <SaveIcon />
                             {repo.issueLabel ? t("common.save") : t("repo.enable")}
@@ -408,7 +406,7 @@ function Issues({ repo }: { repo: Repo }) {
                                 {t("repo.disable")}
                             </Button>
                         )}
-                    </div>
+                    </FormActions>
                 </form>
             ) : (
                 <p className="text-sm text-muted-foreground">{t("repo.issuesGithubOnly")}</p>

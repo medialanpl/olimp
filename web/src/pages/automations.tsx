@@ -551,20 +551,35 @@ interface GridProps {
 function WeekGrid({ days, occurrences, now, jobs, workflows }: GridProps) {
     const describe = useDescribe();
     const scroller = useRef<HTMLDivElement>(null);
-    // Most automations start at night, so the week opens at its earliest run or at now.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: only when the view opens
+    const week = (days[0] as Date).getTime();
+    // The current week opens on now, a third down, with today's column in view on a phone;
+    // another week on its earliest run, since most automations start at night.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: only when a week opens
     useLayoutEffect(() => {
+        const el = scroller.current;
+        if (!el) return;
+        const today = el.querySelector<HTMLElement>("[data-today]");
         const first = Math.min(minuteOf(now), ...occurrences.map((o) => minuteOf(o.at)));
-        scroller.current?.scrollTo({ top: Math.max(0, (first / 60 - 0.5) * HOUR_PX) });
-    }, []);
+        el.scrollTo({
+            top: today
+                ? (minuteOf(now) / 60) * HOUR_PX - el.clientHeight / 3
+                : (first / 60 - 0.5) * HOUR_PX,
+            left: today ? today.offsetLeft - (el.clientWidth - today.offsetWidth) / 2 : 0,
+        });
+    }, [week]);
     return (
-        <div className="overflow-x-auto rounded-xl border bg-card">
+        // No scroll-fade: its mask would dim the sticky day names and hours.
+        <div
+            ref={scroller}
+            className="max-h-[calc(100dvh-20rem)] min-h-96 overflow-auto rounded-xl border bg-card"
+        >
             <div className="min-w-3xl">
-                <div className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] border-b">
-                    <div />
+                <div className="sticky top-0 z-40 grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] border-b bg-card">
+                    <div className="sticky left-0 bg-card" />
                     {days.map((day) => (
                         <div
                             key={day.getTime()}
+                            data-today={sameDay(day, now) || undefined}
                             className="flex items-center gap-1.5 border-l px-2 py-2 text-xs"
                         >
                             <span className="font-medium text-muted-foreground uppercase">
@@ -581,70 +596,68 @@ function WeekGrid({ days, occurrences, now, jobs, workflows }: GridProps) {
                         </div>
                     ))}
                 </div>
-                <div ref={scroller} className="max-h-[calc(100dvh-20rem)] min-h-96 overflow-y-auto">
-                    <div
-                        className="relative grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]"
-                        style={{ height: 24 * HOUR_PX }}
-                    >
-                        <div className="relative">
+                <div
+                    className="relative grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]"
+                    style={{ height: 24 * HOUR_PX }}
+                >
+                    <div className="sticky left-0 z-30 bg-card">
+                        {HOURS.slice(1).map((hour) => (
+                            <span
+                                key={hour}
+                                className="absolute right-2 -translate-y-1/2 font-mono text-[0.7rem] text-muted-foreground tabular-nums"
+                                style={{ top: hour * HOUR_PX }}
+                            >
+                                {describe.clock(hour, 0)}
+                            </span>
+                        ))}
+                    </div>
+                    {days.map((day, i) => (
+                        <div
+                            key={day.getTime()}
+                            className={cn(
+                                "relative border-l",
+                                i > 4 && "bg-muted/25",
+                                sameDay(day, now) && "bg-muted/50",
+                            )}
+                        >
                             {HOURS.slice(1).map((hour) => (
                                 <span
                                     key={hour}
-                                    className="absolute right-2 -translate-y-1/2 font-mono text-[0.7rem] text-muted-foreground tabular-nums"
+                                    aria-hidden
+                                    className="absolute inset-x-0 h-px bg-border/60"
                                     style={{ top: hour * HOUR_PX }}
+                                />
+                            ))}
+                            {sameDay(day, now) && (
+                                <div
+                                    aria-hidden
+                                    className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
+                                    style={{ top: (minuteOf(now) / 60) * HOUR_PX }}
                                 >
-                                    {describe.clock(hour, 0)}
-                                </span>
+                                    <span className="-ml-1 size-2 rounded-full bg-brand" />
+                                    <span className="h-px flex-1 bg-brand" />
+                                </div>
+                            )}
+                            {lanes(
+                                occurrences.filter((o) => sameDay(o.at, day)),
+                                (o) => minuteOf(o.at),
+                                CHIP_MINUTES,
+                            ).map(({ start, lane, count, ...occurrence }) => (
+                                <Chip
+                                    key={`${occurrence.automation.id}-${occurrence.at.getTime()}`}
+                                    occurrence={occurrence}
+                                    now={now}
+                                    jobs={jobs}
+                                    workflows={workflows}
+                                    style={{
+                                        top: (start / 60) * HOUR_PX,
+                                        left: `calc(${(lane / count) * 100}% + 2px)`,
+                                        width: `calc(${100 / count}% - 4px)`,
+                                    }}
+                                />
                             ))}
                         </div>
-                        {days.map((day, i) => (
-                            <div
-                                key={day.getTime()}
-                                className={cn(
-                                    "relative border-l",
-                                    i > 4 && "bg-muted/25",
-                                    sameDay(day, now) && "bg-muted/50",
-                                )}
-                            >
-                                {HOURS.slice(1).map((hour) => (
-                                    <span
-                                        key={hour}
-                                        aria-hidden
-                                        className="absolute inset-x-0 h-px bg-border/60"
-                                        style={{ top: hour * HOUR_PX }}
-                                    />
-                                ))}
-                                {sameDay(day, now) && (
-                                    <div
-                                        aria-hidden
-                                        className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
-                                        style={{ top: (minuteOf(now) / 60) * HOUR_PX }}
-                                    >
-                                        <span className="-ml-1 size-2 rounded-full bg-brand" />
-                                        <span className="h-px flex-1 bg-brand" />
-                                    </div>
-                                )}
-                                {lanes(
-                                    occurrences.filter((o) => sameDay(o.at, day)),
-                                    (o) => minuteOf(o.at),
-                                    CHIP_MINUTES,
-                                ).map(({ start, lane, count, ...occurrence }) => (
-                                    <Chip
-                                        key={`${occurrence.automation.id}-${occurrence.at.getTime()}`}
-                                        occurrence={occurrence}
-                                        now={now}
-                                        jobs={jobs}
-                                        workflows={workflows}
-                                        style={{
-                                            top: (start / 60) * HOUR_PX,
-                                            left: `calc(${(lane / count) * 100}% + 2px)`,
-                                            width: `calc(${100 / count}% - 4px)`,
-                                        }}
-                                    />
-                                ))}
-                            </div>
-                        ))}
-                    </div>
+                    ))}
                 </div>
             </div>
         </div>
@@ -655,7 +668,7 @@ function NowLine({ now }: { now: Date }) {
     const t = useTranslations("web");
     const describe = useDescribe();
     return (
-        <div className="flex items-center gap-2 px-2 py-1 text-xs font-medium text-brand">
+        <div data-now className="flex items-center gap-2 px-2 py-1 text-xs font-medium text-brand">
             <span className="font-mono tabular-nums">
                 {describe.clock(now.getHours(), now.getMinutes())}
             </span>
@@ -670,6 +683,15 @@ function DayAgenda({ days, occurrences, now, jobs, workflows }: GridProps) {
     const format = useFormat();
     const describe = useDescribe();
     const today = sameDay(days[0] as Date, now);
+    const list = useRef<HTMLOListElement>(null);
+    const day = (days[0] as Date).getTime();
+    // Today opens on the now line, a third down: what ran is above, what comes is below.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: only when a day opens
+    useLayoutEffect(() => {
+        const el = list.current;
+        const line = el?.querySelector<HTMLElement>("[data-now]");
+        if (el) el.scrollTop = line ? line.offsetTop - el.clientHeight / 3 : 0;
+    }, [day]);
     if (!occurrences.length)
         return (
             <EmptyState
@@ -680,7 +702,10 @@ function DayAgenda({ days, occurrences, now, jobs, workflows }: GridProps) {
         );
     const nowAt = today ? occurrences.findIndex((o) => o.at >= now) : -1;
     return (
-        <ol className="space-y-0.5 rounded-xl border bg-card p-2">
+        <ol
+            ref={list}
+            className="scroll-fade relative max-h-[max(24rem,calc(100dvh-20rem))] space-y-0.5 overflow-y-auto rounded-xl border bg-card p-2"
+        >
             {occurrences.map(({ automation, at }, i) => {
                 const last = jobs.find((job) => job.automation === automation.id);
                 return (

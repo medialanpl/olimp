@@ -1,7 +1,7 @@
 import { PlusIcon, RotateCcwIcon, SaveIcon, Trash2Icon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useTranslations } from "use-intl";
-import { ErrorState, FormError, Loading } from "@/components/page";
+import { ErrorState, FormActions, Loading } from "@/components/page";
 import { times } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -66,22 +66,23 @@ function Editor({ initial, builtIn }: { initial: PromptTemplate[]; builtIn: bool
                     </li>
                 ))}
             </ul>
-            <div className="flex flex-wrap items-center gap-2">
-                <Button
-                    type="button"
-                    variant="outline"
-                    disabled={templates.length >= 50}
-                    onClick={() => {
-                        setSaved(false);
-                        setTemplates((list) => [
-                            ...list,
-                            { id: `t${Date.now().toString(36)}`, label: "", text: "" },
-                        ]);
-                    }}
-                >
-                    <PlusIcon />
-                    {t("settings.templateAdd")}
-                </Button>
+            <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={templates.length >= 50}
+                onClick={() => {
+                    setSaved(false);
+                    setTemplates((list) => [
+                        ...list,
+                        { id: `t${Date.now().toString(36)}`, label: "", text: "" },
+                    ]);
+                }}
+            >
+                <PlusIcon />
+                {t("settings.templateAdd")}
+            </Button>
+            <FormActions error={save.error} className="border-t pt-4">
                 <Button type="submit" disabled={save.isPending}>
                     <SaveIcon />
                     {t("common.save")}
@@ -100,8 +101,7 @@ function Editor({ initial, builtIn }: { initial: PromptTemplate[]; builtIn: bool
                 {saved && (
                     <span className="text-sm text-muted-foreground">{t("settings.saved")}</span>
                 )}
-            </div>
-            <FormError error={save.error} />
+            </FormActions>
         </form>
     );
 }

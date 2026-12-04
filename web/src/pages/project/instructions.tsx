@@ -2,7 +2,7 @@ import { ArrowUpRightIcon, SaveIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
-import { FormError, Loading } from "@/components/page";
+import { FormActions, Loading } from "@/components/page";
 import { SkeletonText } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -29,7 +29,7 @@ function Editor({ repo }: { repo: Repo }) {
                 placeholder={t("repo.promptPlaceholder")}
                 onChange={(event) => setText(event.target.value)}
             />
-            <div className="flex flex-wrap items-center gap-3">
+            <FormActions error={write.error}>
                 <Button type="submit" disabled={write.isPending || !changed}>
                     <SaveIcon />
                     {t("common.save")}
@@ -37,8 +37,7 @@ function Editor({ repo }: { repo: Repo }) {
                 <span className="text-sm text-muted-foreground">
                     {write.isSuccess && !changed ? t("repo.saved") : t("repo.promptSaveHint")}
                 </span>
-            </div>
-            <FormError error={write.error} />
+            </FormActions>
         </form>
     );
 }

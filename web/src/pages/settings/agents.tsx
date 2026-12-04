@@ -10,30 +10,18 @@ import {
 import { type ReactNode, useState } from "react";
 import { useTranslations } from "use-intl";
 import { AgentMark } from "@/components/agent-mark";
+import { ModelSelect } from "@/components/agent-select";
 import { ErrorState, FormError, Loading, UNDERLINE_TAB, UNDERLINE_TABS } from "@/components/page";
 import { times } from "@/components/skeletons";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/auth";
-import {
-    useAgentDefaults,
-    useAgentLogin,
-    useAgents,
-    useModels,
-    useSaveAgentDefaults,
-} from "@/lib/queries";
+import { useAgentDefaults, useAgentLogin, useAgents, useSaveAgentDefaults } from "@/lib/queries";
 import type { AgentDefaults, AgentInfo, AgentName } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
@@ -43,63 +31,12 @@ import {
     loginCommand,
 } from "@/pages/settings/agent-login";
 
-const AUTO = "auto";
-
 type Login = AgentInfo["logins"][number];
 type Models = AgentDefaults["models"];
 
 export function withAgentValue(models: Models, agent: AgentName, model: string | null): Models {
     const { [agent]: _, ...rest } = models;
     return model ? { ...rest, [agent]: model } : rest;
-}
-
-// The model select of one agent: its saved model is kept even when the CLI no longer lists it.
-export function ModelSelect({
-    agent,
-    value,
-    disabled,
-    onChange,
-    autoLabel,
-}: {
-    agent: AgentName;
-    value: string | null;
-    disabled?: boolean;
-    onChange: (model: string | null) => void;
-    autoLabel?: string;
-}) {
-    const t = useTranslations("web");
-    const models = useModels();
-    const agents = useAgents();
-    const installed = agents.data?.some((a) => a.agent === agent && a.bin) ?? false;
-    const listed = models.data?.filter((m) => m.agent === agent) ?? [];
-    const options =
-        value && !listed.some((m) => m.value === value)
-            ? [...listed, { agent, value, label: value, description: "" }]
-            : listed;
-    return (
-        <Select
-            value={value ?? AUTO}
-            disabled={disabled}
-            onValueChange={(model) => onChange(model === AUTO ? null : model)}
-        >
-            <SelectTrigger aria-label={t("settings.modelOf", { agent })} className="w-full">
-                <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-                <SelectItem value={AUTO}>{autoLabel ?? t("settings.autoModel")}</SelectItem>
-                {installed && models.isSuccess && !listed.length && (
-                    <SelectItem value="none" disabled>
-                        {t("settings.modelsUnavailable")}
-                    </SelectItem>
-                )}
-                {options.map((m) => (
-                    <SelectItem key={m.value} value={m.value}>
-                        {m.label}
-                    </SelectItem>
-                ))}
-            </SelectContent>
-        </Select>
-    );
 }
 
 function Defaults({ agents, defaults }: { agents: AgentInfo[]; defaults: AgentDefaults }) {

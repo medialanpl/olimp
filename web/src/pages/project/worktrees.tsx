@@ -14,7 +14,7 @@ import { useTranslations } from "use-intl";
 import { CodeEditor } from "@/components/code-editor";
 import { CopyButton } from "@/components/copy-button";
 import { EmptyState } from "@/components/empty-state";
-import { ErrorState, FormError, Loading } from "@/components/page";
+import { ErrorState, FormActions, FormError, Loading } from "@/components/page";
 import { times } from "@/components/skeletons";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -41,7 +41,7 @@ function Keep({ repo }: { repo: Repo }) {
         write.mutate({ method: "PATCH", path: "settings", body: { keepWorktrees: value } });
     };
     return (
-        <form onSubmit={submit} className="space-y-2">
+        <form onSubmit={submit} className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
                 <Input
                     type="number"
@@ -54,14 +54,6 @@ function Keep({ repo }: { repo: Repo }) {
                     onChange={(e) => setDraft(e.target.value)}
                 />
                 <span className="text-sm text-muted-foreground">{t("repo.worktreesUnit")}</span>
-                <Button
-                    type="submit"
-                    variant="outline"
-                    disabled={!valid || write.isPending || value === repo.settings.keepWorktrees}
-                >
-                    <SaveIcon />
-                    {t("common.save")}
-                </Button>
             </div>
             <p className="text-xs text-muted-foreground">
                 {!valid
@@ -70,7 +62,15 @@ function Keep({ repo }: { repo: Repo }) {
                       ? t("repo.keepNone")
                       : t("repo.keepSome", { count: value })}
             </p>
-            <FormError error={write.error} />
+            <FormActions error={write.error}>
+                <Button
+                    type="submit"
+                    disabled={!valid || write.isPending || value === repo.settings.keepWorktrees}
+                >
+                    <SaveIcon />
+                    {t("common.save")}
+                </Button>
+            </FormActions>
         </form>
     );
 }
@@ -384,7 +384,7 @@ function Scripts({ repo }: { repo: Repo }) {
                 );
             })}
             {admin ? (
-                <div className="flex flex-wrap items-center gap-3 border-t pt-4">
+                <FormActions error={write.error} className="border-t pt-4">
                     <Button type="submit" disabled={!changed || !valid || write.isPending}>
                         <SaveIcon />
                         {t("common.save")}
@@ -410,11 +410,10 @@ function Scripts({ repo }: { repo: Repo }) {
                                 ? t("repo.saved")
                                 : ""}
                     </span>
-                </div>
+                </FormActions>
             ) : (
                 <p className="text-sm text-muted-foreground">{t("repo.scripts.adminOnly")}</p>
             )}
-            <FormError error={write.error} />
         </form>
     );
 }
@@ -432,7 +431,7 @@ function Tree({ repo, tree }: { repo: string; tree: WorktreeView }) {
                     {job ? (
                         <Link
                             to={`/tasks/${tree.id}`}
-                            className="block truncate font-medium hover:underline"
+                            className="block font-medium wrap-anywhere hover:underline"
                         >
                             {job.title}
                         </Link>
@@ -460,9 +459,7 @@ function Tree({ repo, tree }: { repo: string; tree: WorktreeView }) {
             </div>
             <div className="flex flex-wrap items-center gap-2">
                 <div className="flex min-w-0 flex-1 items-center gap-1 rounded-md border bg-muted/40 py-0.5 pr-0.5 pl-2">
-                    <code className="min-w-0 flex-1 truncate font-mono text-xs" title={tree.path}>
-                        {tree.path}
-                    </code>
+                    <code className="min-w-0 flex-1 font-mono text-xs break-all">{tree.path}</code>
                     <CopyButton value={tree.path} label={t("repo.copyFolder")} />
                 </div>
                 {admin && !tree.active && (

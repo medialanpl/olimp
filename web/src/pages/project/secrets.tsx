@@ -3,7 +3,7 @@ import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 import { EmptyState } from "@/components/empty-state";
-import { ErrorState, FormError, Loading } from "@/components/page";
+import { ErrorState, FormActions, FormError, Loading } from "@/components/page";
 import { times } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -68,11 +68,12 @@ function AddSecret({ repo, names, initial }: { repo: string; names: string[]; in
                     ? t("repo.secretReplaces", { name })
                     : t("repo.secretUse", { reference: `\${${name || "NAME"}}` })}
             </p>
-            <FormError error={write.error} />
-            <Button type="submit" disabled={write.isPending || !NAME.test(name) || !value}>
-                <SaveIcon />
-                {replacing ? t("repo.replaceSecret") : t("repo.addSecret")}
-            </Button>
+            <FormActions error={write.error}>
+                <Button type="submit" disabled={write.isPending || !NAME.test(name) || !value}>
+                    <SaveIcon />
+                    {replacing ? t("repo.replaceSecret") : t("repo.addSecret")}
+                </Button>
+            </FormActions>
         </form>
     );
 }
@@ -82,13 +83,12 @@ function SecretsSkeleton() {
         <Loading>
             <ul className="divide-y rounded-lg border">
                 {times(3).map((secret) => (
-                    <li key={secret} className="flex items-center gap-x-3 px-3 py-2">
-                        <Skeleton className="size-4" />
+                    <li key={secret} className="flex items-start gap-x-3 px-3 py-2.5">
+                        <Skeleton className="mt-0.5 size-4" />
                         <div className="min-w-0 flex-1 space-y-1.5">
                             <Skeleton className="h-4 w-32" />
                             <Skeleton className="h-3 w-48 max-w-full" />
                         </div>
-                        <Skeleton className="h-3 w-20" />
                         <Skeleton className="size-8 rounded-4xl" />
                     </li>
                 ))}
@@ -142,22 +142,29 @@ export function Secrets({ repo }: { repo: Repo }) {
                         {secrets.data.map((secret) => (
                             <li
                                 key={secret.name}
-                                className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2"
+                                className="flex flex-wrap items-start gap-x-3 gap-y-2 px-3 py-2.5"
                             >
-                                <KeyRoundIcon className="size-4 shrink-0 text-muted-foreground" />
-                                <div className="min-w-0 flex-1">
-                                    <code className="block truncate font-mono text-sm">
+                                <KeyRoundIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                                {/* The name and who uses it are what a secret is found by: wrapped, never cut. */}
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                    <code className="block font-mono text-sm break-all">
                                         {secret.name}
                                     </code>
-                                    <p className="truncate text-xs text-muted-foreground">
-                                        {secret.usedBy.length
-                                            ? t("repo.usedBy", { names: secret.usedBy.join(", ") })
-                                            : t("repo.unused")}
+                                    <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                                        <span>
+                                            {secret.usedBy.length
+                                                ? t("repo.usedBy", {
+                                                      names: secret.usedBy.join(", "),
+                                                  })
+                                                : t("repo.unused")}
+                                        </span>
+                                        <span>
+                                            {t("repo.updated", {
+                                                when: format.relative(secret.updatedAt),
+                                            })}
+                                        </span>
                                     </p>
                                 </div>
-                                <span className="text-xs text-muted-foreground">
-                                    {t("repo.updated", { when: format.relative(secret.updatedAt) })}
-                                </span>
                                 <ConfirmDelete
                                     size="icon-sm"
                                     label={t("repo.deleteSecret", { name: secret.name })}
@@ -184,11 +191,16 @@ export function Secrets({ repo }: { repo: Repo }) {
                 >
                     <ul className="divide-y rounded-lg border">
                         {[...missing].map(([name, users]) => (
-                            <li key={name} className="flex flex-wrap items-center gap-3 px-3 py-2">
-                                <TriangleAlertIcon className="size-4 shrink-0 text-warning" />
-                                <div className="min-w-0 flex-1">
-                                    <code className="block truncate font-mono text-sm">{name}</code>
-                                    <p className="truncate text-xs text-muted-foreground">
+                            <li
+                                key={name}
+                                className="flex flex-wrap items-start gap-x-3 gap-y-2 px-3 py-2.5"
+                            >
+                                <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" />
+                                <div className="min-w-32 flex-1 space-y-0.5">
+                                    <code className="block font-mono text-sm break-all">
+                                        {name}
+                                    </code>
+                                    <p className="text-xs text-muted-foreground">
                                         {t("repo.neededBy", { names: users.join(", ") })}
                                     </p>
                                 </div>

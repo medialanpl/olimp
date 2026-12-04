@@ -1,7 +1,7 @@
 import { RotateCcwIcon, SaveIcon } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { useTranslations } from "use-intl";
-import { ErrorState, FormError, Loading } from "@/components/page";
+import { ErrorState, FormActions, Loading } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -25,7 +25,7 @@ function SettingForm({ name, view }: { name: SettingName; view: SettingsView }) 
         save.mutate({ [name]: range ? Number(draft) : draft.trim() });
     };
     return (
-        <form onSubmit={submit} className="space-y-2">
+        <form onSubmit={submit} className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
                 <Input
                     id={`setting-${name}`}
@@ -40,11 +40,14 @@ function SettingForm({ name, view }: { name: SettingName; view: SettingsView }) 
                 {name === "taskTimeoutMin" && (
                     <span className="text-sm text-muted-foreground">{t("settings.minutes")}</span>
                 )}
-                <Button
-                    type="submit"
-                    variant="outline"
-                    disabled={save.isPending || draft.trim() === String(value)}
-                >
+            </div>
+            <p className="text-xs text-muted-foreground">
+                {saved
+                    ? t("settings.savedOverride", { value: String(view.defaults[name]) })
+                    : t("settings.fromEnvironment")}
+            </p>
+            <FormActions error={save.error}>
+                <Button type="submit" disabled={save.isPending || draft.trim() === String(value)}>
                     <SaveIcon />
                     {t("common.save")}
                 </Button>
@@ -59,13 +62,7 @@ function SettingForm({ name, view }: { name: SettingName; view: SettingsView }) 
                         {t("settings.useDefault")}
                     </Button>
                 )}
-            </div>
-            <FormError error={save.error} />
-            <p className="text-xs text-muted-foreground">
-                {saved
-                    ? t("settings.savedOverride", { value: String(view.defaults[name]) })
-                    : t("settings.fromEnvironment")}
-            </p>
+            </FormActions>
         </form>
     );
 }
@@ -84,17 +81,12 @@ function SettingBody({ name }: { name: SettingName }) {
     if (settings.isError)
         return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
     return (
-        <Loading className="space-y-2">
-            <div className="flex items-center gap-2">
-                <Skeleton
-                    className={cn(
-                        "h-9 rounded-3xl",
-                        name in NUMBERS ? "w-28" : "flex-1 sm:max-w-md",
-                    )}
-                />
-                <Skeleton className="h-9 w-24 rounded-4xl" />
-            </div>
+        <Loading className="space-y-3">
+            <Skeleton
+                className={cn("h-9 rounded-3xl", name in NUMBERS ? "w-28" : "w-full sm:max-w-md")}
+            />
             <Skeleton className="h-3 w-48" />
+            <Skeleton className="h-9 w-24 rounded-4xl" />
         </Loading>
     );
 }

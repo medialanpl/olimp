@@ -27,12 +27,14 @@ export function Section({
 }) {
     return (
         <Card className={className}>
-            <CardHeader className="flex flex-row flex-wrap items-start gap-x-4 gap-y-2">
-                <div className="min-w-0 flex-1 space-y-1.5">
+            <CardHeader className="gap-1.5">
+                {/* The action stands right of the title and drops under it on a narrow card, so the
+                    description always has the full width. */}
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                     <CardTitle>{title}</CardTitle>
-                    {description && <CardDescription>{description}</CardDescription>}
+                    {action}
                 </div>
-                {action}
+                {description && <CardDescription>{description}</CardDescription>}
             </CardHeader>
             <CardContent>{children}</CardContent>
         </Card>

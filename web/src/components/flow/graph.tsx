@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
+import { AgentMark, agentLabel } from "@/components/agent-mark";
 import {
     Canvas,
     type CanvasEdge,
@@ -336,6 +337,11 @@ function NodeBox({
     const Icon = node.type === "agent" && node.skill ? GitBranchPlusIcon : NODE_ICON[node.type];
     const ports = portsOf(node);
     const kind = nodeTitle(node.type);
+    // A step that names its agent or model shows them in place of the node's kind.
+    const runs = node.type === "agent" || node.type === "dispatch" ? node : null;
+    const who = [runs?.agent ? agentLabel(runs.agent) : kind, runs?.model]
+        .filter(Boolean)
+        .join(" · ");
     const ring = cn(
         selected && "ring-2 ring-ring",
         view.problem && !selected && "ring-2 ring-warning/60",
@@ -416,8 +422,11 @@ function NodeBox({
                             <span className="block truncate text-sm font-semibold">
                                 {labelOf(node)}
                             </span>
-                            <span className="block truncate text-xs text-muted-foreground">
-                                {kind}
+                            <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                                {runs?.agent ? (
+                                    <AgentMark agent={runs.agent} className="size-3" />
+                                ) : null}
+                                <span className="truncate">{who}</span>
                             </span>
                             {view.status ? (
                                 <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs">

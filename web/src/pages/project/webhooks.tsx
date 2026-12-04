@@ -2,7 +2,7 @@ import { PencilIcon, PlusIcon, SaveIcon, SendIcon, WebhookIcon } from "lucide-re
 import { type FormEvent, useId, useState } from "react";
 import { useTranslations } from "use-intl";
 import { EmptyState } from "@/components/empty-state";
-import { ErrorState, FormError } from "@/components/page";
+import { ErrorState, FormActions, FormError } from "@/components/page";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -192,8 +192,7 @@ function WebhookForm({
                 <Switch checked={automations} onCheckedChange={setAutomations} />
                 {t("repo.webhookAutomations")}
             </Label>
-            <FormError error={write.error} />
-            <div className="flex flex-wrap gap-2">
+            <FormActions error={write.error}>
                 <Button
                     type="submit"
                     disabled={write.isPending || !name.trim() || !urlOk || !events.length}
@@ -206,7 +205,7 @@ function WebhookForm({
                         {t("common.cancel")}
                     </Button>
                 )}
-            </div>
+            </FormActions>
         </form>
     );
 }
@@ -225,7 +224,7 @@ function Receiver({ repo, hook }: { repo: string; hook: WebhookView }) {
                         {hook.name}
                         <Badge variant="outline">{t(`repo.format.${hook.format}`)}</Badge>
                     </p>
-                    <p className="truncate font-mono text-xs text-muted-foreground">{hook.host}</p>
+                    <p className="font-mono text-xs break-all text-muted-foreground">{hook.host}</p>
                     <div className="flex flex-wrap gap-1 pt-1">
                         {hook.events.map((event) => (
                             <Badge key={event} variant="secondary">

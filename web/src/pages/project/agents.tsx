@@ -1,6 +1,7 @@
 import { SlidersHorizontalIcon } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { AgentMark, agentLabel } from "@/components/agent-mark";
+import { ModelSelect } from "@/components/agent-select";
 import { ErrorState, FormError, Loading } from "@/components/page";
 import { times } from "@/components/skeletons";
 import {
@@ -15,7 +16,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useAgentDefaults, useAgents, useRepoWrite } from "@/lib/queries";
 import type { AgentName, Repo, RepoAgents } from "@/lib/types";
 import { Section } from "@/pages/project/shared";
-import { ModelSelect, withAgentValue } from "@/pages/settings/agents";
+import { withAgentValue } from "@/pages/settings/agents";
 
 const DEFAULT = "default";
 // Hover only brightens the text: the muted ground marks the choice.
