@@ -58,11 +58,15 @@ export type EventSource = Pick<NoteSource, "task" | "run" | "node">;
 export type { CostGroup };
 
 // One group of the cost report: a UTC day, repository, agent (`workflow` for a workflow run,
-// whose steps may use both) or author. `unpriced` counts jobs without a reported cost, but not
-// cancelled ones.
+// whose steps may use both), author or model. By model a job is one agent call, a task or an
+// agent step of a run, and the row has its agent. `unpriced` counts jobs without a reported cost,
+// but not cancelled ones.
 export interface CostRow extends Usage {
     key: string | null;
+    agent?: AgentName;
     jobs: number;
+    done: number;
+    failed: number;
     unpriced: number;
 }
 
@@ -235,6 +239,9 @@ export interface Task extends TaskTemplate, TaskExtras, Authored, Usage {
     linesDeleted: number | null;
     // The agent's session after the task's step; a continuation on Claude resumes it.
     sessionId: string | null;
+    // The model the step ran on, as the CLI reported it, else the one asked for; null is the
+    // agent's own default, or a task that has not run (or ran before migration 25).
+    usedModel: string | null;
     createdAt: string;
     updatedAt: string;
 }
@@ -274,6 +281,7 @@ export type TaskPatch = Partial<
         | "linesAdded"
         | "linesDeleted"
         | "sessionId"
+        | "usedModel"
         | keyof Usage
     >
 >;
@@ -328,6 +336,8 @@ export interface Step extends Partial<Usage> {
     // Old runs store the types agent, condition and pr.
     type: NodeType | "condition" | "pr";
     agent?: AgentName;
+    // An agent step's model, as a task's `usedModel`.
+    model?: string | null;
     status: StepStatus;
     startedAt: string;
     finishedAt: string | null;

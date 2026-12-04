@@ -826,4 +826,12 @@ export const MIGRATIONS: { version: number; sql: { sqlite: string; mysql: string
             ],
         },
     },
+    // The model a task's agent ran on, for the cost report by model.
+    {
+        version: 25,
+        sql: {
+            sqlite: "ALTER TABLE tasks ADD COLUMN used_model TEXT;",
+            mysql: [`ALTER TABLE tasks ADD COLUMN used_model ${REF}`],
+        },
+    },
 ];

@@ -108,7 +108,12 @@ export function StepDetail({ step, index }: { step: Step; index: number }) {
                         {t("runs.leftBy", { port: portLabel(step.port) })}
                     </Badge>
                 ) : null}
-                {step.agent && <span className="text-xs text-muted-foreground">{step.agent}</span>}
+                {step.agent && (
+                    <span className="text-xs text-muted-foreground">
+                        {step.agent}
+                        {step.model && <span className="font-mono"> · {step.model}</span>}
+                    </span>
+                )}
                 <span className="ml-auto text-xs text-muted-foreground">
                     {format.time(step.startedAt)} ·{" "}
                     {format.duration(step.durationMs ?? elapsed(step.startedAt, step.finishedAt))}

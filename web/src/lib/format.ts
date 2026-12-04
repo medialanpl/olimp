@@ -41,6 +41,14 @@ export function useFormat() {
             format.relativeTime(new Date(iso), Math.max(now.getTime(), Date.now())),
         dateTime: (iso: string) =>
             format.dateTime(new Date(iso), { dateStyle: "medium", timeStyle: "short" }),
+        // A UTC day of the cost report, `2026-12-04`.
+        day: (key: string, long = false) =>
+            format.dateTime(new Date(`${key}T00:00:00Z`), {
+                timeZone: "UTC",
+                day: "numeric",
+                month: "short",
+                ...(long && { weekday: "long", year: "numeric" }),
+            }),
         time: (iso: string) =>
             format.dateTime(new Date(iso), {
                 hour: "2-digit",

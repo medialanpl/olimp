@@ -12,7 +12,7 @@ import {
     LoaderIcon,
     XIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { AddRepoMenu } from "@/components/add-repo";
@@ -41,7 +41,8 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { freshInput, InputTokens } from "@/components/usage";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { freshInput, InputTokens, ModelName } from "@/components/usage";
 import { useFormat } from "@/lib/format";
 import { NEW_TASK } from "@/lib/nav";
 import {
@@ -226,9 +227,9 @@ function OverviewSkeleton() {
 function UsageSkeleton() {
     return (
         <Loading className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {times(3).map((stat) => (
-                    <StatSkeleton key={stat} hint={stat === 0} />
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {times(4).map((stat) => (
+                    <StatSkeleton key={stat} hint={stat !== 2} />
                 ))}
             </div>
             <SectionSkeleton>
@@ -251,7 +252,7 @@ function UsageSkeleton() {
                 </div>
             </SectionSkeleton>
             <SectionSkeleton>
-                <TableSkeleton columns={5} rows={3} toolbar={false} className={SECTION_TABLE} />
+                <TableSkeleton columns={6} rows={3} toolbar={false} className={SECTION_TABLE} />
             </SectionSkeleton>
         </Loading>
     );
@@ -577,46 +578,188 @@ function Figure({ label, children }: { label: string; children: ReactNode }) {
 const sum = (jobs: Job[], key: "linesAdded" | "linesDeleted") =>
     jobs.reduce((total, job) => total + (job[key] ?? 0), 0);
 
-// Daily bars, with the days that had no work filled in.
+interface Day {
+    key: string;
+    row: CostRow | undefined;
+}
+
+// Every UTC day of the period, the days without work with no row.
+function daysOf(rows: CostRow[], days: number): Day[] {
+    const byDay = new Map(rows.map((row) => [row.key, row]));
+    return Array.from({ length: days }, (_, index) => {
+        const key = new Date(Date.now() - (days - 1 - index) * DAY).toISOString().slice(0, 10);
+        return { key, row: byDay.get(key) };
+    });
+}
+
+const cacheOf = (usage: Pick<CostRow, "cacheReadTokens" | "cacheWriteTokens">) =>
+    (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0);
+
+// What one day of the period holds, shown on hover over any of its bars.
+function DayFigures({ day }: { day: Day }) {
+    const t = useTranslations("web");
+    const format = useFormat();
+    const row = day.row;
+    const figures = [
+        [t("fields.cost"), format.cost(row ? row.costUsd : 0)],
+        [t("fields.inputTokens"), format.count(row ? freshInput(row) : 0)],
+        [t("dashboard.cache"), format.count(row ? cacheOf(row) : 0)],
+        [t("fields.outputTokens"), format.count(row?.outputTokens ?? 0)],
+        [t("costs.jobs"), format.count(row?.jobs ?? 0)],
+    ];
+    return (
+        <div className="space-y-1">
+            <p className="font-medium">{format.day(day.key, true)}</p>
+            <dl className="grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5">
+                {figures.map(([label, value]) => (
+                    <Fragment key={label}>
+                        <dt className="opacity-70">{label}</dt>
+                        <dd className="text-right tabular-nums">{value}</dd>
+                    </Fragment>
+                ))}
+            </dl>
+            {row && row.done + row.failed > 0 && (
+                <p className="opacity-70">
+                    {t("dashboard.outcome", { done: row.done, failed: row.failed })}
+                </p>
+            )}
+        </div>
+    );
+}
+
+// Daily bars with the period's total; hovering a day shows all its figures.
 function Trend({
     title,
-    rows,
     days,
     value,
     show,
     className,
 }: {
     title: string;
-    rows: CostRow[];
-    days: number;
+    days: Day[];
     value: (row: CostRow) => number;
     show: (value: number) => string;
     className: string;
 }) {
-    const byDay = new Map(rows.map((row) => [row.key, value(row)]));
-    const bars = Array.from({ length: days }, (_, index) => {
-        const day = new Date(Date.now() - (days - 1 - index) * DAY).toISOString().slice(0, 10);
-        return { day, value: byDay.get(day) ?? 0 };
-    });
-    const max = Math.max(...bars.map((bar) => bar.value));
+    const format = useFormat();
+    const values = days.map((day) => (day.row ? value(day.row) : 0));
+    const max = Math.max(...values);
+    const total = show(values.reduce((sum, v) => sum + v, 0));
     return (
         <div className="space-y-2 rounded-lg border p-3">
-            <p className="text-xs font-medium text-muted-foreground">{title}</p>
-            <div className="flex h-20 items-end gap-0.5">
-                {bars.map((bar) => (
-                    <div
-                        key={bar.day}
-                        title={`${bar.day}: ${show(bar.value)}`}
-                        className={cn("flex-1 rounded-sm", className)}
-                        style={{ height: max ? `${(bar.value / max) * 100}%` : 0 }}
-                    />
-                ))}
+            <div className="flex items-baseline justify-between gap-2">
+                <p className="text-xs font-medium text-muted-foreground">{title}</p>
+                <p className="font-semibold tabular-nums">{total}</p>
+            </div>
+            <div
+                role="img"
+                aria-label={`${title}: ${total}`}
+                className="group/chart flex h-20 gap-0.5"
+            >
+                {days.map((day, index) => {
+                    const v = values[index] ?? 0;
+                    return (
+                        <Tooltip key={day.key}>
+                            <TooltipTrigger asChild>
+                                <div className="flex flex-1 items-end transition-opacity group-hover/chart:opacity-40 hover:opacity-100">
+                                    <div
+                                        className={cn(
+                                            "w-full rounded-sm",
+                                            v ? className : "bg-muted",
+                                        )}
+                                        style={{
+                                            height: v ? `${Math.max(4, (v / max) * 100)}%` : 2,
+                                        }}
+                                    />
+                                </div>
+                            </TooltipTrigger>
+                            <TooltipContent side="top">
+                                <DayFigures day={day} />
+                            </TooltipContent>
+                        </Tooltip>
+                    );
+                })}
             </div>
             <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
-                <span>{bars[0]?.day.slice(5)}</span>
-                <span>{bars.at(-1)?.day.slice(5)}</span>
+                <span>{days[0] && format.day(days[0].key)}</span>
+                <span>{days.at(-1) && format.day((days.at(-1) as Day).key)}</span>
             </div>
         </div>
+    );
+}
+
+// Done against failed among the finished calls, as a bar with the counts under it.
+function Success({ done, failed }: { done: number; failed: number }) {
+    const t = useTranslations("web");
+    const finished = done + failed;
+    if (!finished) return "–";
+    return (
+        <div className="ml-auto w-32 space-y-1 text-left">
+            <div className="flex items-center gap-2">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-destructive/30">
+                    <div
+                        className="h-full rounded-full bg-constructive"
+                        style={{ width: `${(done / finished) * 100}%` }}
+                    />
+                </div>
+                <span className="w-9 text-right font-medium">
+                    {Math.round((done / finished) * 100)}%
+                </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+                {t("dashboard.outcome", { done, failed })}
+            </p>
+        </div>
+    );
+}
+
+function Models({ rows }: { rows: CostRow[] }) {
+    const t = useTranslations("web");
+    const format = useFormat();
+    const sorted = [...rows].sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0) || b.jobs - a.jobs);
+    return (
+        <Table>
+            <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                    <TableHead>{t("costs.group.model")}</TableHead>
+                    <TableHead className={right}>{t("dashboard.calls")}</TableHead>
+                    <TableHead className={right}>{t("dashboard.success")}</TableHead>
+                    <TableHead className={right}>{t("dashboard.agentTime")}</TableHead>
+                    <TableHead className={right}>{t("fields.cost")}</TableHead>
+                    <TableHead className={right}>{t("dashboard.perCall")}</TableHead>
+                </TableRow>
+            </TableHeader>
+            <TableBody>
+                {sorted.map((row) => {
+                    const priced = row.jobs - row.unpriced;
+                    return (
+                        <TableRow key={`${row.agent}:${row.key ?? ""}`}>
+                            <TableCell className="max-w-64">
+                                {row.agent && <ModelName agent={row.agent} model={row.key} />}
+                            </TableCell>
+                            <TableCell className={right}>{format.count(row.jobs)}</TableCell>
+                            <TableCell className={right}>
+                                <Success done={row.done} failed={row.failed} />
+                            </TableCell>
+                            <TableCell className={right}>
+                                {format.duration(row.durationMs)}
+                            </TableCell>
+                            <TableCell className={right}>
+                                <p className="font-medium">
+                                    {format.cost(priced ? row.costUsd : null)}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                    {t("dashboard.reported", { priced, jobs: row.jobs })}
+                                </p>
+                            </TableCell>
+                            <TableCell className={right}>
+                                {format.cost(priced ? (row.costUsd ?? 0) / priced : null)}
+                            </TableCell>
+                        </TableRow>
+                    );
+                })}
+            </TableBody>
+        </Table>
     );
 }
 
@@ -625,10 +768,10 @@ function Usage({ days }: { days: number }) {
     const format = useFormat();
     const repos = useCosts("repo", days);
     const daily = useCosts("day", days);
-    const agents = useCosts("agent", days);
-    const failed = [repos, daily, agents].find((query) => query.isError);
+    const models = useCosts("model", days);
+    const failed = [repos, daily, models].find((query) => query.isError);
     if (failed) return <ErrorState error={failed.error} onRetry={() => failed.refetch()} />;
-    if (!repos.data || !daily.data || !agents.data) return <UsageSkeleton />;
+    if (!repos.data || !daily.data || !models.data) return <UsageSkeleton />;
     const total = repos.data.total;
     const reported = t("dashboard.reported", {
         priced: total.jobs - total.unpriced,
@@ -636,10 +779,12 @@ function Usage({ days }: { days: number }) {
     });
     const top = [...repos.data.groups].sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0));
     const topCost = top[0]?.costUsd ?? 0;
+    const period = daysOf(daily.data.groups, days);
+    const tokens = (row: CostRow) => (freshInput(row) ?? 0) + (row.outputTokens ?? 0);
 
     return (
         <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <Stat
                     label={t("fields.cost")}
                     value={format.cost(total.costUsd ?? 0)}
@@ -652,10 +797,20 @@ function Usage({ days }: { days: number }) {
                             {format.count(freshInput(total) ?? 0)}
                         </InputTokens>
                     }
+                    hint={
+                        cacheOf(total)
+                            ? t("dashboard.cacheHint", { tokens: format.count(cacheOf(total)) })
+                            : undefined
+                    }
                 />
                 <Stat
                     label={t("fields.outputTokens")}
                     value={format.count(total.outputTokens ?? 0)}
+                />
+                <Stat
+                    label={t("dashboard.agentTime")}
+                    value={format.duration(total.durationMs ?? 0)}
+                    hint={t("dashboard.jobsCount", { count: total.jobs })}
                 />
             </div>
             <Section
@@ -672,83 +827,61 @@ function Usage({ days }: { days: number }) {
                             <span className="min-w-0 flex-1 truncate font-medium">{row.key}</span>
                             <span className="tabular-nums">{format.cost(row.costUsd ?? 0)}</span>
                         </div>
-                        <Bar value={row.costUsd ?? 0} max={topCost} />
+                        <div className="pl-7">
+                            <Bar value={row.costUsd ?? 0} max={topCost} />
+                            <p className="mt-1 text-xs text-muted-foreground">
+                                {t("dashboard.projectLine", {
+                                    jobs: row.jobs,
+                                    tokens: format.count(tokens(row)),
+                                })}
+                            </p>
+                        </div>
                     </div>
                 ))}
             </Section>
-            <Section title={t("dashboard.trends")}>
+            <Section
+                title={t("dashboard.trends")}
+                action={<More to={`/costs?by=day&days=${days}`}>{t("dashboard.byDay")}</More>}
+            >
                 <div className="grid gap-3 md:grid-cols-3">
                     <Trend
                         title={t("fields.cost")}
-                        rows={daily.data.groups}
-                        days={days}
+                        days={period}
                         value={(row) => row.costUsd ?? 0}
                         show={format.cost}
                         className="bg-brand"
                     />
                     <Trend
                         title={t("dashboard.tokens")}
-                        rows={daily.data.groups}
-                        days={days}
-                        value={(row) => (freshInput(row) ?? 0) + (row.outputTokens ?? 0)}
+                        days={period}
+                        value={tokens}
                         show={format.count}
                         className="bg-info"
                     />
                     <Trend
                         title={t("costs.jobs")}
-                        rows={daily.data.groups}
-                        days={days}
+                        days={period}
                         value={(row) => row.jobs}
                         show={format.count}
                         className="bg-constructive"
                     />
                 </div>
             </Section>
-            <Section title={t("dashboard.agents")}>
-                {!agents.data.groups.length ? (
+            <Section
+                title={t("dashboard.models")}
+                action={<More to={`/costs?by=model&days=${days}`}>{t("dashboard.viewCosts")}</More>}
+            >
+                {!models.data.groups.length ? (
                     <EmptyState
                         icon={<BotIcon />}
                         title={t("costs.emptyTitle")}
                         description={t("costs.empty")}
                     />
                 ) : (
-                    <Table>
-                        <TableHeader>
-                            <TableRow className="hover:bg-transparent">
-                                <TableHead>{t("fields.agent")}</TableHead>
-                                <TableHead className={right}>{t("costs.jobs")}</TableHead>
-                                <TableHead className={right}>{t("fields.duration")}</TableHead>
-                                <TableHead className={right}>{t("fields.cost")}</TableHead>
-                                <TableHead className={right}>{t("dashboard.perJob")}</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {agents.data.groups.map((row) => {
-                                const priced = row.jobs - row.unpriced;
-                                return (
-                                    <TableRow key={row.key ?? ""}>
-                                        <TableCell className="font-medium">
-                                            {row.key ?? "–"}
-                                        </TableCell>
-                                        <TableCell className={right}>
-                                            {format.count(row.jobs)}
-                                        </TableCell>
-                                        <TableCell className={right}>
-                                            {format.duration(row.durationMs)}
-                                        </TableCell>
-                                        <TableCell className={right}>
-                                            {format.cost(priced ? row.costUsd : null)}
-                                        </TableCell>
-                                        <TableCell className={right}>
-                                            {format.cost(
-                                                priced ? (row.costUsd ?? 0) / priced : null,
-                                            )}
-                                        </TableCell>
-                                    </TableRow>
-                                );
-                            })}
-                        </TableBody>
-                    </Table>
+                    <>
+                        <Muted>{t("dashboard.modelsHint")}</Muted>
+                        <Models rows={models.data.groups} />
+                    </>
                 )}
             </Section>
         </div>

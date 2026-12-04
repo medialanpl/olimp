@@ -171,7 +171,9 @@ function Meta({ task, thread }: { task: Task; thread: Task[] }) {
                     {t("task.variant", { variant: task.variant ?? "" })}
                 </MetaLink>
             )}
-            {task.model && <span className="font-mono">{task.model}</span>}
+            {(task.usedModel ?? task.model) && (
+                <span className="font-mono">{task.usedModel ?? task.model}</span>
+            )}
             {task.archivedAt && (
                 <Badge variant="secondary">
                     <ArchiveIcon />

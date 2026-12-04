@@ -52,7 +52,7 @@ export const MEMORY_MAX = 1_000_000;
 // Hits a search of a memory answers with, the best first.
 export const MEMORY_SEARCH_HITS = 20;
 // The cost report: how it groups and how many days back it reaches at most.
-export const COST_GROUPS = ["day", "repo", "agent", "author"] as const;
+export const COST_GROUPS = ["day", "repo", "agent", "author", "model"] as const;
 export type CostGroup = (typeof COST_GROUPS)[number];
 export const COST_DAYS_MAX = 366;
 // The changes of a job's branch: characters of the diff and files listed, cut beyond that.

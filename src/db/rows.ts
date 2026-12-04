@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { type AgentName, noAgents } from "../agents.ts";
 import type { Integration } from "../integrations.ts";
 import { settingsFrom } from "../project.ts";
+import { totalUsage } from "../trace.ts";
 import { type Definition, fromLegacy, isLegacy } from "../workflow-graph.ts";
 import type {
     AgentEvent,
@@ -28,6 +29,7 @@ import type {
     Session,
     SessionPatch,
     SkillSource,
+    Step,
     Task,
     TaskPatch,
     TaskStatus,
@@ -238,6 +240,7 @@ export const toTask = (r: Row): Task => ({
     linesAdded: num(r.lines_added),
     linesDeleted: num(r.lines_deleted),
     sessionId: r.session_id ?? null,
+    usedModel: r.used_model ?? null,
     ...toUsage(r),
     author: r.author ?? null,
     createdAt: r.created_at as string,
@@ -423,7 +426,7 @@ export const eventsSql = (of: { task: string } | { run: string }) =>
         ? { sql: "SELECT * FROM agent_events WHERE task = ? ORDER BY seq", value: of.task }
         : { sql: "SELECT * FROM agent_events WHERE run = ? ORDER BY seq", value: of.run };
 
-const COST_KEYS: Record<CostGroup, string> = {
+const COST_KEYS: Record<Exclude<CostGroup, "model">, string> = {
     day: "SUBSTR(created_at, 1, 10)",
     repo: "repo",
     agent: "agent",
@@ -434,8 +437,10 @@ const usageList = Object.values(USAGE_SQL).join(", ");
 
 // Takes `since` twice. A run counts as agent `workflow`; jobs that never reached an agent are left
 // out, and a cancelled one without a cost is not unpriced. The same SQL in both databases.
-export const costsSql = (group: CostGroup) =>
+export const costsSql = (group: Exclude<CostGroup, "model">) =>
     `SELECT ${COST_KEYS[group]} AS k, COUNT(*) AS jobs, ` +
+    "SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done, " +
+    "SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed, " +
     "SUM(CASE WHEN cost_usd IS NULL AND status <> 'cancelled' THEN 1 ELSE 0 END) AS unpriced, " +
     `${Object.values(USAGE_SQL)
         .map((c) => `SUM(${c}) AS ${c}`)
@@ -448,9 +453,63 @@ export const costsSql = (group: CostGroup) =>
 export const toCostRow = (r: Row): CostRow => ({
     key: r.k === null || r.k === undefined ? null : String(r.k),
     jobs: Number(r.jobs),
+    done: Number(r.done),
+    failed: Number(r.failed),
     unpriced: Number(r.unpriced),
     ...toUsage(r),
 });
+
+// Each takes `since` once. A task without a reported model counts the one it asked for.
+export const MODEL_COSTS_SQL = {
+    tasks:
+        `SELECT agent, COALESCE(used_model, model) AS model, status, ${usageList} FROM tasks ` +
+        "WHERE created_at >= ? AND duration_ms IS NOT NULL",
+    runs: "SELECT steps FROM workflow_runs WHERE created_at >= ? AND duration_ms IS NOT NULL",
+};
+
+type Call = Usage & { agent: AgentName; model: string | null; status: string };
+
+// The cost report by model: tasks and the agent steps of runs, grouped by agent and model.
+export function toModelCosts(tasks: Row[], runs: Row[]): CostRow[] {
+    const calls: Call[] = [
+        ...tasks.map((r) => ({
+            agent: r.agent as AgentName,
+            model: r.model ?? null,
+            status: r.status as string,
+            ...toUsage(r),
+        })),
+        ...runs.flatMap((r) =>
+            (JSON.parse(r.steps ?? "[]") as Step[])
+                .filter((s) => s.agent && typeof s.durationMs === "number")
+                .map((s) => ({
+                    ...totalUsage([s]),
+                    agent: s.agent as AgentName,
+                    model: s.model ?? null,
+                    status: s.status,
+                })),
+        ),
+    ];
+    const groups = new Map<string, Call[]>();
+    for (const call of calls) {
+        const id = `${call.agent}\n${call.model ?? ""}`;
+        groups.set(id, [...(groups.get(id) ?? []), call]);
+    }
+    return [...groups.values()]
+        .map((group) => {
+            const first = group[0] as Call;
+            const count = (test: (call: Call) => boolean) => group.filter(test).length;
+            return {
+                key: first.model,
+                agent: first.agent,
+                jobs: group.length,
+                done: count((c) => c.status === "done"),
+                failed: count((c) => c.status === "failed"),
+                unpriced: count((c) => c.costUsd === null && c.status !== "cancelled"),
+                ...totalUsage(group),
+            };
+        })
+        .sort((a, b) => a.agent.localeCompare(b.agent) || (a.key ?? "").localeCompare(b.key ?? ""));
+}
 
 const TASK_COLUMNS: Record<keyof TaskPatch, string> = {
     status: "status",
@@ -461,6 +520,7 @@ const TASK_COLUMNS: Record<keyof TaskPatch, string> = {
     linesAdded: "lines_added",
     linesDeleted: "lines_deleted",
     sessionId: "session_id",
+    usedModel: "used_model",
     ...USAGE_SQL,
 };
 

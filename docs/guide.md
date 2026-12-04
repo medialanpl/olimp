@@ -214,7 +214,7 @@ curl -s localhost:4850/api/tasks
 | `PUT /api/tasks/:id/archive`, `DELETE …/archive` | archive a finished task (out of the active lists, `archivedAt` set; `task.notFinished` while queued or running), restore it |
 | `GET /api/pins`, `PUT /api/tasks/:id/pin`, `DELETE …/pin` | your pinned task ids in the order you pinned them (the installation's while there are no accounts); pin, unpin, each replying with the list |
 | `GET /api/reads`, `PUT /api/tasks/:id/read`, `DELETE …/read`, the same under `/api/workflow-runs/:id/read` | the tasks and runs you have read, `{ tasks, runs }` (the installation's while there are no accounts; a finished one missing is unread); mark read, mark unread, each replying with the lists |
-| `GET /api/costs?by=day\|repo\|agent\|author&days=30` | usage of tasks and runs queued in the last `days` (1 to 366): `total` and `groups` |
+| `GET /api/costs?by=day\|repo\|agent\|author\|model&days=30` | usage of tasks and runs queued in the last `days` (1 to 366): `total` and `groups` |
 | `GET /api/events` | Server-Sent Events: changes of tasks and runs and agent events as they happen |
 | `GET /api/skill-sources`, `POST /api/skill-sources` `{repo}` | list, register a skills repository |
 | `DELETE /api/skill-sources/:owner/:name` | unregister a skills repository and delete its clone |
@@ -839,8 +839,12 @@ curl -s 'localhost:4850/api/costs?by=agent&days=7'
 ```
 
 The cost report groups by UTC `day`, `repo`, `agent` (`workflow` for a run, whose steps may use
-both agents) or `author` (with the account's `name`); `unpriced` counts jobs without a cost. Jobs
-that never reached an agent are left out.
+both agents), `author` (with the account's `name`) or `model`; each group counts its jobs, how many
+ended `done` and `failed`, and `unpriced`, the jobs without a cost. Jobs that never reached an
+agent are left out. By `model` a job is one agent call, a task or an agent step of a run, and a
+group is an `agent` with the model it ran on as `key`: the model the CLI reported (Claude, Cursor
+and pi say it), else the one it was asked to use, and `null` for the agent's own default. A task
+keeps it as `usedModel`, an agent step of a run as `model`.
 
 `GET /api/events` is a stream of [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html):
 `event: task` with the task (without `log`) after every change, `event: run` with the run summary,

@@ -1,9 +1,10 @@
 import { Fragment, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
+import { AgentMark, agentLabel } from "@/components/agent-mark";
 import { Fact } from "@/components/page";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useFormat } from "@/lib/format";
-import type { Usage } from "@/lib/types";
+import type { AgentName, Usage } from "@/lib/types";
 
 type InputUsage = Partial<Pick<Usage, "inputTokens" | "cacheReadTokens" | "cacheWriteTokens">>;
 
@@ -42,6 +43,22 @@ export function InputTokens({ usage, children }: { usage: InputUsage; children?:
                 </dl>
             </TooltipContent>
         </Tooltip>
+    );
+}
+
+// A row of the cost report by model; no model is the agent's own default.
+export function ModelName({ agent, model }: { agent: AgentName; model: string | null }) {
+    const t = useTranslations("web");
+    return (
+        <span className="flex min-w-0 items-center gap-2">
+            <AgentMark agent={agent} className="size-4 shrink-0" />
+            <span className="min-w-0">
+                <span className="block font-medium">{agentLabel(agent)}</span>
+                <span className="block truncate font-mono text-xs font-normal text-muted-foreground">
+                    {model ?? t("costs.defaultModel")}
+                </span>
+            </span>
+        </span>
     );
 }
 

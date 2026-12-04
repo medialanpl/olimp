@@ -6,18 +6,8 @@ import { cancelRunning, checkCancelled, claim, finalStatus, message, parked } fr
 import { must } from "./proc.ts";
 import { projectEnv } from "./project.ts";
 import { openPullRequest, requestedBy } from "./pull-requests.ts";
-import type {
-    Child,
-    JobKind,
-    RunState,
-    RunWait,
-    Step,
-    Store,
-    Task,
-    Usage,
-    WorkflowRun,
-} from "./store.ts";
-import { emptyUsage, USAGE_FIELDS } from "./trace.ts";
+import type { Child, JobKind, RunState, RunWait, Step, Store, Task, WorkflowRun } from "./store.ts";
+import { totalUsage } from "./trace.ts";
 import { notifyJob } from "./webhooks.ts";
 import {
     type Advance,
@@ -86,17 +76,6 @@ const prSummary = (run: WorkflowRun, steps: Step[], by: string) =>
             return `- ${node ? labelOf(node) : s.node}: ${s.status}`;
         })
         .join("\n")}\n\n---\nOLIMP workflow \`${run.workflow}\`, run \`${run.id}\`${by}`;
-
-// A field of the total is null only while no step reported it.
-export function totalUsage(steps: Partial<Usage>[]): Usage {
-    const total = emptyUsage();
-    for (const step of steps)
-        for (const field of USAGE_FIELDS) {
-            const value = step[field];
-            if (typeof value === "number") total[field] = (total[field] ?? 0) + value;
-        }
-    return total;
-}
 
 const newState = (): RunState => ({
     outputs: {},
@@ -209,7 +188,7 @@ async function agentNode(walk: Walk, node: NodeOf<"agent">, step: Step): Promise
         }
     }
     if (result.sessionId) state.sessions[node.id] = { agent, id: result.sessionId };
-    Object.assign(step, usage);
+    Object.assign(step, usage, { model: result.model });
     state.outputs[node.id] = {
         summary: stripVerdict(result.output.trim()).slice(-SUMMARY_MAX),
         verdict: verdict ?? "",

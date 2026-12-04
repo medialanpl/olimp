@@ -20,12 +20,12 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table";
-import { InputTokens } from "@/components/usage";
+import { InputTokens, ModelName } from "@/components/usage";
 import { useFormat } from "@/lib/format";
 import { useCosts } from "@/lib/queries";
 import type { CostGroup } from "@/lib/types";
 
-const GROUPS: CostGroup[] = ["day", "repo", "agent", "author"];
+const GROUPS: CostGroup[] = ["day", "repo", "agent", "model", "author"];
 const PERIODS = [7, 30, 90, 365];
 
 export function CostsPage() {
@@ -146,9 +146,13 @@ export function CostsPage() {
                                 </TableHeader>
                                 <TableBody>
                                     {costs.data.groups.map((row) => (
-                                        <TableRow key={row.key ?? ""}>
+                                        <TableRow key={`${row.agent ?? ""}:${row.key ?? ""}`}>
                                             <TableCell className="font-medium">
-                                                {row.name ?? row.key ?? author(null)}
+                                                {row.agent ? (
+                                                    <ModelName agent={row.agent} model={row.key} />
+                                                ) : (
+                                                    (row.name ?? row.key ?? author(null))
+                                                )}
                                             </TableCell>
                                             <TableCell className="text-right tabular-nums">
                                                 {row.jobs}

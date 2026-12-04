@@ -1868,9 +1868,11 @@
                 "day": "Dzień",
                 "repo": "Projekt",
                 "agent": "Agent",
-                "author": "Autor"
+                "author": "Autor",
+                "model": "Agent i model"
             },
-            "emptyTitle": "Brak kosztów"
+            "emptyTitle": "Brak kosztów",
+            "defaultModel": "Model domyślny"
         },
         "notFound": {
             "title": "Nie ma takiej strony",
@@ -1925,8 +1927,18 @@
             "topProjects": "Najdroższe projekty",
             "trends": "Dziennie",
             "tokens": "Tokeny",
-            "agents": "Agenci",
-            "perJob": "Na zadanie",
+            "cache": "Cache",
+            "outcome": "Udane: {done} · nieudane: {failed}",
+            "calls": "Wywołania",
+            "success": "Skuteczność",
+            "agentTime": "Czas agentów",
+            "perCall": "Na wywołanie",
+            "models": "Agenci i modele",
+            "modelsHint": "Każde wywołanie agenta w okresie: zadanie albo krok agenta w runie workflowu. Model to ten, który podał agent, a gdy nie podał, ten, o który go poproszono.",
+            "cacheHint": "Do tego {tokens} przez cache",
+            "jobsCount": "{count, plural, one {# zadanie lub run} few {# zadania i runy} many {# zadań i runów} other {# zadania i runu}}",
+            "projectLine": "{jobs, plural, one {# zadanie lub run} few {# zadania i runy} many {# zadań i runów} other {# zadania i runu}} · tokeny: {tokens}",
+            "byDay": "Po dniach",
             "outcomes": "Jak skończyły się automatyzacje",
             "outcomesHint": "Zadania i runy, które każda automatyzacja uruchomiła w okresie, i jak się skończyły. Aktywne to te w kolejce albo w toku.",
             "enabledCount": "Włączone: {count}",

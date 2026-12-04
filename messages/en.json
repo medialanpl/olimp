@@ -1868,9 +1868,11 @@
                 "day": "Day",
                 "repo": "Project",
                 "agent": "Agent",
-                "author": "Author"
+                "author": "Author",
+                "model": "Agent and model"
             },
-            "emptyTitle": "No costs"
+            "emptyTitle": "No costs",
+            "defaultModel": "Default model"
         },
         "notFound": {
             "title": "Page not found",
@@ -1925,8 +1927,18 @@
             "topProjects": "Top projects",
             "trends": "Daily",
             "tokens": "Tokens",
-            "agents": "Agents",
-            "perJob": "Per job",
+            "cache": "Cache",
+            "outcome": "{done} done · {failed} failed",
+            "calls": "Calls",
+            "success": "Success",
+            "agentTime": "Agent time",
+            "perCall": "Per call",
+            "models": "Agents and models",
+            "modelsHint": "Each agent call in the period: a task, or an agent step of a workflow run. The model is the one the agent reported, or else the one it was asked to use.",
+            "cacheHint": "Plus {tokens} through the cache",
+            "jobsCount": "{count, plural, one {# task or run} other {# tasks and runs}}",
+            "projectLine": "{jobs, plural, one {# task or run} other {# tasks and runs}} · {tokens} tokens",
+            "byDay": "By day",
             "outcomes": "How automations ended",
             "outcomesHint": "Tasks and runs each automation started in the period and how they ended. Active means queued or running.",
             "enabledCount": "{count} on",

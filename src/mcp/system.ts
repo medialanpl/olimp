@@ -191,10 +191,13 @@ export function registerSystemTools(
         "olimp_get_costs",
         {
             description:
-                "Report agent usage of tasks and workflow runs queued in the last days: jobs, " +
-                "cost in USD, turns, input and output tokens and time, in total and by UTC day, " +
-                "repository, agent (workflow for a run) or author. Codex, Cursor and Copilot report " +
-                "no cost: such jobs count as unpriced.",
+                "Report agent usage of tasks and workflow runs queued in the last days: jobs (with " +
+                "how many ended done and failed), cost in USD, turns, input and output tokens and " +
+                "time, in total and by UTC day, repository, agent (workflow for a run), author or " +
+                "model. By model each agent call counts, a task or an agent step of a run, grouped " +
+                "by its agent and the model it ran on (as the CLI reported it, else the one asked " +
+                "for; null is the agent's default). Codex, Cursor and Copilot report no cost: such " +
+                "jobs count as unpriced.",
             inputSchema: {
                 by: z.enum(COST_GROUPS).optional().describe("day by default"),
                 days: z

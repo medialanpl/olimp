@@ -389,7 +389,10 @@ mysqlTest("a new MySQL database is migrated once, a restart changes nothing", on
         const store = await Store.open({ home: home(), databaseUrl: url });
         assert.deepEqual(
             await store.migrations(),
-            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
+            [
+                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+                24, 25,
+            ],
         );
         await store.addRepo("acme/demo", "main");
         await store.addNotes("acme/demo", ["kept"], { task: null, run: null, node: null });
@@ -401,7 +404,10 @@ mysqlTest("a new MySQL database is migrated once, a restart changes nothing", on
         const again = await Store.open({ home: home(), databaseUrl: url });
         assert.deepEqual(
             await again.migrations(),
-            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
+            [
+                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+                24, 25,
+            ],
         );
         assert.deepEqual(await schemaOf(url), before);
         assert.deepEqual(
@@ -471,7 +477,7 @@ test("a database from before accounts gets them, its records keep no author", as
                 await store.migrations(),
                 [
                     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-                    23, 24,
+                    23, 24, 25,
                 ],
             );
             assert.equal(await store.hasUsers(), false);

@@ -80,6 +80,8 @@ interface AgentResult {
     error: string | null;
     usage: Usage;
     sessionId?: string | null;
+    // As the CLI reported it, else the one asked for; null is the agent's own default.
+    model: string | null;
 }
 
 // The issue must not close the block it is quoted in.
@@ -360,12 +362,13 @@ export async function runAgent(
                       .join("\n\n")
                 : "",
         );
+        const model =
+            step.model ??
+            chosen.models[step.agent] ??
+            (await agentDefaults(store)).models[step.agent] ??
+            null;
         const call = runner.call(text, tree, servers, env, commands, {
-            model:
-                step.model ??
-                chosen.models[step.agent] ??
-                (await agentDefaults(store)).models[step.agent] ??
-                null,
+            model,
             dirs: attached ? [attached] : [],
             resume: step.resume ?? null,
             tools: step.tools ?? null,
@@ -462,9 +465,10 @@ export async function runAgent(
             error,
             usage,
             sessionId: reader.sessionId,
+            model: reader.model ?? model,
         };
     } catch (error) {
-        return { ok: false, output: "", error: message(error), usage: emptyUsage() };
+        return { ok: false, output: "", error: message(error), usage: emptyUsage(), model: null };
     } finally {
         await events.flush();
         if (memoryToken) revokeStepToken(memoryToken);

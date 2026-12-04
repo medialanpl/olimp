@@ -59,6 +59,7 @@ import {
     eventValues,
     INSERT_EVENT,
     jobTable,
+    MODEL_COSTS_SQL,
     memorySql,
     NO_SKIP,
     newId,
@@ -76,6 +77,7 @@ import {
     toLink,
     toMemoryPages,
     toMemorySection,
+    toModelCosts,
     toNote,
     toReads,
     toRepo,
@@ -1251,6 +1253,11 @@ export class MysqlDatabase implements Database {
     }
 
     async costs(group: CostGroup, since: string): Promise<CostRow[]> {
+        if (group === "model")
+            return toModelCosts(
+                await all(this.pool, MODEL_COSTS_SQL.tasks, [since]),
+                await all(this.pool, MODEL_COSTS_SQL.runs, [since]),
+            );
         return (await all(this.pool, costsSql(group), [since, since])).map(toCostRow);
     }
 

@@ -54,6 +54,17 @@ export const emptyUsage = (): Usage => ({
     durationMs: null,
 });
 
+// A field of the total is null only while no step reported it.
+export function totalUsage(steps: Partial<Usage>[]): Usage {
+    const total = emptyUsage();
+    for (const step of steps)
+        for (const field of USAGE_FIELDS) {
+            const value = step[field];
+            if (typeof value === "number") total[field] = (total[field] ?? 0) + value;
+        }
+    return total;
+}
+
 export function clip(text: string, max = EVENT_SUMMARY_MAX): string {
     const line = text.replace(/\s+/g, " ").trim();
     return line.length > max ? `${line.slice(0, max - 1)}…` : line;
@@ -108,6 +119,8 @@ export class TraceReader {
     failed = false;
     // Claude's session, which a later step can continue.
     sessionId: string | null = null;
+    // The model the CLI says it runs on; Codex, OpenCode and the ACP agents do not say.
+    model: string | null = null;
     // ACP's answer comes in chunks: the text since the last tool call.
     private segment = "";
     private readonly agent: AgentName;
@@ -127,6 +140,13 @@ export class TraceReader {
             this.raw.push(text);
             return;
         }
+        // Claude's and Cursor's first message.
+        if (
+            message.type === "system" &&
+            message.subtype === "init" &&
+            typeof message.model === "string"
+        )
+            this.model = message.model;
         if (this.agent === "claude") this.claude(message);
         else if (this.agent === "codex") this.codex(message);
         else if (this.agent === "cursor") this.cursor(message);
@@ -220,6 +240,7 @@ export class TraceReader {
         else if (message.type === "message_end" && isObject(message.message)) {
             const done = message.message;
             if (done.role !== "assistant") return;
+            if (typeof done.model === "string") this.model = done.model;
             const parts = Array.isArray(done.content) ? done.content : [];
             const text = parts
                 .filter((p): p is Json => isObject(p) && p.type === "text")

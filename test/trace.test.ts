@@ -193,6 +193,7 @@ test("the trace reader turns both agents' streams into events, an answer and usa
         durationMs: 1234,
     });
     assert.deepEqual(types(seen), CLAUDE_EVENTS);
+    assert.equal(claude.model, "claude-opus-5-5");
     // Nothing is cut: the whole text, the tool's input and output, the whole init and result.
     assert.deepEqual(
         seen.map((e) => e.detail?.split("\n")[0]),
@@ -216,6 +217,7 @@ test("the trace reader turns both agents' streams into events, an answer and usa
     const codex = new TraceReader("codex", (e) => seen.push(e));
     for (const event of codexStream) codex.line(JSON.stringify(event));
     assert.equal(codex.result, "Created CODEX.md.");
+    assert.equal(codex.model, null);
     assert.deepEqual(codex.usage, {
         turns: 1,
         costUsd: null,
@@ -250,6 +252,7 @@ test("a claude task stores its cost, turns, tokens and events, and its answer as
         [done?.turns, done?.costUsd, done?.inputTokens, done?.outputTokens, done?.durationMs],
         [3, 0.0123, 1110, 50, 1234],
     );
+    assert.equal(done?.usedModel, "claude-opus-5-5");
     const events = await store.agentEvents({ task: task.id });
     assert.deepEqual(
         events.map((e) => e.type),
@@ -320,11 +323,11 @@ test("a workflow run sums the usage of its agent steps and keeps each step's", a
     assert.equal(done?.status, "done", done?.error ?? "");
     assert.deepEqual([done?.turns, done?.costUsd, done?.durationMs], [6, 0.0246, 2468]);
     assert.deepEqual(
-        done?.steps.map((s) => [s.node, s.agent, s.turns, s.log]),
+        done?.steps.map((s) => [s.node, s.agent, s.model, s.turns, s.log]),
         [
-            ["a", "claude", 3, "Added CHANGED.md."],
-            ["b", "claude", 3, "Added CHANGED.md."],
-            ["pr", undefined, undefined, "https://github.com/acme/demo/pull/7"],
+            ["a", "claude", "claude-opus-5-5", 3, "Added CHANGED.md."],
+            ["b", "claude", "claude-opus-5-5", 3, "Added CHANGED.md."],
+            ["pr", undefined, undefined, undefined, "https://github.com/acme/demo/pull/7"],
         ],
     );
     const events = await store.agentEvents({ run: queued.id });
@@ -804,7 +807,7 @@ test("the event stream checks Origin, limits connections and frees a closed one"
     await until(() => bus.size === 0, "every stream to unsubscribe");
 });
 
-test("costs come in total and by day, repository, agent and author", async () => {
+test("costs come in total and by day, repository, agent, model and author", async () => {
     const { cfg, store, bus } = await setup("true");
     const ada = await admin(store);
     const { call } = await api(store, cfg, bus);
@@ -836,6 +839,8 @@ test("costs come in total and by day, repository, agent and author", async () =>
     });
     const queued = await store.createRun(workflow, null, ada?.user.id);
     await store.updateRun(queued.id, usage(0.25));
+    await store.update(claude.id, { status: "done", usedModel: "claude-opus-5-5" });
+    await store.update(codex.id, { status: "failed" });
 
     const byAgent = await call("GET", "/api/costs?by=agent", undefined, auth);
     assert.equal(byAgent.status, 200);
@@ -857,6 +862,50 @@ test("costs come in total and by day, repository, agent and author", async () =>
             ["claude", 1, 0.5],
             ["codex", 1, null],
             ["workflow", 1, 0.25],
+        ],
+    );
+    // By model a job is an agent call: the task, and the run's agent step beside it.
+    await store.updateRun(queued.id, {
+        steps: [
+            {
+                node: "a",
+                type: "agent",
+                agent: "claude",
+                model: "claude-opus-5-5",
+                status: "done",
+                startedAt: new Date().toISOString(),
+                finishedAt: new Date().toISOString(),
+                log: "",
+                error: null,
+                ...usage(0.25),
+            },
+            {
+                node: "pr",
+                type: "github.draft-pr",
+                status: "failed",
+                startedAt: new Date().toISOString(),
+                finishedAt: new Date().toISOString(),
+                log: "",
+                error: "no remote",
+            },
+        ],
+    });
+    const byModel = await call("GET", "/api/costs?by=model", undefined, auth);
+    assert.deepEqual(
+        (
+            byModel.json.groups as {
+                agent: string;
+                key: string | null;
+                jobs: number;
+                done: number;
+                failed: number;
+                unpriced: number;
+                costUsd: number | null;
+            }[]
+        ).map((g) => [g.agent, g.key, g.jobs, g.done, g.failed, g.unpriced, g.costUsd]),
+        [
+            ["claude", "claude-opus-5-5", 2, 2, 0, 0, 0.75],
+            ["codex", null, 1, 0, 1, 1, null],
         ],
     );
     const byAuthor = await call("GET", "/api/costs?by=author&days=7", undefined, auth);

@@ -53,6 +53,7 @@ import {
     eventValues,
     INSERT_EVENT,
     jobTable,
+    MODEL_COSTS_SQL,
     memorySql,
     NO_SKIP,
     newId,
@@ -70,6 +71,7 @@ import {
     toLink,
     toMemoryPages,
     toMemorySection,
+    toModelCosts,
     toNote,
     toReads,
     toRepo,
@@ -1167,6 +1169,10 @@ export class SqliteDatabase implements Database {
     }
 
     async costs(group: CostGroup, since: string): Promise<CostRow[]> {
+        if (group === "model") {
+            const rows = (sql: string) => this.db.prepare(sql).all(since) as Row[];
+            return toModelCosts(rows(MODEL_COSTS_SQL.tasks), rows(MODEL_COSTS_SQL.runs));
+        }
         return (this.db.prepare(costsSql(group)).all(since, since) as Row[]).map(toCostRow);
     }
 

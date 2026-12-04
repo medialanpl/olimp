@@ -17,7 +17,7 @@ import { mailView, resetMail, saveMail } from "../mail.ts";
 import { openApi } from "../openapi.ts";
 import { globalInstructions, saveSettings, settingsView } from "../settings.ts";
 import type { Store, User } from "../store.ts";
-import { totalUsage } from "../workflow-runner.ts";
+import { totalUsage } from "../trace.ts";
 import { email, sendTestMail } from "./auth.ts";
 import type { Answer } from "./shared.ts";
 

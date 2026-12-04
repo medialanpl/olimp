@@ -962,7 +962,11 @@ than 30 days on start and then hourly. Usage goes to the task, or to the step in
 with the run's sum in its columns. `GET /api/costs` groups tasks and runs in SQL (the same query
 for both databases): by the UTC day of `created_at`, `repo`, `agent` (`workflow` for runs, whose
 steps may mix agents) or `author`, over jobs with a duration (that reached an agent); `unpriced`
-counts jobs without a cost.
+counts jobs without a cost, `done` and `failed` how they ended. By `model` the store reads the
+tasks and the runs' steps and groups the agent calls in `toModelCosts` (`src/db/rows.ts`), since
+the steps are JSON: a task's `used_model` (migration 25, else the model it asked for) and an
+agent step's `model`, which `runAgent` takes from the CLI's own report (`TraceReader.model`) or
+else from the model it passed.
 
 ## Event bus and live events
 
