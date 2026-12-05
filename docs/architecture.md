@@ -866,7 +866,8 @@ same join, which only those agents reach); every cycle through a loop's `repeat`
 depth-first search with the `repeat` edges left out); every node reachable; something to run;
 `{{nodes.<id>…}}` and an `if` output naming existing nodes. The API also resolves skills to
 `owner/repo:name`, checks the integrations of agent nodes against the repository and refuses a
-sub-workflow that is not another workflow of the same repository (`workflow.unknownSubWorkflow`).
+sub-workflow that does not exist or is the workflow itself (`workflow.unknownSubWorkflow`); a
+sub-workflow of another repository runs in that repository from its default branch.
 Definitions saved before the graph editor (`{ start, nodes }` of `agent`, `condition`, `pr`) are
 converted when read (`fromLegacy` in `src/db/rows.ts`): `next` becomes the `done` edge, a `done`/
 `failed` condition after an agent its two ports, `changes` an `if` on `diff-files > 0`, `includes`

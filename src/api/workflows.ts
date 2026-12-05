@@ -58,11 +58,12 @@ async function workflowInput(
     if (!base || body.definition !== undefined || repo !== base.repo) {
         for (const node of agentNodes(definition))
             await known(store, repo, node.integrations ?? []);
-        // A sub-workflow node runs a workflow of the same repository, never the one it is in.
+        // A sub-workflow node runs another workflow, of this repository or of another one, in its
+        // own repository; never the one it is in.
         for (const node of definition.nodes) {
             if (node.type !== "workflow") continue;
             const sub = await store.workflow(node.workflow);
-            if (!sub || sub.repo !== repo || (base && "id" in base && sub.id === base.id))
+            if (!sub || (base && "id" in base && sub.id === base.id))
                 throw new HttpError(400, "workflow.unknownSubWorkflow", {
                     node: node.id,
                     workflow: node.workflow,
