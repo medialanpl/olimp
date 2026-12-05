@@ -583,7 +583,10 @@ keeps its worktree until an answer (`POST /api/workflow-runs/:id/answer`), CI, i
 timeout queue it again. A fork's branches and a dispatch node are tasks with `parentRun`, from the
 run's branch (committed first); a reviewer branch commits nothing, the others push their branch
 without a pull request; nothing merges back. A sub-workflow is a run with `parentRun`, nested at
-most three deep.
+most three deep. It may be a workflow of another project: that run works in its own project, from
+its default branch, with its own secrets and integrations, and the parent waits for it as for one
+of its own (for example a project that answers customers starting a build in the project that
+holds the code).
 
 A definition is checked when saved, with a code for each problem (`workflow.edgeTo`,
 `workflow.cycle`, `workflow.unreachable`, `workflow.forkNeedsJoin`, …): one start, ports and targets

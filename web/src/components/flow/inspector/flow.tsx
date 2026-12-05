@@ -133,7 +133,11 @@ export function JoinFields({ node, readOnly, field, set }: NodeFieldsProps<"join
 export function WorkflowFields(p: NodeFieldsProps<"workflow">) {
     const { node, repo, workflows, readOnly, field, set } = p;
     const t = useTranslations("web");
-    const others = workflows.filter((w) => w.repo === repo);
+    // This project's workflows first; another project's carry its name.
+    const others = [
+        ...workflows.filter((w) => w.repo === repo),
+        ...workflows.filter((w) => w.repo !== repo),
+    ];
     return (
         <>
             <Field
@@ -153,7 +157,10 @@ export function WorkflowFields(p: NodeFieldsProps<"workflow">) {
                             label: t("flow.field.pickWorkflow"),
                             disabled: true,
                         },
-                        ...others.map((w) => ({ value: w.id, label: w.name })),
+                        ...others.map((w) => ({
+                            value: w.id,
+                            label: w.repo === repo ? w.name : `${w.name} (${w.repo})`,
+                        })),
                     ]}
                 />
             </Field>
