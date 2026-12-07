@@ -1,16 +1,25 @@
 import type { IncomingMessage } from "node:http";
+import { basename } from "node:path";
 import type { Config } from "../config.ts";
-import { HttpError, readJson, requireAdmin, text } from "../http.ts";
-import { BUILD_REQUEST_MAX, NAME_MAX, TASK_BODY_MAX, WORKFLOW_DESCRIPTION_MAX } from "../limits.ts";
+import { FileBody, HttpError, readJson, requireAdmin, text } from "../http.ts";
+import {
+    BUILD_REQUEST_MAX,
+    NAME_MAX,
+    RUN_IMAGE_MAX,
+    TASK_BODY_MAX,
+    WORKFLOW_DESCRIPTION_MAX,
+} from "../limits.ts";
 import { listSkills } from "../skills.ts";
 import type { Store, User, WorkflowInput } from "../store.ts";
 import { buildWorkflow } from "../workflow-builder.ts";
 import { answerRun, cancelWaitingRun, resumeFailedRun } from "../workflow-runner.ts";
 import { type Definition, parseDefinition } from "../workflows.ts";
+import { folderImage, jobFolder, runFolder } from "../worktrees.ts";
 import {
     type Answer,
     cancel,
     changesOf,
+    filePath,
     inputError,
     known,
     pinnerOf,
@@ -84,10 +93,11 @@ export async function workflowsRoute(
     store: Store,
     cfg: Config,
     req: IncomingMessage,
-    path: string,
+    url: URL,
     actor: User | null,
     home: string,
 ): Promise<Answer | undefined> {
+    const path = url.pathname;
     const method = req.method;
     const author = actor?.id ?? null;
     const pinner = pinnerOf(actor);
@@ -139,7 +149,7 @@ export async function workflowsRoute(
     }
     if (path === "/api/workflow-runs" && method === "GET") return [200, await store.runs()];
     const runId =
-        /^\/api\/workflow-runs\/([0-9a-f]{12})(?:\/(trace|changes|cancel|retry|resume|read|answer|thread|continue))?$/.exec(
+        /^\/api\/workflow-runs\/([0-9a-f]{12})(?:\/(trace|changes|image|cancel|retry|resume|read|answer|thread|continue))?$/.exec(
             path,
         );
     if (runId) {
@@ -151,6 +161,26 @@ export async function workflowsRoute(
             return [200, { run: id, events: await store.agentEvents({ run: id }) }];
         if (action === "changes" && method === "GET")
             return [200, { run: id, ...(await changesOf(store, cfg, found.repo, found.branch)) }];
+        if (action === "image" && method === "GET") {
+            const file = filePath(url.searchParams.get("path") ?? "");
+            const repo = await store.repo(found.repo);
+            const folder = repo ? jobFolder(cfg, repo, runFolder(found)) : null;
+            const image = folder ? await folderImage(folder, file) : null;
+            if (!image)
+                throw new HttpError(404, "run.imageNotFound", {
+                    run: id,
+                    path: file,
+                    max: RUN_IMAGE_MAX / 1024 / 1024,
+                });
+            return [
+                200,
+                new FileBody(
+                    image.data,
+                    image.type,
+                    `inline; filename*=UTF-8''${encodeURIComponent(basename(file))}`,
+                ),
+            ];
+        }
         if (action === "cancel" && method === "POST") {
             const reason = actor ? `cancelled by ${actor.name}` : "cancelled";
             if (

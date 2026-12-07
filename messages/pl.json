@@ -105,7 +105,8 @@
         "stepRunsLimit": "Ten krok uruchomił już {max} workflowów, swój limit.",
         "notResumable": "Uruchomienia workflow {run} nie da się wznowić: ma stan {status}, a wznawia się tylko uruchomienie, którego ostatni krok się nie udał.",
         "threadBusy": "Uruchomienie workflow {run} z tego wątku ma jeszcze stan {status}: kontynuuj, gdy się zakończy.",
-        "invalidAnswer": "Bramka przyjmuje odpowiedź approve albo reject, nie {answer}."
+        "invalidAnswer": "Bramka przyjmuje odpowiedź approve albo reject, nie {answer}.",
+        "imageNotFound": "W folderze uruchomienia workflow {run} nie ma obrazu {path}: pliku PNG, JPEG, GIF albo WebP do {max} MB."
     },
     "costs": {
         "invalidGroup": "by: oczekiwano jednej z wartości {groups}.",

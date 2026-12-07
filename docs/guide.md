@@ -237,6 +237,7 @@ curl -s localhost:4850/api/tasks
 | `POST /api/workflow-runs/:id/continue` `{input}` | the next run of the thread: the workflow as it is now with `input` as its request, on the thread's branch and in its worktree, pushing to its pull request; every agent step reads the earlier runs' requests and last answers first; `run.threadBusy` while a run of the thread is queued, running or waiting |
 | `POST /api/workflow-runs/:id/answer` `{answer, comment?}` | answer the gate (`approve` or `reject`) or question the run waits at; it is queued again; `run.notAsking` when it waits for none |
 | `GET /api/workflow-runs/:id/changes` | what the run's branch changes against the default branch, as for a task |
+| `GET /api/workflow-runs/:id/image?path=` | a raster image (PNG, JPEG, GIF or WebP, up to 10 MB) from the run's folder while the folder is there, also a file git ignores; `run.imageNotFound` otherwise, `task.badPath` for a path with `.` or `..` parts |
 | `GET /` and any other path outside `/api` | the web panel from `web/dist` (no token needed for its files) |
 | `GET /api/notes?repo=name`, `POST /api/notes` `{repo, text}` | the newest 500 notes (of one repository with `repo`), add a note (up to 2000 characters) |
 | `DELETE /api/notes/:id` | delete a note (`note.notFound` if there is none) |
@@ -580,7 +581,10 @@ of another agent node. An unwired port ends the run: failed for `failed`, `fail`
 
 A gate, a question, CI and subtasks park the run as `waiting`: it gives its worker slot back and
 keeps its worktree until an answer (`POST /api/workflow-runs/:id/answer`), CI, its subtasks or the
-timeout queue it again. A fork's branches and a dispatch node are tasks with `parentRun`, from the
+timeout queue it again. A gate's message and a question are Markdown; an image named by its path in
+the run's folder (`![Home page](shots/home.png)`, a raster file, also one git ignores) shows in the
+panel as a thumbnail of its top that opens the whole image, and `olimp_get_workflow_run_image` reads
+it. A fork's branches and a dispatch node are tasks with `parentRun`, from the
 run's branch (committed first); a reviewer branch commits nothing, the others push their branch
 without a pull request; nothing merges back. A sub-workflow is a run with `parentRun`, nested at
 most three deep.
@@ -974,7 +978,7 @@ Errors are `{"error": "<message>", "code": "<key>"}`. Rely on `code` (e.g. `repo
 `olimp_update_automation`, `olimp_delete_automation`, `olimp_run_automation`,
 `olimp_list_workflows`, `olimp_create_workflow`, `olimp_get_workflow`, `olimp_update_workflow`,
 `olimp_delete_workflow`, `olimp_run_workflow`, `olimp_list_workflow_runs`, `olimp_get_workflow_run`,
-`olimp_get_workflow_run_trace`, `olimp_get_workflow_run_changes`, `olimp_cancel_workflow_run`, `olimp_retry_workflow_run`,
+`olimp_get_workflow_run_trace`, `olimp_get_workflow_run_changes`, `olimp_get_workflow_run_image`, `olimp_cancel_workflow_run`, `olimp_retry_workflow_run`,
 `olimp_continue_workflow_run`, `olimp_get_workflow_run_thread`,
 `olimp_answer_workflow_run`, `olimp_build_workflow`,
 `olimp_list_notes`, `olimp_add_note`, `olimp_delete_note`, `olimp_get_memory_map`,

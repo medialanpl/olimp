@@ -1,9 +1,7 @@
-import { existsSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { hostname } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { AGENT_SPECS } from "../agents.ts";
-import { isGitFolder, repoDir } from "../clones.ts";
 import type { Config } from "../config.ts";
 import { HttpError, readJson } from "../http.ts";
 import { shellQuote } from "../proc.ts";
@@ -22,20 +20,12 @@ import {
     writeTerminal,
 } from "../terminals.ts";
 import { agentHome, TOKEN_FILE } from "../users.ts";
-import { runFolder, worktreesDir } from "../worktrees.ts";
+import { jobFolder, runFolder } from "../worktrees.ts";
 import type { Answer } from "./shared.ts";
 
 const ROUTE =
     /^\/api\/(tasks|workflow-runs)\/([a-z0-9][a-z0-9-]*)\/terminals(?:\/(urls|commands|[0-9a-f]{12})(?:\/(output|input|resize))?)?$/;
 const INPUT_MAX = 100_000;
-
-// A job's folder: its worktree while it is there, or the project's folder for a job that works
-// in it (in a folder without git, or a task in the checkout).
-function folderOf(cfg: Config, repo: Repo, tree: string | null): string | null {
-    const dir = repoDir(cfg, repo);
-    const folder = tree && isGitFolder(dir) ? join(worktreesDir(cfg), tree) : dir;
-    return existsSync(folder) ? folder : null;
-}
 
 // Whose terminals these are: a task's thread or a workflow run, and where they work.
 async function ownerOf(store: Store, kind: string, id: string) {
@@ -97,7 +87,7 @@ export async function terminalsRoute(
     const { owner, repoId, tree, thread } = await ownerOf(store, kind, id);
     const repo = await store.repo(repoId);
     if (!repo) throw new HttpError(404, "repo.notRegistered", { repo: repoId });
-    const folder = folderOf(cfg, repo, tree);
+    const folder = jobFolder(cfg, repo, tree);
     if (!sub) {
         if (method === "GET") {
             const pty = await loadPty();

@@ -9,7 +9,7 @@ import {
     TimerIcon,
     XIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { useTranslations } from "use-intl";
 import { CATEGORY_TONE, toneOf } from "@/components/flow/graph";
 import { Markdown } from "@/components/markdown";
@@ -22,6 +22,7 @@ import { api } from "@/lib/api";
 import { labelOf, nodeById, ownWords } from "@/lib/flow";
 import { useFormat } from "@/lib/format";
 import { keys } from "@/lib/queries";
+import { withRunImages } from "@/lib/run-images";
 import type { NodeType, RunWait, WorkflowRun } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -73,6 +74,33 @@ export function NodeCard({
     );
 }
 
+// An image of a gate's message or a question: a thumbnail of its top, the whole in a new tab.
+function Shot({ src, alt }: ComponentProps<"img">) {
+    if (typeof src !== "string" || !src) return null;
+    return (
+        <a
+            href={src}
+            target="_blank"
+            rel="noreferrer"
+            className="mr-2 mb-2 inline-flex w-72 max-w-full flex-col overflow-hidden rounded-xl border bg-background align-top no-underline transition-colors hover:border-ring"
+        >
+            <img
+                src={src}
+                alt={alt ?? ""}
+                loading="lazy"
+                className="max-h-56 w-full object-cover object-top"
+            />
+            {alt ? (
+                <span className="border-t px-3 py-1.5 text-xs wrap-anywhere text-muted-foreground">
+                    {alt}
+                </span>
+            ) : null}
+        </a>
+    );
+}
+
+const SHOTS = { img: Shot };
+
 export function WaitCard({ run, wait }: { run: WorkflowRun; wait: RunWait }) {
     const t = useTranslations("web");
     const format = useFormat();
@@ -91,7 +119,11 @@ export function WaitCard({ run, wait }: { run: WorkflowRun; wait: RunWait }) {
         </p>
     ) : null;
     const question = wait.question
-        ? ownWords(run.definition, run.state?.outputs ?? {}, wait.question)
+        ? withRunImages(
+              ownWords(run.definition, run.state?.outputs ?? {}, wait.question),
+              run.id,
+              wait.since,
+          )
         : "";
     const [icon, title] =
         wait.kind === "gate"
@@ -116,7 +148,7 @@ export function WaitCard({ run, wait }: { run: WorkflowRun; wait: RunWait }) {
         >
             {wait.kind === "gate" ? (
                 <>
-                    {question ? <Markdown>{question}</Markdown> : null}
+                    {question ? <Markdown components={SHOTS}>{question}</Markdown> : null}
                     <Textarea
                         value={comment}
                         onChange={(e) => setComment(e.target.value)}
@@ -156,7 +188,7 @@ export function WaitCard({ run, wait }: { run: WorkflowRun; wait: RunWait }) {
                 </>
             ) : wait.kind === "ask" ? (
                 <>
-                    {question ? <Markdown>{question}</Markdown> : null}
+                    {question ? <Markdown components={SHOTS}>{question}</Markdown> : null}
                     {wait.options?.length ? (
                         <div className="flex flex-wrap gap-2">
                             {wait.options.map((option) => (

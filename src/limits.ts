@@ -67,6 +67,8 @@ export const IMAGE_MAX = 2 * 1024 * 1024;
 export const SKILL_TEXT_MAX = 100_000;
 // Files attached to a task: bytes of one, how many, and how long an unused upload is kept.
 export const UPLOAD_MAX = 5 * 1024 * 1024;
+// An image a question shows from its run's folder, in bytes.
+export const RUN_IMAGE_MAX = 10 * 1024 * 1024;
 export const ATTACHMENTS_MAX = 10;
 export const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 export const ATTACHMENT_NAME_MAX = 100;

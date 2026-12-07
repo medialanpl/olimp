@@ -139,7 +139,7 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
     registerProjectSettingsTools(server, call);
     registerSkillTools(server, call);
     registerAutomationTools(server, call);
-    registerWorkflowTools(server, call);
+    registerWorkflowTools(server, call, file);
     registerMemoryTools(server, call);
     return server;
 }

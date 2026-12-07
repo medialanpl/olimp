@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { createServer, type IncomingHttpHeaders, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,9 +16,10 @@ import { after, test } from "node:test";
 import { agentRunner } from "../src/agents.ts";
 import { createApi } from "../src/api.ts";
 import { loadConfig } from "../src/config.ts";
-import { UPLOAD_MAX } from "../src/limits.ts";
+import { RUN_IMAGE_MAX, UPLOAD_MAX } from "../src/limits.ts";
 import { discoverClaudeModels, discoverCodexModels, listModels } from "../src/models.ts";
 import { must } from "../src/proc.ts";
+import type { Workflow } from "../src/store.ts";
 import { attachmentsDir, safeName, uniqueNames } from "../src/uploads.ts";
 import { bareRepo, commitFiles, openStore, ref, script } from "./fixtures.ts";
 
@@ -147,6 +156,86 @@ test("files attached to a task are kept beside it and served, images inline only
     assert.deepEqual([huge.status, huge.json.code], [413, "upload.tooLarge"]);
     const garbage = await call("POST", "/api/uploads", { name: "a.txt", data: "%%%" });
     assert.equal(garbage.json.code, "upload.invalid");
+});
+
+test("a run's folder serves its raster images, also ones git ignores, and nothing else", async () => {
+    const { home, store, call, raw } = await setup();
+    const definition: Workflow["definition"] = {
+        nodes: [
+            { id: "start", type: "start" },
+            { id: "ask", type: "ask-user", question: "![Board](shots/board.png)" },
+        ],
+        edges: [{ from: "start.next", to: "ask" }],
+    };
+    const workflow = await store.createWorkflow({ name: "Ask", repo: "demo", definition });
+    const run = await store.createRun(workflow);
+    const at = (path: string, id = run.id) =>
+        `/api/workflow-runs/${id}/image?path=${encodeURIComponent(path)}`;
+    // Before its worktree is made there is nothing to read.
+    assert.equal((await call("GET", at("shots/board.png"))).json.code, "run.imageNotFound");
+
+    const tree = join(home, "worktrees", run.id);
+    mkdirSync(join(tree, "shots"), { recursive: true });
+    writeFileSync(join(tree, "shots", "board.png"), PNG);
+    writeFileSync(join(tree, "shots", "page.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+    writeFileSync(join(tree, "notes.txt"), "secret");
+    writeFileSync(join(home, "outside.png"), PNG);
+    symlinkSync(join(home, "outside.png"), join(tree, "shots", "link.png"));
+    symlinkSync(join(tree, "notes.txt"), join(tree, "shots", "notes.png"));
+    symlinkSync(home, join(tree, "up"));
+    // A pipe would hold the reader until somebody wrote to it.
+    await must("mkfifo", [join(tree, "shots", "pipe.png")]);
+
+    const png = await raw("GET", `${at("shots/board.png")}&v=1`);
+    assert.equal(png.status, 200);
+    assert.equal(png.headers["content-type"], "image/png");
+    assert.match(
+        png.headers["content-disposition"] ?? "",
+        /^inline; filename\*=UTF-8''board\.png$/,
+    );
+    assert.equal(png.headers["x-content-type-options"], "nosniff");
+    assert.deepEqual(png.data, PNG);
+    // A link that stays in the folder shows what it points at.
+    symlinkSync(join(tree, "shots", "board.png"), join(tree, "shots", "same.png"));
+    assert.deepEqual((await raw("GET", at("shots/same.png"))).data, PNG);
+
+    // Not an image by its name, by what it holds, or outside the folder.
+    for (const path of [
+        "shots/page.svg",
+        "notes.txt",
+        "shots/notes.png",
+        "shots/link.png",
+        "up/outside.png",
+        "shots/pipe.png",
+        "shots",
+    ])
+        assert.equal((await call("GET", at(path))).json.code, "run.imageNotFound", path);
+    for (const path of ["../outside.png", "shots/../../outside.png", "/etc/passwd", ""])
+        assert.equal((await call("GET", at(path))).json.code, "task.badPath", path);
+    const large = Buffer.alloc(RUN_IMAGE_MAX + 1);
+    PNG.copy(large);
+    writeFileSync(join(tree, "large.png"), large);
+    const refused = await call("GET", at("large.png"));
+    assert.equal(refused.status, 404);
+    assert.match(refused.json.error, /10 MB/);
+    assert.equal((await call("GET", at("a.png", "cccccccccccc"))).json.code, "run.notFound");
+
+    // A run in a folder without git works in the project's folder.
+    const plain = await store.createRun(
+        await store.createWorkflow({ name: "Plain", repo: "plain", definition }),
+    );
+    const folder = (await store.repo("plain"))?.path as string;
+    writeFileSync(join(folder, "shot.webp"), Buffer.from("RIFF\x10\0\0\0WEBPVP8 ", "latin1"));
+    writeFileSync(join(folder, "shot.jpg"), Buffer.from("ffd8ffe000104a464946", "hex"));
+    writeFileSync(join(folder, "shot.gif"), Buffer.from("GIF89a\x01\0\x01\0", "latin1"));
+    for (const [name, type] of [
+        ["shot.webp", "image/webp"],
+        ["shot.jpg", "image/jpeg"],
+        ["shot.gif", "image/gif"],
+    ]) {
+        const image = await raw("GET", at(name as string, plain.id));
+        assert.deepEqual([image.status, image.headers["content-type"]], [200, type], name);
+    }
 });
 
 test("a continuation may carry files without a written request", async () => {
