@@ -37,7 +37,9 @@ const NODE_GUIDE = [
         "github.wait-ci {timeoutMs, pollMs} → green, red, timeout, failed",
     `notify.webhook {url: HTTPS or \${SECRET}, body?} → done, failed. Sends a JSON POST`,
     "notify.mail {to: addresses separated by commas, subject?, body} → done, failed. Sends an " +
-        "e-mail through OLIMP's mail server; blank lines split paragraphs and links stay clickable",
+        "e-mail through OLIMP's mail server. A blank line splits the body into blocks; # is the " +
+        "title, ## a section, a block that starts with ### a card, - a list, **bold**, `a value` a " +
+        "chip, and a link alone on its line a button named after its host",
 ].join(". ");
 
 // Only id, type and name are checked here; the API reads and validates the other fields.

@@ -2337,7 +2337,7 @@
                 "subject": "Subject",
                 "subjectHint": "Empty: the workflow's name. '{{task}}' and '{{nodes.ID.OUTPUT}}' work here too.",
                 "mailBody": "Message",
-                "mailBodyHint": "A blank line starts a paragraph and links stay clickable; '{{nodes.ID.summary}}' puts in an agent's summary."
+                "mailBodyHint": "A blank line starts a block. Markup: # title, ## section, ### card, - list, **bold**, `value` as a chip, a link alone on its line as a button. '{{nodes.ID.summary}}' puts in an agent's summary."
             },
             "op": {
                 "equals": "Equals",

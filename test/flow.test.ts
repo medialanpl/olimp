@@ -1563,7 +1563,7 @@ test("a mail node sends an agent's summary with clickable links, and fails witho
         assert.match(sent, /To: ann@example\.com, ben@example\.com/);
         assert.match(sent, /Subject: Flow/);
         assert.match(sent, /Found: idle\r\nhttps:\/\/example\.com\/jobs\/1\?a=1&b=2\./);
-        assert.match(sent, /<a href="https:\/\/example\.com\/jobs\/1\?a=1&#38;b=2">/);
+        assert.match(sent, /<a href="https:\/\/example\.com\/jobs\/1\?a=1&#38;b=2" /);
     } finally {
         smtp.close();
     }
@@ -1919,6 +1919,31 @@ test("without the knowledge base a step gets no memory tools, no request, and le
     assert.deepEqual(JSON.parse(lineOf(done?.log ?? "", "mcp") ?? ""), { mcpServers: {} });
     assert.doesNotMatch(done?.log ?? "", /knowledge base|olimp-memory|notes/);
     assert.deepEqual(await texts(store), []);
+});
+
+test("a workflow step with its own tool list can still read its skill", async () => {
+    const s = await setup(
+        'while [ $# -gt 0 ]; do [ "$1" = --tools ] && echo "tools: $2"; shift; done',
+    );
+    const own = join(s.cfg.installationHome, ".claude", "skills", "tidy");
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, "SKILL.md"), "---\ndescription: Mine\n---\nfrom home\n");
+    const workflow = await s.store.createWorkflow({
+        name: "Web",
+        repo: "demo",
+        definition: parseDefinition(
+            chain(
+                step("web", "Web", { skill: "~/tidy", allowedTools: ["WebFetch"] }),
+                step("plain", "Plain", { allowedTools: ["WebFetch"] }),
+            ),
+        ),
+    });
+    const queued = await s.store.createRun(workflow);
+    await runWorkflow(s.store, s.cfg, queued);
+    const done = await again(s.store, queued.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    assert.equal(lineOf(done.steps[0]?.log ?? "", "tools"), "WebFetch,Read");
+    assert.equal(lineOf(done.steps[1]?.log ?? "", "tools"), "WebFetch");
 });
 
 test("with the knowledge base a step gets the olimp-memory tools on a token of its own", async () => {

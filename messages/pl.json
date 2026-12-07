@@ -2337,7 +2337,7 @@
                 "subject": "Temat",
                 "subjectHint": "Puste: nazwa workflow. Działają też '{{task}}' i '{{nodes.ID.WYJŚCIE}}'.",
                 "mailBody": "Wiadomość",
-                "mailBodyHint": "Pusta linia zaczyna akapit, a linki są klikalne; '{{nodes.ID.summary}}' wstawia podsumowanie agenta."
+                "mailBodyHint": "Pusta linia zaczyna blok. Znaczniki: # tytuł, ## sekcja, ### karta, - lista, **pogrubienie**, `wartość` jako wyróżnienie, link sam w linii jako przycisk. '{{nodes.ID.summary}}' wstawia podsumowanie agenta."
             },
             "op": {
                 "equals": "Równa się",

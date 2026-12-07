@@ -719,7 +719,9 @@ the prompt; it does not limit any agent's shell (the maintainer's decision):
 
 - Claude gets `Bash` in `--allowedTools`, next to the `mcp__<name>` rules and
   `--permission-mode acceptEdits`: in print mode `acceptEdits` refuses every shell command not
-  allowed there, so without it Claude would have no shell at all.
+  allowed there, so without it Claude would have no shell at all. A workflow step's
+  `allowedTools` becomes `--tools`; a step with a skill also gets `Read`, or it could not open its
+  `SKILL.md`.
 - Codex keeps `--full-auto`: its own `workspace-write` sandbox (writes limited to the worktree, no
   network) where it runs any command without asking. The list only reaches its prompt.
 - Junie, OpenCode, Cursor, pi and Copilot run with every tool allowed (Junie's
@@ -1367,7 +1369,7 @@ running jobs interrupted.
 | A workflow's `check` runs any shell command | The maintainer's decision: whoever may edit workflows (any account, repositories being shared) runs code as the OLIMP user, with the project's secrets in its environment and without OLIMP's variables; the same reach as an agent without a sandbox. The command is stored in plain text in the definition | per-repository access, commands limited to the repository's list |
 | A project's webhooks send job titles, errors and a waiting run's question out | Only an admin adds a receiver; HTTPS only, no redirects, 10 seconds. The address and an ntfy token are sealed with `OLIMP_HOME/auth.key`; the API shows only the host and whether a token is set. A public ntfy topic is readable by anyone who knows its name, so the panel says to pick a hard-to-guess one; a protected topic takes a token | |
 | A workflow's `notify.webhook` calls out | Only HTTPS, no redirects, 15 seconds; a secret address goes in as `${NAME}` of a project secret, filled in only when the node runs, so it stays out of the definition | |
-| A workflow's `notify.mail` sends mail through OLIMP's server | Whoever edits a workflow already runs shell commands as OLIMP (check nodes), so the node adds no privilege; at most 10 addresses, checked when the workflow is saved, and mail headers go through nodemailer | |
+| A workflow's `notify.mail` sends mail through OLIMP's server | Whoever edits a workflow already runs shell commands as OLIMP (check nodes), so the node adds no privilege; at most 10 addresses, checked when the workflow is saved, and mail headers go through nodemailer; the body, often an agent's text about a stranger's mail, is escaped, and its markup can add neither an image nor a link that hides its address | |
 | A user-given text matched against agent output | An `if` on an output compares as a number or a plain string (`contains` is a substring test), never a regular expression: a pattern from the API on agent output in the API process could hang the server (ReDoS); globs are compiled from `*`, `**` and `?` only | |
 | A failed agent step whose half-done changes reach a PR | A failed step leaves by `failed`, which ends the run as failed unless the definition wires it, so a PR after a failure is always a choice in the definition | |
 | Anyone who can reach the API can run agents | API bound to 127.0.0.1; `Host` must be a loopback name (DNS rebinding); a cross-origin `Origin` is refused and writes (also `PATCH` and `DELETE`) need `application/json` (web pages cannot post). With accounts every request but `/health` needs a token, also from loopback. Until the first account exists anyone on the machine may create it, as the API already trusted loopback | |

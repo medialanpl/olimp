@@ -371,7 +371,11 @@ export async function runAgent(
             model,
             dirs: attached ? [attached] : [],
             resume: step.resume ?? null,
-            tools: step.tools ?? null,
+            // The agent opens its skill's SKILL.md with Read, which a step's own tool list may leave out.
+            tools:
+                step.tools && skillDir
+                    ? [...new Set([...step.tools, "Read"])]
+                    : (step.tools ?? null),
         });
         const agentVars = {
             ...agentEnv(step.agent, servers, cfg.agentEnv, env, user.home),
