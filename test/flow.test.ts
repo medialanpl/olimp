@@ -1541,6 +1541,51 @@ test("a dispatch node and a sub-workflow node wait for the job they start", asyn
     assert.equal(done.state?.outputs.child?.taskId, subtask.id);
 });
 
+test("a sub-workflow of another project runs there from its default branch and the parent waits", async () => {
+    const s = await setup("echo change > CHANGED.md; echo built");
+    await registerRepo(s.store, s.cfg, "kit", null, "acme/kit");
+    await s.store.setRepoSettings("kit", removing());
+    const sub = await s.store.createWorkflow({
+        name: "Build",
+        repo: "kit",
+        definition: parseDefinition(chain(step("build", "Build"))),
+    });
+    const workflow = await s.store.createWorkflow({
+        name: "Answer",
+        repo: "demo",
+        definition: parseDefinition(
+            chain(step("edit", "Edit"), {
+                id: "sub",
+                type: "workflow",
+                workflow: sub.id,
+                prompt: "Build for: {{task}}",
+            }),
+        ),
+    });
+    const queued = await s.store.createRun(workflow, null, null, null, "Acme");
+    await runWorkflow(s.store, s.cfg, queued);
+    const [subRun] = (await again(s.store, queued.id)).state?.wait?.children ?? [];
+    assert.equal(subRun?.kind, "run");
+    const child = await again(s.store, subRun?.id ?? "");
+    assert.equal(child.repo, "kit");
+    assert.equal(child.parentRun, queued.id);
+    assert.equal(child.input, "Build for: Acme");
+    await runWorkflow(s.store, s.cfg, child);
+    const built = await again(s.store, child.id);
+    assert.equal(built.status, "done", built.error ?? "");
+    // The parent's branch is in demo, so the child's branch starts from kit's own main.
+    const kit = repoDir(s.cfg, (await s.store.repo("kit")) as Repo);
+    const base = await must("git", ["-C", kit, "rev-parse", "origin/main"]);
+    const branch = await must("git", ["-C", kit, "rev-parse", `${built.branch}~1`]);
+    assert.equal(branch, base);
+
+    await runWorkflow(s.store, s.cfg, await again(s.store, queued.id));
+    const done = await again(s.store, queued.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    assert.equal(done.state?.outputs.sub?.status, "done");
+    assert.equal(done.state?.outputs.sub?.runId, child.id);
+});
+
 test("a mail node sends an agent's summary with clickable links, and fails without a server", async () => {
     const definition = chain(step("report", "Report"), {
         id: "mail",

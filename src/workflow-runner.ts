@@ -385,8 +385,7 @@ async function execute(walk: Walk, node: GraphNode, step: Step): Promise<Outcome
         }
         case "workflow": {
             const sub = await store.workflow(node.workflow);
-            if (!sub || sub.repo !== wr.repo)
-                return { port: "failed", log: "", error: `no workflow ${node.workflow} here` };
+            if (!sub) return { port: "failed", log: "", error: `no workflow ${node.workflow}` };
             if ((await runDepth(store, wr)) >= SUB_DEPTH_MAX)
                 return {
                     port: "failed",
@@ -569,7 +568,9 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
             w = await reopenWorktree(store, cfg, wr, true);
             await setUp(w);
         } else {
-            const parent = wr.parentRun ? await store.run(wr.parentRun) : undefined;
+            // A sub-workflow of another repository starts from that repository's default branch.
+            const found = wr.parentRun ? await store.run(wr.parentRun) : undefined;
+            const parent = found?.repo === wr.repo ? found : undefined;
             w = await openWorktree(
                 store,
                 cfg,
