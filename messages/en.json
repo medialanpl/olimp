@@ -105,7 +105,8 @@
         "stepRunsLimit": "This step has queued {max} runs, its limit.",
         "notResumable": "Workflow run {run} cannot be resumed: it is {status}, and only a run whose last step failed goes on from that step.",
         "threadBusy": "Workflow run {run} of this thread is still {status}: continue once it has finished.",
-        "invalidAnswer": "A gate takes the answer approve or reject, not {answer}."
+        "invalidAnswer": "A gate takes the answer approve or reject, not {answer}.",
+        "imageNotFound": "The folder of workflow run {run} has no image {path}: a PNG, JPEG, GIF or WebP file of up to {max} MB."
     },
     "costs": {
         "invalidGroup": "by: expected one of {groups}.",

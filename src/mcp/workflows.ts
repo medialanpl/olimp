@@ -1,8 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
     BUILD_REQUEST_MAX,
     NAME_MAX,
+    PATH_MAX,
+    RUN_IMAGE_MAX,
     TASK_BODY_MAX,
     TITLE_MAX,
     WORKFLOW_DESCRIPTION_MAX,
@@ -75,7 +78,11 @@ const definition = z
 const workflowName = z.string().min(1).max(NAME_MAX);
 const workflowDescription = z.string().max(WORKFLOW_DESCRIPTION_MAX).optional();
 
-export function registerWorkflowTools(server: McpServer, call: Call): void {
+export function registerWorkflowTools(
+    server: McpServer,
+    call: Call,
+    file: (path: string) => Promise<CallToolResult>,
+): void {
     server.registerTool(
         "olimp_list_workflows",
         { description: "List workflows: name, description, repository and graph definition." },
@@ -185,6 +192,24 @@ export function registerWorkflowTools(server: McpServer, call: Call): void {
         "olimp_get_workflow_run_changes",
         { description: changesNote("workflow run"), inputSchema: { id } },
         ({ id }) => call("GET", `/api/workflow-runs/${id}/changes`),
+    );
+    server.registerTool(
+        "olimp_get_workflow_run_image",
+        {
+            description:
+                "Read an image from a workflow run's folder while the folder is there, also one " +
+                "git ignores: what a gate's message or a question shows as ![alt](path). PNG, " +
+                `JPEG, GIF or WebP of up to ${RUN_IMAGE_MAX / 1024 / 1024} MB.`,
+            inputSchema: {
+                id,
+                path: z
+                    .string()
+                    .min(1)
+                    .max(PATH_MAX)
+                    .describe("Path from the folder's root, e.g. shots/home.png"),
+            },
+        },
+        ({ id, path }) => file(`/api/workflow-runs/${id}/image?path=${encodeURIComponent(path)}`),
     );
     server.registerTool(
         "olimp_cancel_workflow_run",

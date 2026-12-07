@@ -1,16 +1,26 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import {
+    appendFileSync,
+    constants,
+    existsSync,
+    mkdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+} from "node:fs";
+import { type FileHandle, open, realpath } from "node:fs/promises";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { seedLocalLayer } from "./agent-config.ts";
 import { ensureClone, inClone, isGitFolder, pushRemote, repoDir } from "./clones.ts";
 import type { Config } from "./config.ts";
 import { HttpError } from "./http.ts";
 import { isActive } from "./jobs.ts";
-import { SCRIPT_TIMEOUT_DEFAULT_S } from "./limits.ts";
+import { RUN_IMAGE_MAX, SCRIPT_TIMEOUT_DEFAULT_S } from "./limits.ts";
 import { must, run } from "./proc.ts";
 import type { WorktreeScript } from "./project.ts";
 import { isOlimpVariable } from "./sandbox.ts";
 import type { Repo, Store, WorkflowRun } from "./store.ts";
 import { closeTerminalsIn } from "./terminals.ts";
+import { attachmentType } from "./uploads.ts";
 
 export interface Worktree {
     repo: Repo;
@@ -356,6 +366,54 @@ export async function openOlimpDir(tree: string): Promise<void> {
 
 // A run works in its thread's folder, named after the thread's first run.
 export const runFolder = (run: Pick<WorkflowRun, "id" | "thread">) => run.thread ?? run.id;
+
+// A job's folder: its worktree while it is there, or the project's folder for a job that works
+// in it (in a folder without git, or a task in the checkout).
+export function jobFolder(cfg: Config, repo: Repo, tree: string | null): string | null {
+    const dir = repoDir(cfg, repo);
+    const folder = tree && isGitFolder(dir) ? join(worktreesDir(cfg), tree) : dir;
+    return existsSync(folder) ? folder : null;
+}
+
+// What a raster image starts with: the name alone would let a link called shot.png serve any file.
+const RASTER_HEAD = 12;
+function rasterType(head: Buffer): string | null {
+    const starts = (hex: string, at = 0) =>
+        head.subarray(at, at + hex.length / 2).toString("hex") === hex;
+    if (starts("89504e470d0a1a0a")) return "image/png";
+    if (starts("ffd8ff")) return "image/jpeg";
+    if (starts("474946383761") || starts("474946383961")) return "image/gif";
+    if (starts("52494646") && starts("57454250", 8)) return "image/webp";
+    return null;
+}
+
+// A raster image in a job's folder, by its path there, also one git ignores. Agents write that
+// folder, so the file is taken by its real path (a link that leaves the folder reads nothing) and
+// by what it holds; a pipe or a link put there after the check is not opened.
+export async function folderImage(
+    folder: string,
+    path: string,
+): Promise<{ data: Buffer; type: string } | null> {
+    if (!attachmentType(path).inline) return null;
+    let handle: FileHandle | null = null;
+    try {
+        const root = await realpath(folder);
+        const file = await realpath(join(root, path));
+        if (!file.startsWith(root + sep)) return null;
+        handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.size > RUN_IMAGE_MAX) return null;
+        const head = Buffer.alloc(RASTER_HEAD);
+        const { bytesRead } = await handle.read(head, 0, RASTER_HEAD, 0);
+        const type = rasterType(head.subarray(0, bytesRead));
+        return type ? { data: await handle.readFile(), type } : null;
+    } catch {
+        // Missing, unreadable or a broken link: there is no such image either way.
+        return null;
+    } finally {
+        await handle?.close();
+    }
+}
 
 // The worktree of a run that waited is still on disk; the worker opens it again. A resumed failed
 // run's may be gone (the project keeps none, or reclaimed it): it comes back from the run's local

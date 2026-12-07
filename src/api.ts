@@ -88,7 +88,7 @@ async function route(
         (await skillsRoute(store, cfg, req, url, home)) ??
         (await tasksRoute(store, cfg, req, url, actor, home)) ??
         (await automationsRoute(store, cfg, req, path, actor, home)) ??
-        (await workflowsRoute(store, cfg, req, path, actor, home));
+        (await workflowsRoute(store, cfg, req, url, actor, home));
     if (answer) return answer;
     throw new HttpError(404, "request.notFound");
 }

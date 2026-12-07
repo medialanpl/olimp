@@ -593,6 +593,7 @@ test("every API capability has a tool", async () => {
         "olimp_get_workflow",
         "olimp_get_workflow_run",
         "olimp_get_workflow_run_changes",
+        "olimp_get_workflow_run_image",
         "olimp_get_workflow_run_thread",
         "olimp_get_workflow_run_trace",
         "olimp_github_status",

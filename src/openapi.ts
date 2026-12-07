@@ -116,7 +116,13 @@ async function record() {
                     reply({ method: "GET", path, kind: "file" }),
                 ),
         ],
-        ["Workflows", () => registerWorkflowTools(server, call)],
+        [
+            "Workflows",
+            () =>
+                registerWorkflowTools(server, call, (path) =>
+                    reply({ method: "GET", path, kind: "file" }),
+                ),
+        ],
         ["Automations", () => registerAutomationTools(server, call)],
         ["Memory", () => registerMemoryTools(server, call)],
         ["Skills", () => registerSkillTools(server, call)],
