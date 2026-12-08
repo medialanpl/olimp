@@ -46,6 +46,8 @@ type DataTableProps<TData extends RowData> = {
     searchColumn?: string;
     columnLabels?: Record<string, string>;
     getRowHref?: (row: TData) => string;
+    // Opens the row in place (a preview), for rows that have no page of their own.
+    onRowClick?: (row: TData) => void;
     getRowId?: (row: TData) => string;
     initialColumnVisibility?: ColumnVisibilityState;
     columnsStorageKey?: string;
@@ -63,6 +65,7 @@ export function DataTable<TData extends RowData>({
     searchColumn,
     columnLabels,
     getRowHref,
+    onRowClick,
     getRowId,
     initialColumnVisibility,
     columnsStorageKey,
@@ -103,7 +106,9 @@ export function DataTable<TData extends RowData>({
     });
 
     const search = searchColumn ? table.getColumn(searchColumn) : undefined;
+    const opens = !!(getRowHref || onRowClick);
     const openRow = (row: TData) => {
+        if (onRowClick) return onRowClick(row);
         const href = getRowHref?.(row);
         if (href) navigate(href);
     };
@@ -168,14 +173,14 @@ export function DataTable<TData extends RowData>({
                             table.getRowModel().rows.map((row) => (
                                 <TableRow
                                     key={row.id}
-                                    tabIndex={getRowHref ? 0 : undefined}
-                                    className={cn(getRowHref && "cursor-pointer")}
+                                    tabIndex={opens ? 0 : undefined}
+                                    className={cn(opens && "cursor-pointer")}
                                     onClick={(event) => {
                                         if (isInteractiveTarget(event.target)) return;
                                         openRow(row.original);
                                     }}
                                     onKeyDown={(event) => {
-                                        if (!getRowHref) return;
+                                        if (!opens) return;
                                         if (event.target !== event.currentTarget) return;
                                         if (event.key === "Enter" || event.key === " ") {
                                             event.preventDefault();

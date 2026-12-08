@@ -16,7 +16,7 @@ import { after, test } from "node:test";
 import { agentRunner } from "../src/agents.ts";
 import { createApi } from "../src/api.ts";
 import { loadConfig } from "../src/config.ts";
-import { RUN_IMAGE_MAX, UPLOAD_MAX } from "../src/limits.ts";
+import { FOLDER_FILE_MAX, RUN_IMAGE_MAX, UPLOAD_MAX } from "../src/limits.ts";
 import {
     claudeControl,
     discoverClaudeModels,
@@ -27,6 +27,7 @@ import { planUsageOf } from "../src/plan-usage.ts";
 import { must } from "../src/proc.ts";
 import type { Workflow } from "../src/store.ts";
 import { attachmentsDir, safeName, uniqueNames } from "../src/uploads.ts";
+import { openOlimpDir, SHOWN_DIR } from "../src/worktrees.ts";
 import { bareRepo, commitFiles, openStore, ref, script } from "./fixtures.ts";
 
 const root = mkdtempSync(join(tmpdir(), "olimp-compose-"));
@@ -242,6 +243,142 @@ test("a run's folder serves its raster images, also ones git ignores, and nothin
         const image = await raw("GET", at(name as string, plain.id));
         assert.deepEqual([image.status, image.headers["content-type"]], [200, type], name);
     }
+});
+
+test("a job's folder lists its files, also ones git ignores, and serves them sandboxed", async () => {
+    const { home, store, call, raw } = await setup();
+    const task = await call("POST", "/api/tasks", { repo: "demo", title: "Shots" });
+    const id = task.json.id as string;
+    // Before its worktree is made there is nothing to list or read.
+    const before = await call("GET", `/api/tasks/${id}/folder`);
+    assert.deepEqual(before.json, { task: id, present: false, files: [], truncated: false });
+    const gone = await call("GET", `/api/tasks/${id}/folder/report.md`);
+    assert.deepEqual([gone.status, gone.json.code], [404, "folder.gone"]);
+
+    const tree = join(home, "worktrees", id);
+    for (const dir of [".zrzuty", ".git", "node_modules/x", "docs"])
+        mkdirSync(join(tree, dir), { recursive: true });
+    writeFileSync(join(tree, ".zrzuty", "hero light.png"), PNG);
+    writeFileSync(join(tree, ".zrzuty", "fake.png"), "not a png");
+    writeFileSync(join(tree, "report.md"), "# Report\n");
+    writeFileSync(join(tree, "docs", "page.html"), "<script>alert(1)</script><p>Hi</p>");
+    writeFileSync(join(tree, "docs", "spec.pdf"), "%PDF-1.7\n");
+    writeFileSync(join(tree, "docs", "fake.pdf"), "<html>");
+    writeFileSync(join(tree, "data.json"), "{}");
+    writeFileSync(join(tree, "blob.bin"), Buffer.from([0, 1, 2]));
+    writeFileSync(join(tree, "notes.txt"), Buffer.from([65, 0, 66]));
+    writeFileSync(join(tree, ".git", "config"), "secret");
+    writeFileSync(join(tree, "node_modules", "x", "index.js"), "x");
+    writeFileSync(join(home, "outside.txt"), "outside");
+    symlinkSync(join(home, "outside.txt"), join(tree, "link.txt"));
+    symlinkSync(home, join(tree, "up"));
+    symlinkSync(join(tree, "report.md"), join(tree, "same.md"));
+    await must("mkfifo", [join(tree, "pipe.txt")]);
+
+    const list = await call("GET", `/api/tasks/${id}/folder`);
+    assert.equal(list.status, 200);
+    assert.equal(list.json.present, true);
+    assert.deepEqual(
+        list.json.files.map((f: { path: string; kind: string }) => [f.path, f.kind]),
+        [
+            [".zrzuty/fake.png", "image"],
+            [".zrzuty/hero light.png", "image"],
+            ["blob.bin", "file"],
+            ["data.json", "text"],
+            ["docs/fake.pdf", "pdf"],
+            ["docs/page.html", "html"],
+            ["docs/spec.pdf", "pdf"],
+            ["notes.txt", "text"],
+            ["report.md", "markdown"],
+        ],
+    );
+    const hero = list.json.files[1];
+    assert.equal(hero.size, PNG.length);
+    assert.ok(!Number.isNaN(Date.parse(hero.modified)));
+
+    const at = (path: string) => `/api/tasks/${id}/folder/${path}`;
+    const png = await raw("GET", at(".zrzuty/hero%20light.png"));
+    assert.deepEqual([png.status, png.headers["content-type"]], [200, "image/png"]);
+    assert.deepEqual(png.data, PNG);
+    assert.equal(png.headers["x-content-type-options"], "nosniff");
+    assert.equal(png.headers["cache-control"], "private, no-cache");
+    const html = await raw("GET", at("docs/page.html"));
+    assert.equal(html.headers["content-type"], "text/html; charset=utf-8");
+    assert.match(html.headers["content-disposition"] ?? "", /^inline;/);
+    const csp = String(html.headers["content-security-policy"]);
+    // A report keeps the panel's origin for its pictures, and still runs nothing.
+    assert.match(csp, /^sandbox allow-same-origin;/);
+    assert.doesNotMatch(csp, /allow-scripts|script-src/);
+    assert.match(csp, /default-src 'none'/);
+    assert.match(csp, /form-action 'none'/);
+    assert.match(csp, /frame-ancestors 'self'/);
+    const md0 = await raw("GET", at("report.md"));
+    assert.match(String(md0.headers["content-security-policy"]), /^sandbox;/);
+    const pdf = await raw("GET", at("docs/spec.pdf"));
+    assert.deepEqual(
+        [pdf.headers["content-type"], pdf.headers["content-security-policy"]],
+        ["application/pdf", "frame-ancestors 'self'"],
+    );
+    const md = await raw("GET", at("report.md"));
+    assert.deepEqual(
+        [md.headers["content-type"], md.data.toString()],
+        ["text/plain; charset=utf-8", "# Report\n"],
+    );
+    // A link that stays in the folder reads what it points at.
+    assert.equal((await raw("GET", at("same.md"))).data.toString(), "# Report\n");
+    // A file that is not what its name says is only offered to download.
+    for (const path of [".zrzuty/fake.png", "docs/fake.pdf", "blob.bin", "notes.txt"]) {
+        const file = await raw("GET", at(path));
+        assert.equal(file.headers["content-type"], "application/octet-stream", path);
+        assert.match(file.headers["content-disposition"] ?? "", /^attachment;/, path);
+        assert.match(String(file.headers["content-security-policy"]), /^sandbox;/, path);
+    }
+    // Outside the folder, through a link, a pipe, a folder, git's own data.
+    for (const path of [
+        "link.txt",
+        "up/outside.txt",
+        "pipe.txt",
+        "docs",
+        "missing.md",
+        ".git/config",
+        "node_modules/x/index.js",
+    ])
+        assert.equal((await call("GET", at(path))).json.code, "folder.fileNotFound", path);
+    for (const path of ["..%2Foutside.txt", "docs%2F..%2F..%2Foutside.txt", "a%00b", "a//b"])
+        assert.equal((await call("GET", at(path))).json.code, "task.badPath", path);
+    // The address itself drops dot segments before any route sees it.
+    const up = await call("GET", at("docs/%2E%2E/%2E%2E/outside.txt"));
+    assert.equal(up.json.code, "request.notFound");
+    assert.equal((await call("GET", at("%E0%A4%A"))).json.code, "task.badPath");
+    // The limit is the same for every kind.
+    writeFileSync(join(tree, "large.txt"), Buffer.alloc(FOLDER_FILE_MAX + 1, 65));
+    const large = await call("GET", at("large.txt"));
+    assert.equal(large.status, 404);
+    assert.match(large.json.error, /25 MB/);
+    assert.equal((await call("GET", "/api/tasks/cccccccccccc/folder")).json.code, "task.notFound");
+
+    // A run in a folder without git works in the project's folder.
+    const definition: Workflow["definition"] = {
+        nodes: [{ id: "start", type: "start" }],
+        edges: [],
+    };
+    const run = await store.createRun(
+        await store.createWorkflow({ name: "Plain", repo: "plain", definition }),
+    );
+    const folder = (await store.repo("plain"))?.path as string;
+    writeFileSync(join(folder, "out.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+    const runList = await call("GET", `/api/workflow-runs/${run.id}/folder`);
+    assert.deepEqual(
+        runList.json.files.map((f: { path: string }) => f.path),
+        ["out.svg"],
+    );
+    const svg = await raw("GET", `/api/workflow-runs/${run.id}/folder/out.svg`);
+    assert.equal(svg.headers["content-type"], "image/svg+xml");
+    assert.match(String(svg.headers["content-security-policy"]), /^sandbox;/);
+    assert.equal(
+        (await call("GET", "/api/workflow-runs/cccccccccccc/folder")).json.code,
+        "run.notFound",
+    );
 });
 
 test("a continuation may carry files without a written request", async () => {
@@ -722,4 +859,24 @@ test("a source from a file or a link becomes a note and a task that weaves it, c
         const res = await call("POST", "/api/repos/demo/memory/sources", body);
         assert.deepEqual([res.status, res.json.code], [status, code], JSON.stringify(body));
     }
+});
+
+test("what only shows an agent's work stays out of its commits", async () => {
+    const { home } = await setup();
+    const tree = join(home, "project");
+    await openOlimpDir(tree);
+    await openOlimpDir(tree);
+    const exclude = readFileSync(join(tree, ".git", "info", "exclude"), "utf8");
+    assert.equal(exclude.split("\n").filter((line) => line === "/.olimp/").length, 1);
+    assert.equal(exclude.split("\n").filter((line) => line === `/${SHOWN_DIR}/`).length, 1);
+    mkdirSync(join(tree, SHOWN_DIR));
+    writeFileSync(join(tree, SHOWN_DIR, "home.png"), PNG);
+    const status = await must("git", [
+        "-C",
+        tree,
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+    ]);
+    assert.doesNotMatch(status, /olimp-out/);
 });

@@ -77,9 +77,13 @@ export type {
     WorktreeScripts,
 } from "../../../src/project.ts";
 export type { SettingName, Settings } from "../../../src/settings.ts";
+
+import type { FileKind, FolderEntry } from "../../../src/folder-files.ts";
+
 export type { Skill, SkillHit } from "../../../src/skills.ts";
 export type { WebhookEvent, WebhookFormat, WebhookView } from "../../../src/webhooks.ts";
 export type {
+    AskOption,
     Category,
     Condition,
     Definition,
@@ -90,6 +94,7 @@ export type {
     NodeType,
     Point,
 } from "../../../src/workflow-graph.ts";
+export type { FileKind, FolderEntry };
 
 import type {
     CostGroup,
@@ -142,4 +147,11 @@ export type MemoryGraph = ReturnType<typeof memoryGraph>;
 export interface Unwoven {
     total: number;
     notes: Note[];
+}
+
+// The files of a task's or a run's working folder; `present` is false once the folder is gone.
+export interface JobFolder {
+    present: boolean;
+    files: FolderEntry[];
+    truncated: boolean;
 }

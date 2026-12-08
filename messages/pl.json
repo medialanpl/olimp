@@ -71,7 +71,9 @@
         "pullFailed": "Git nie zaktualizował folderu projektu {repo}: {reason}"
     },
     "folder": {
-        "outsideRoot": "path: oczekiwano folderu wewnątrz {root}."
+        "outsideRoot": "path: oczekiwano folderu wewnątrz {root}.",
+        "gone": "Folderu {job} już nie ma: jego pliki są widoczne tylko, dopóki istnieje.",
+        "fileNotFound": "W folderze {job} nie ma pliku {path} do {max} MB."
     },
     "task": {
         "invalidAgent": "agent: oczekiwano jednej z wartości {agents}.",
@@ -495,7 +497,11 @@
             "ref": "Ref",
             "workflow": "Workflow",
             "steps": "Kroki",
-            "lastRun": "Ostatni przebieg"
+            "lastRun": "Ostatni przebieg",
+            "file": "Plik",
+            "size": "Rozmiar",
+            "kind": "Typ",
+            "modified": "Zmieniono"
         },
         "table": {
             "asc": "Rosnąco",
@@ -2302,7 +2308,7 @@
                 "message": "Wiadomość",
                 "question": "Pytanie",
                 "options": "Opcje",
-                "optionsHint": "Po jednej w linii, najwyżej {max}; można też wpisać odpowiedź.",
+                "optionsHint": "Najwyżej {max}, każda z etykietą i jednym zdaniem o tym, do czego prowadzi; można też wpisać odpowiedź.",
                 "timeout": "Termin (minuty)",
                 "timeoutHint": "Puste czeka bez terminu; z terminem węzeł dostaje port termin.",
                 "noTimeout": "Bez terminu",
@@ -2338,7 +2344,12 @@
                 "subject": "Temat",
                 "subjectHint": "Puste: nazwa workflow. Działają też '{{task}}' i '{{nodes.ID.WYJŚCIE}}'.",
                 "mailBody": "Wiadomość",
-                "mailBodyHint": "Pusta linia zaczyna blok. Znaczniki: # tytuł, ## sekcja, ### karta, - lista, **pogrubienie**, `wartość` jako wyróżnienie, link sam w linii jako przycisk. '{{nodes.ID.summary}}' wstawia podsumowanie agenta."
+                "mailBodyHint": "Pusta linia zaczyna blok. Znaczniki: # tytuł, ## sekcja, ### karta, - lista, **pogrubienie**, `wartość` jako wyróżnienie, link sam w linii jako przycisk. '{{nodes.ID.summary}}' wstawia podsumowanie agenta.",
+                "optionLabel": "Etykieta opcji {letter}",
+                "optionDescription": "Do czego prowadzi opcja {letter}",
+                "optionRecommended": "Polecana",
+                "addOption": "Dodaj opcję",
+                "removeOption": "Usuń opcję {letter}"
             },
             "op": {
                 "equals": "Równa się",
@@ -2479,6 +2490,41 @@
             "pace": "Równe tempo na teraz: {pace}%",
             "resets": "Odnawia się {when}",
             "hint": "Kreska na pasku to zużycie, które przy równym tempie wypadałoby na teraz. Kliknięcie otwiera zużycie na claude.ai."
+        },
+        "folder": {
+            "working": "Folder roboczy",
+            "branch": "Gałąź",
+            "view": "Które pliki",
+            "images": "Obrazy",
+            "files": "Wszystkie pliki",
+            "search": "Szukaj plików",
+            "emptyTitle": "Na razie brak plików",
+            "empty": "Tu pojawi się to, co agent zostawi w swoim folderze, także pliki pomijane przez gita.",
+            "goneTitle": "Folderu już nie ma",
+            "gone": "Pliki są widoczne, dopóki istnieje folder roboczy, a ten został usunięty po zakończeniu pracy. To, co zatwierdzono, jest w zakładce Zmiany.",
+            "truncated": "W folderze jest więcej plików, niż pokazuje lista.",
+            "download": "Pobierz",
+            "openTab": "Otwórz w nowej karcie",
+            "preview": "Podgląd",
+            "actions": "Akcje dla {path}",
+            "noPreview": "Tego pliku nie da się podejrzeć: pobierz go, żeby go otworzyć.",
+            "htmlHint": "Pokazana bez skryptów, w ramce odciętej od panelu.",
+            "kind": {
+                "image": "Obraz",
+                "svg": "Obraz SVG",
+                "markdown": "Markdown",
+                "html": "Strona HTML",
+                "pdf": "PDF",
+                "text": "Tekst",
+                "file": "Plik"
+            },
+            "cut": "Widać tylko pierwsze {size, number} znaków: resztę zobaczysz po pobraniu pliku."
+        },
+        "choice": {
+            "recommended": "Polecane",
+            "picked": "Wybrane",
+            "hint": "Kliknij opcję, żeby wysłać ją jako kolejne polecenie.",
+            "answerHint": "Kliknij opcję, żeby odpowiedzieć na pytanie, na którym czeka przebieg."
         }
     }
 }

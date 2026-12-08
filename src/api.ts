@@ -3,6 +3,7 @@ import { agentsRoute } from "./api/agents.ts";
 import { authRoute, sessionUser } from "./api/auth.ts";
 import { automationsRoute } from "./api/automations.ts";
 import { dispatchRoute } from "./api/dispatch.ts";
+import { folderRoute } from "./api/folder.ts";
 import { githubRoute } from "./api/github.ts";
 import { integrationsRoute } from "./api/integrations.ts";
 import { memoryRoute, stepMemoryRoute } from "./api/memory.ts";
@@ -76,6 +77,7 @@ async function route(
     if (isHealth(req)) return [200, { ok: true }];
     const answer =
         (await terminalsRoute(store, cfg, req, url)) ??
+        (await folderRoute(store, cfg, req, path)) ??
         (await previewRoute(cfg, req, path)) ??
         (await usersRoute(store, cfg, req, path, actor, session)) ??
         (await projectsRoute(store, cfg, req, url, actor)) ??
@@ -201,6 +203,7 @@ export function createApi(store: Store, cfg: Config, bus: EventBus = new EventBu
                 "content-disposition": payload.disposition,
                 "x-content-type-options": "nosniff",
                 "cache-control": "private, max-age=3600",
+                ...payload.headers,
             });
             res.end(payload.data);
             return;

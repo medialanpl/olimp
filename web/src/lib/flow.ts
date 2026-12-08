@@ -33,6 +33,7 @@ export {
     NODES_MAX,
     NUMERIC_OPS,
     nodeById,
+    OPTION_DESCRIPTION_MAX,
     OPTIONS_MAX,
     OUTPUT_OPS,
     ownWords,

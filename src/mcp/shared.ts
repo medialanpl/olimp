@@ -4,7 +4,10 @@ import { AGENTS, LOGIN_NAME } from "../agents.ts";
 import {
     DIFF_FILES_MAX,
     DIFF_MAX,
+    FOLDER_FILE_MAX,
+    FOLDER_FILES_MAX,
     INTEGRATION_NAME_MAX,
+    PATH_MAX,
     REF_MAX,
     STEP_INTEGRATIONS_MAX,
 } from "../limits.ts";
@@ -57,4 +60,20 @@ export const changesNote = (job: string) =>
     "(nothing is fetched): changed files with lines added and deleted (null for binary files) " +
     `and the unified diff, cut at ${DIFF_MAX} characters and ${DIFF_FILES_MAX} files (the truncated ` +
     "flags say so). head is null while nothing was pushed.";
+export const folderListNote = (job: string) =>
+    `List the files of a ${job}'s working folder while it is there, also the ones git ignores ` +
+    "(screenshots, reports, demos), without .git and node_modules: path from the folder's root, " +
+    "size in bytes, when it changed and its kind (image, svg, markdown, html, pdf, text or file), " +
+    `at most ${FOLDER_FILES_MAX} (truncated says so). present is false once the folder is gone.`;
+export const folderFileNote = (job: string) =>
+    `Read one file of a ${job}'s working folder while it is there, also one git ignores, of up to ` +
+    `${FOLDER_FILE_MAX / 1024 / 1024} MB: an image as an image, text (Markdown, HTML, code) as ` +
+    "text, anything else as its media type with base64 data. folder.gone once the folder is gone.";
+export const folderPath = z
+    .string()
+    .min(1)
+    .max(PATH_MAX)
+    .describe("Path from the folder's root, as the folder's list gives it, e.g. shots/home.png");
+// Each part of the path encoded on its own, so the address keeps its folders.
+export const folderAddress = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 export const repoPath = (repo: string, rest: string) => `/api/repos/${repo}/${rest}`;

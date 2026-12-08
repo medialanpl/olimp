@@ -12,6 +12,7 @@ import {
     layoutOf,
     NODES_MAX,
     type NodeOf,
+    optionLabel,
     parseVerdict,
     portsOf,
     promptReviewers,
@@ -70,6 +71,37 @@ test("a valid definition comes back normalised with defaults and without unknown
     });
 });
 
+test("a question's options are labels or cards with a description and one recommended", () => {
+    const parsed = parseDefinition({
+        nodes: [
+            { id: "start", type: "start" },
+            {
+                id: "ask",
+                type: "ask-user",
+                question: "Which hero?",
+                options: [
+                    " Light ",
+                    { label: "Dark", description: " The photo stands out. ", recommended: true },
+                    { label: "Light", description: "counted once" },
+                    { label: "Both", description: "", recommended: false },
+                ],
+            },
+        ],
+        edges: [{ from: "start.next", to: "ask" }],
+    });
+    assert.deepEqual(parsed.nodes[1], {
+        id: "ask",
+        type: "ask-user",
+        question: "Which hero?",
+        options: [
+            "Light",
+            { label: "Dark", description: "The photo stands out.", recommended: true },
+            "Both",
+        ],
+    });
+    assert.deepEqual(["Light", { label: "Dark" }].map(optionLabel), ["Light", "Dark"]);
+});
+
 test("a malformed definition, node or field is refused with its code", () => {
     fails("graph", "workflow.invalidDefinition");
     fails({ nodes: {}, edges: [] }, "workflow.invalidDefinition");
@@ -95,6 +127,19 @@ test("a malformed definition, node or field is refused with its code", () => {
         { type: "ask-user", question: "?", options: ["1", "2", "3", "4", "5", "6", "7"] },
         "options",
     );
+    for (const options of [
+        [{ label: "" }],
+        [{ label: "A", description: 3 }],
+        [{ label: "A", description: "x".repeat(301) }],
+        [{ label: "A", recommended: "yes" }],
+        [
+            { label: "A", recommended: true },
+            { label: "B", recommended: true },
+        ],
+        [7],
+        "A",
+    ])
+        field({ type: "ask-user", question: "?", options }, "options");
     field({ type: "notify.webhook", url: "http://example.com" }, "url");
     field({ type: "notify.mail", to: "ann@example.com, nobody", body: "hi" }, "to");
     field(

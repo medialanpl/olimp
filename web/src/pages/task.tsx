@@ -22,6 +22,8 @@ import { AgentMark, agentLabel } from "@/components/agent-mark";
 import { useAuthorName } from "@/components/author";
 import { ChangesView } from "@/components/changes-view";
 import { Delta } from "@/components/diff";
+import { FolderView, PreviewProvider } from "@/components/job-files";
+import { JobMarkdown } from "@/components/job-markdown";
 import {
     Action,
     BranchChip,
@@ -64,7 +66,7 @@ import {
     useTask,
     useThread,
 } from "@/lib/queries";
-import type { Task, TaskStatus } from "@/lib/types";
+import type { ChangedFile, Task, TaskStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -324,7 +326,9 @@ function Handoff({ task, thread }: { task: Task; thread: Task[] }) {
             <section className="space-y-2">
                 <h3 className="font-medium">{t("task.handoff.result")}</h3>
                 {last.log.trim() ? (
-                    <Markdown>{last.log}</Markdown>
+                    <JobMarkdown base={`/api/tasks/${last.id}`} version={last.updatedAt}>
+                        {last.log}
+                    </JobMarkdown>
                 ) : (
                     <p className="text-sm text-muted-foreground">
                         {isActive(last) ? t("task.handoff.pending") : t("task.noAnswer")}
@@ -402,6 +406,45 @@ function TraceTab({
     );
 }
 
+// What the task left in its working folder, also what git ignores; for a git project, also the
+// tree at the head of its branch.
+function TaskFiles({
+    task,
+    live,
+    git,
+    changed,
+}: {
+    task: Task;
+    live: boolean;
+    git: boolean;
+    changed: ChangedFile[] | undefined;
+}) {
+    const t = useTranslations("web");
+    const [view, setView] = useState<"working" | "branch">("working");
+    return (
+        <div className="space-y-4">
+            {git && (
+                <ToggleGroup
+                    type="single"
+                    variant="outline"
+                    size="sm"
+                    value={view}
+                    onValueChange={(value) => value && setView(value as typeof view)}
+                    aria-label={t("folder.view")}
+                >
+                    <ToggleGroupItem value="working">{t("folder.working")}</ToggleGroupItem>
+                    <ToggleGroupItem value="branch">{t("folder.branch")}</ToggleGroupItem>
+                </ToggleGroup>
+            )}
+            {view === "branch" && git ? (
+                <FilesView source={taskSource(task.id)} changed={changed} />
+            ) : (
+                <FolderView base={`/api/tasks/${task.id}`} live={live} />
+            )}
+        </div>
+    );
+}
+
 // One address for tasks and workflow runs; keyed by the id, so a view's state starts over on
 // another task of the thread.
 export function TaskPage() {
@@ -442,142 +485,149 @@ function TaskView({ id }: { id: string }) {
     const traced = steps.find((step) => step.id === (traceStep ?? task.id)) ?? task;
 
     return (
-        <JobPage
-            tab={tab}
-            onTab={setTab}
-            header={
-                <>
-                    <JobHeader
-                        title={task.title}
-                        status={last.status}
-                        usage={{
-                            inputTokens: sum(steps, "inputTokens"),
-                            cacheReadTokens: sum(steps, "cacheReadTokens"),
-                            cacheWriteTokens: sum(steps, "cacheWriteTokens"),
-                            outputTokens: sum(steps, "outputTokens"),
-                            costUsd: sum(steps, "costUsd"),
-                            durationMs: sum(steps, "durationMs"),
-                        }}
-                        meta={<Meta task={task} thread={steps} />}
-                        actions={
-                            <TaskActions
-                                first={steps[0] ?? task}
-                                last={last}
-                                onUnread={() => setKeepUnread(true)}
-                            />
-                        }
-                    />
-                    <StepBar thread={steps} current={task.thread ? task : last} />
-                </>
-            }
-            tabs={
-                <>
-                    <JobTab value="chat">
-                        <MessageSquareIcon />
-                        {t("task.conversation")}
-                    </JobTab>
-                    {git && (
-                        <>
-                            <JobTab value="changes" count={changes.data?.files.length}>
-                                <FileDiffIcon />
-                                {t("task.changes")}
-                            </JobTab>
-                            <JobTab value="commits">
-                                <GitCommitHorizontalIcon />
-                                {t("task.commits.tab")}
-                            </JobTab>
-                            <JobTab value="files">
-                                <FolderTreeIcon />
-                                {t("task.files.tab")}
-                            </JobTab>
-                        </>
-                    )}
-                    <JobTab value="graph">
-                        <GitForkIcon />
-                        {t("task.graph.tab")}
-                    </JobTab>
-                    <JobTab value="notes">
-                        <NotebookPenIcon />
-                        {t("task.handoff.tab")}
-                    </JobTab>
-                    <JobTab value="trace">
-                        <ActivityIcon />
-                        {t("task.trace")}
-                    </JobTab>
-                    <JobTab value="terminal">
-                        <SquareTerminalIcon />
-                        {t("terminal.title")}
-                    </JobTab>
-                    <JobTab value="preview">
-                        <AppWindowIcon />
-                        {t("preview.title")}
-                    </JobTab>
-                </>
-            }
-            footer={tab === "chat" && <Composer last={last} />}
-        >
-            <TabsContent value="chat">
-                <TaskChat
-                    thread={steps}
-                    merge={merge ? task.branch : null}
-                    uncommitted={uncommitted ? task.branch : null}
-                    focus={focus}
-                    base={git ? (project?.defaultBranch ?? null) : null}
-                    onShowChanges={() => setTab("changes")}
-                />
-            </TabsContent>
-            {git && (
-                <>
-                    <TabsContent value="changes">
-                        <ChangesView kind="task" id={task.id} prUrl={task.prUrl} />
-                    </TabsContent>
-                    <TabsContent value="commits">
-                        <CommitsView
-                            source={taskSource(task.id)}
-                            github={project?.github ?? null}
+        <PreviewProvider base={`/api/tasks/${task.id}`}>
+            <JobPage
+                tab={tab}
+                onTab={setTab}
+                header={
+                    <>
+                        <JobHeader
+                            title={task.title}
+                            status={last.status}
+                            usage={{
+                                inputTokens: sum(steps, "inputTokens"),
+                                cacheReadTokens: sum(steps, "cacheReadTokens"),
+                                cacheWriteTokens: sum(steps, "cacheWriteTokens"),
+                                outputTokens: sum(steps, "outputTokens"),
+                                costUsd: sum(steps, "costUsd"),
+                                durationMs: sum(steps, "durationMs"),
+                            }}
+                            meta={<Meta task={task} thread={steps} />}
+                            actions={
+                                <TaskActions
+                                    first={steps[0] ?? task}
+                                    last={last}
+                                    onUnread={() => setKeepUnread(true)}
+                                />
+                            }
                         />
-                    </TabsContent>
-                    <TabsContent value="files">
-                        <FilesView source={taskSource(task.id)} changed={changes.data?.files} />
-                    </TabsContent>
-                </>
-            )}
-            <TabsContent value="graph">
-                <TaskGraph
-                    thread={steps}
-                    onShowStep={(step) => {
-                        setFocus(step);
-                        setTab("chat");
-                    }}
-                    onShowTrace={(step) => {
-                        setTraceStep(step);
-                        setTab("trace");
-                    }}
-                />
-            </TabsContent>
-            <TabsContent value="notes">
-                <Handoff task={task} thread={steps} />
-            </TabsContent>
-            <TabsContent value="trace">
-                <TraceTab thread={steps} step={traced} onStep={setTraceStep} />
-            </TabsContent>
-            <TabsContent value="terminal">
-                <Suspense fallback={<TerminalSkeleton />}>
-                    <TerminalPanel owner={`/api/tasks/${task.id}`} repo={task.repo} />
-                </Suspense>
-            </TabsContent>
-            <TabsContent value="preview">
-                <Suspense fallback={<TerminalSkeleton />}>
-                    <PreviewPanel
-                        owner={`/api/tasks/${task.id}`}
-                        sendLabel={t("preview.toTask")}
-                        onSend={(text) => {
-                            handToComposer(task.thread ?? task.id, text);
+                        <StepBar thread={steps} current={task.thread ? task : last} />
+                    </>
+                }
+                tabs={
+                    <>
+                        <JobTab value="chat">
+                            <MessageSquareIcon />
+                            {t("task.conversation")}
+                        </JobTab>
+                        {git && (
+                            <>
+                                <JobTab value="changes" count={changes.data?.files.length}>
+                                    <FileDiffIcon />
+                                    {t("task.changes")}
+                                </JobTab>
+                                <JobTab value="commits">
+                                    <GitCommitHorizontalIcon />
+                                    {t("task.commits.tab")}
+                                </JobTab>
+                            </>
+                        )}
+                        <JobTab value="files">
+                            <FolderTreeIcon />
+                            {t("task.files.tab")}
+                        </JobTab>
+                        <JobTab value="graph">
+                            <GitForkIcon />
+                            {t("task.graph.tab")}
+                        </JobTab>
+                        <JobTab value="notes">
+                            <NotebookPenIcon />
+                            {t("task.handoff.tab")}
+                        </JobTab>
+                        <JobTab value="trace">
+                            <ActivityIcon />
+                            {t("task.trace")}
+                        </JobTab>
+                        <JobTab value="terminal">
+                            <SquareTerminalIcon />
+                            {t("terminal.title")}
+                        </JobTab>
+                        <JobTab value="preview">
+                            <AppWindowIcon />
+                            {t("preview.title")}
+                        </JobTab>
+                    </>
+                }
+                footer={tab === "chat" && <Composer last={last} />}
+            >
+                <TabsContent value="chat">
+                    <TaskChat
+                        thread={steps}
+                        merge={merge ? task.branch : null}
+                        uncommitted={uncommitted ? task.branch : null}
+                        focus={focus}
+                        base={git ? (project?.defaultBranch ?? null) : null}
+                        onShowChanges={() => setTab("changes")}
+                    />
+                </TabsContent>
+                {git && (
+                    <>
+                        <TabsContent value="changes">
+                            <ChangesView kind="task" id={task.id} prUrl={task.prUrl} />
+                        </TabsContent>
+                        <TabsContent value="commits">
+                            <CommitsView
+                                source={taskSource(task.id)}
+                                github={project?.github ?? null}
+                            />
+                        </TabsContent>
+                    </>
+                )}
+                <TabsContent value="files">
+                    <TaskFiles
+                        task={task}
+                        live={isActive(last)}
+                        git={git}
+                        changed={changes.data?.files}
+                    />
+                </TabsContent>
+                <TabsContent value="graph">
+                    <TaskGraph
+                        thread={steps}
+                        onShowStep={(step) => {
+                            setFocus(step);
                             setTab("chat");
                         }}
+                        onShowTrace={(step) => {
+                            setTraceStep(step);
+                            setTab("trace");
+                        }}
                     />
-                </Suspense>
-            </TabsContent>
-        </JobPage>
+                </TabsContent>
+                <TabsContent value="notes">
+                    <Handoff task={task} thread={steps} />
+                </TabsContent>
+                <TabsContent value="trace">
+                    <TraceTab thread={steps} step={traced} onStep={setTraceStep} />
+                </TabsContent>
+                <TabsContent value="terminal">
+                    <Suspense fallback={<TerminalSkeleton />}>
+                        <TerminalPanel owner={`/api/tasks/${task.id}`} repo={task.repo} />
+                    </Suspense>
+                </TabsContent>
+                <TabsContent value="preview">
+                    <Suspense fallback={<TerminalSkeleton />}>
+                        <PreviewPanel
+                            owner={`/api/tasks/${task.id}`}
+                            sendLabel={t("preview.toTask")}
+                            onSend={(text) => {
+                                handToComposer(task.thread ?? task.id, text);
+                                setTab("chat");
+                            }}
+                        />
+                    </Suspense>
+                </TabsContent>
+            </JobPage>
+        </PreviewProvider>
     );
 }

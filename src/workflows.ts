@@ -12,6 +12,7 @@ import {
     TITLE_MAX,
 } from "./limits.ts";
 import {
+    type AskOption,
     type Condition,
     type Definition,
     FORK_MAX,
@@ -22,6 +23,7 @@ import {
     NODE_TYPES,
     NUMERIC_OPS,
     type NumericOp,
+    OPTION_DESCRIPTION_MAX,
     OPTIONS_MAX,
     OUTPUT_OPS,
     type OutputOp,
@@ -156,6 +158,48 @@ function parseCondition(id: string, raw: unknown): Condition {
     return invalid();
 }
 
+// A question's options: labels, or objects with a label, a description and whether it is the
+// recommended one (at most one is). An option with a label alone is stored as the label, as
+// before options had more; a label given twice counts once.
+function parseOptions(r: ReturnType<typeof reader>, value: unknown): AskOption[] | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (!Array.isArray(value) || value.length > OPTIONS_MAX) return r.fail("options");
+    const options: AskOption[] = [];
+    const labels = new Set<string>();
+    for (const raw of value) {
+        const given = typeof raw === "string" ? { label: raw } : raw;
+        if (!isObject(given) || typeof given.label !== "string") return r.fail("options");
+        const label = given.label.trim();
+        const description =
+            typeof given.description === "string" ? given.description.trim() : given.description;
+        if (
+            !label ||
+            label.length > TITLE_MAX ||
+            (description !== undefined &&
+                description !== null &&
+                (typeof description !== "string" || description.length > OPTION_DESCRIPTION_MAX)) ||
+            (given.recommended !== undefined &&
+                given.recommended !== null &&
+                typeof given.recommended !== "boolean")
+        )
+            return r.fail("options");
+        if (labels.has(label)) continue;
+        labels.add(label);
+        options.push(
+            description || given.recommended
+                ? {
+                      label,
+                      ...(description && { description }),
+                      ...(given.recommended && { recommended: true }),
+                  }
+                : label,
+        );
+    }
+    if (options.filter((o) => typeof o !== "string" && o.recommended).length > 1)
+        return r.fail("options");
+    return options.length ? options : undefined;
+}
+
 const wait = (r: ReturnType<typeof reader>) => r.int("timeoutMs", WAIT_MIN_MS, WAIT_MAX_MS);
 
 function parseNode(raw: unknown): GraphNode {
@@ -236,10 +280,7 @@ function parseNode(raw: unknown): GraphNode {
                 ...base,
                 type: "ask-user",
                 question: r.text("question", TASK_BODY_MAX, { required: true }) as string,
-                options: (() => {
-                    const options = r.list("options", TITLE_MAX);
-                    return options && options.length > OPTIONS_MAX ? r.fail("options") : options;
-                })(),
+                options: parseOptions(r, raw.options),
                 timeoutMs: wait(r),
             });
         case "dispatch":

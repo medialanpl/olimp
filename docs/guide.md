@@ -244,6 +244,8 @@ curl -s localhost:4850/api/tasks
 | `POST /api/workflow-runs/:id/answer` `{answer, comment?}` | answer the gate (`approve` or `reject`) or question the run waits at; it is queued again; `run.notAsking` when it waits for none |
 | `GET /api/workflow-runs/:id/changes` | what the run's branch changes against the default branch, as for a task |
 | `GET /api/workflow-runs/:id/image?path=` | a raster image (PNG, JPEG, GIF or WebP, up to 10 MB) from the run's folder while the folder is there, also a file git ignores; `run.imageNotFound` otherwise, `task.badPath` for a path with `.` or `..` parts |
+| `GET /api/{tasks,workflow-runs}/:id/folder` | `{task or run, present, files, truncated}`: every file of the job's working folder while it is there, also the ones git ignores, without `.git` and `node_modules`: `{path, size, modified, kind}`, `kind` one of `image`, `svg`, `markdown`, `html`, `pdf`, `text` or `file`, at most 5000; `present: false` once the folder is gone |
+| `GET /api/{tasks,workflow-runs}/:id/folder/<path>` | one of those files as it is, up to 25 MB, each part of the path encoded on its own: a raster image by what it holds, a PDF, HTML, SVG, Markdown and text inline, anything else as a download; served in a sandbox of its own origin (see [Files of a job's folder](#files-of-a-jobs-folder)); `folder.gone` once the folder is gone, `folder.fileNotFound`, `task.badPath` |
 | `GET /` and any other path outside `/api` | the web panel from `web/dist` (no token needed for its files) |
 | `GET /api/notes?repo=name`, `POST /api/notes` `{repo, text}` | the newest 500 notes (of one repository with `repo`), add a note (up to 2000 characters) |
 | `DELETE /api/notes/:id` | delete a note (`note.notFound` if there is none) |
@@ -563,7 +565,7 @@ curl -s localhost:4850/api/workflow-runs/<run id>
 | `check` | `command` (a shell command), `retryOn?` | `pass` (exit 0), `fail` |
 | `if` | `condition`: `diff-lines` or `diff-files` (`op`, `value`), `paths-changed` (`glob`), `output` (`ref` as `node.field`, `op`, `value`), `branch` (`equals` or `matches`) | `true`, `false` |
 | `gate.human` | `message`, `timeoutMs?` | `approve`, `reject` (`timeout`) |
-| `ask-user` | `question`, `options?` (up to 6), `timeoutMs?` | `answered` (`timeout`) |
+| `ask-user` | `question`, `options?` (up to 6: a label, or `{label, description?, recommended?}`, shown as cards, at most one recommended), `timeoutMs?` | `answered` (`timeout`) |
 | `dispatch` | `prompt`, `agent?`, `model?`, `budgetUsd?` | `done`, `failed` |
 | `fork` | `branches` (2 to 4), each port to an agent run as a subtask, all of them into one `join` | `1` … `4` |
 | `join` | `wait` (`all`, `any`) | `done`, `failed` |
@@ -972,6 +974,54 @@ Errors are `{"error": "<message>", "code": "<key>"}`. Rely on `code` (e.g. `repo
 `error` is in English, or in Polish with `Accept-Language: pl`. Messages live in
 `messages/{en,pl}.json`.
 
+### Files of a job's folder
+
+What a task or a run leaves in its working folder, also what git ignores (screenshots in
+`.zrzuty/`, a demo in `.demo/`, a report), shows on its page under *Files*: images as thumbnails
+that open large, Markdown as a document, HTML in a frame, a PDF in the browser's viewer, text and
+JSON as code, anything else to download. `GET /api/{tasks,workflow-runs}/:id/folder` lists them
+(`olimp_list_task_folder`, `olimp_list_workflow_run_folder`) and `…/folder/<path>` reads one
+(`olimp_get_task_folder_file`, `olimp_get_workflow_run_folder_file`). The folder is the job's
+worktree, or the project's folder for a job that works there; its files are there while it is:
+once the worktree is removed the list says `present: false` and the panel says so.
+
+Agents write that folder, so a file is read by its real path inside it (a link that leads out of
+it reads nothing; a pipe is not opened; nothing under `.git` or `node_modules`), an image is one by
+its first bytes, and every file comes with `Content-Security-Policy: sandbox; default-src 'none';
+…; frame-ancestors 'self'`: it runs no script, sends no form, loads nothing from elsewhere and only
+the panel may frame it, also when opened in a tab. An HTML report gets `sandbox allow-same-origin`,
+still without scripts, so the session reaches the pictures and styles it loads from the folder;
+any other file gets an origin of its own. A PDF has only `frame-ancestors 'self'`, as browsers
+show none in a sandbox. The panel lets these frames in with `frame-src 'self'`.
+
+An agent's answer may point at these files by their path from the folder's root: `![Home
+page](.olimp-out/home.png)` shows the image in the conversation, `[report](.olimp-out/raport.md)`
+opens the file's preview. OLIMP tells every agent step so, together with the choice block below,
+and asks it to put what only shows its work in `.olimp-out/` (or a folder the repository already
+ignores, such as `.zrzuty/`): OLIMP adds `/.olimp-out/` to the clone's `info/exclude`, so it is
+never committed, and unlike `.olimp/` it stays after the step.
+
+### Choices
+
+An answer that leaves a decision to the person may end with one fenced block `olimp-choice` holding
+JSON: a `question` and two to six `options`, each a `label`, an optional `description` (one
+sentence on what it leads to) and `recommended: true` on at most one. A step asked to close with a
+verdict line puts the block before that line.
+
+````md
+```olimp-choice
+{"question": "Which hero do we keep?", "options": [
+  {"label": "Light", "description": "Matches the logo; the photo reads less.", "recommended": true},
+  {"label": "Dark", "description": "The photo stands out; the logo needs a light variant."}
+]}
+```
+````
+
+The panel shows it as cards (A, B, C…, the recommended one marked) in place of the block; a click
+continues the task with the option's label as the next request (`POST /api/tasks/:id/continue`),
+or answers the run's question when it waits at one, or else continues the run's thread. The card
+picked stays marked. A block that is not valid JSON of that shape shows as code.
+
 ## MCP
 
 `olimp mcp` (`pnpm mcp` in a clone) starts an MCP server on stdio with the tools `olimp_add_repo`, `olimp_create_repo`,
@@ -979,7 +1029,7 @@ Errors are `{"error": "<message>", "code": "<key>"}`. Rely on `code` (e.g. `repo
 `olimp_delete_user`, `olimp_list_tokens`, `olimp_create_token`, `olimp_revoke_token`,
 `olimp_create_task`, `olimp_list_tasks`, `olimp_get_task`, `olimp_get_task_trace`,
 `olimp_list_subtasks`, `olimp_list_models`, `olimp_upload_file`, `olimp_get_task_attachment`, `olimp_get_variants`, `olimp_pick_variant`, `olimp_list_branches`, `olimp_create_branch`, `olimp_set_base_branch`, `olimp_get_prompt_templates`, `olimp_set_prompt_templates`,
-`olimp_get_task_changes`, `olimp_list_task_commits`, `olimp_get_task_commit`, `olimp_list_task_files`, `olimp_get_task_file`, `olimp_get_task_thread`, `olimp_cancel_task`, `olimp_retry_task`, `olimp_continue_task`,
+`olimp_get_task_changes`, `olimp_list_task_commits`, `olimp_get_task_commit`, `olimp_list_task_files`, `olimp_get_task_file`, `olimp_list_task_folder`, `olimp_get_task_folder_file`, `olimp_get_task_thread`, `olimp_cancel_task`, `olimp_retry_task`, `olimp_continue_task`,
 `olimp_archive_task`, `olimp_unarchive_task`, `olimp_pin_task`, `olimp_unpin_task`, `olimp_list_pins`, `olimp_mark_task_read`, `olimp_mark_task_unread`, `olimp_mark_run_read`, `olimp_mark_run_unread`, `olimp_list_reads`, `olimp_get_costs`,
 `olimp_watch_events` (listens to `GET /api/events` for up to 60 seconds), `olimp_add_skill_source`,
 `olimp_list_skill_sources`, `olimp_refresh_skill_sources`, `olimp_remove_skill_source`, `olimp_list_skills`, `olimp_read_skill`,
@@ -987,7 +1037,7 @@ Errors are `{"error": "<message>", "code": "<key>"}`. Rely on `code` (e.g. `repo
 `olimp_update_automation`, `olimp_delete_automation`, `olimp_run_automation`,
 `olimp_list_workflows`, `olimp_create_workflow`, `olimp_get_workflow`, `olimp_update_workflow`,
 `olimp_delete_workflow`, `olimp_run_workflow`, `olimp_list_workflow_runs`, `olimp_get_workflow_run`,
-`olimp_get_workflow_run_trace`, `olimp_get_workflow_run_changes`, `olimp_get_workflow_run_image`, `olimp_cancel_workflow_run`, `olimp_retry_workflow_run`,
+`olimp_get_workflow_run_trace`, `olimp_get_workflow_run_changes`, `olimp_get_workflow_run_image`, `olimp_list_workflow_run_folder`, `olimp_get_workflow_run_folder_file`, `olimp_cancel_workflow_run`, `olimp_retry_workflow_run`,
 `olimp_continue_workflow_run`, `olimp_get_workflow_run_thread`,
 `olimp_answer_workflow_run`, `olimp_build_workflow`,
 `olimp_list_notes`, `olimp_add_note`, `olimp_delete_note`, `olimp_get_memory_map`,

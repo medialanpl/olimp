@@ -71,7 +71,9 @@
         "pullFailed": "Git refused to update the folder of project {repo}: {reason}"
     },
     "folder": {
-        "outsideRoot": "path: expected a folder inside {root}."
+        "outsideRoot": "path: expected a folder inside {root}.",
+        "gone": "The folder of {job} is gone: its files are shown only while it is there.",
+        "fileNotFound": "The folder of {job} has no file {path} of up to {max} MB."
     },
     "task": {
         "invalidAgent": "agent: expected one of {agents}.",
@@ -495,7 +497,11 @@
             "ref": "Ref",
             "workflow": "Workflow",
             "steps": "Steps",
-            "lastRun": "Last run"
+            "lastRun": "Last run",
+            "file": "File",
+            "size": "Size",
+            "kind": "Type",
+            "modified": "Modified"
         },
         "table": {
             "asc": "Ascending",
@@ -2302,7 +2308,7 @@
                 "message": "Message",
                 "question": "Question",
                 "options": "Options",
-                "optionsHint": "One per line, up to {max}; a typed answer works too.",
+                "optionsHint": "Up to {max}, each a label and one sentence on what it leads to; a typed answer works too.",
                 "timeout": "Timeout (minutes)",
                 "timeoutHint": "Empty waits without one; with one the node gets a timeout port.",
                 "noTimeout": "No timeout",
@@ -2338,7 +2344,12 @@
                 "subject": "Subject",
                 "subjectHint": "Empty: the workflow's name. '{{task}}' and '{{nodes.ID.OUTPUT}}' work here too.",
                 "mailBody": "Message",
-                "mailBodyHint": "A blank line starts a block. Markup: # title, ## section, ### card, - list, **bold**, `value` as a chip, a link alone on its line as a button. '{{nodes.ID.summary}}' puts in an agent's summary."
+                "mailBodyHint": "A blank line starts a block. Markup: # title, ## section, ### card, - list, **bold**, `value` as a chip, a link alone on its line as a button. '{{nodes.ID.summary}}' puts in an agent's summary.",
+                "optionLabel": "Label of option {letter}",
+                "optionDescription": "What option {letter} leads to",
+                "optionRecommended": "Recommended",
+                "addOption": "Add an option",
+                "removeOption": "Remove option {letter}"
             },
             "op": {
                 "equals": "Equals",
@@ -2479,6 +2490,41 @@
             "pace": "Even use by now: {pace}%",
             "resets": "Resets {when}",
             "hint": "The mark on a bar is where even use would stand by now. A click opens the usage on claude.ai."
+        },
+        "folder": {
+            "working": "Working folder",
+            "branch": "Branch",
+            "view": "Which files",
+            "images": "Images",
+            "files": "All files",
+            "search": "Search files",
+            "emptyTitle": "No files yet",
+            "empty": "What the agent leaves in its folder shows here, also files git ignores.",
+            "goneTitle": "The folder is gone",
+            "gone": "Files are shown while the working folder is there, and this one was removed after the work ended. What was committed is under Changes.",
+            "truncated": "The folder holds more files than the list shows.",
+            "download": "Download",
+            "openTab": "Open in a new tab",
+            "preview": "Preview",
+            "actions": "Actions for {path}",
+            "noPreview": "This file has no preview: download it to open it.",
+            "htmlHint": "Shown without its scripts, in a frame cut off from the panel.",
+            "kind": {
+                "image": "Image",
+                "svg": "SVG image",
+                "markdown": "Markdown",
+                "html": "HTML page",
+                "pdf": "PDF",
+                "text": "Text",
+                "file": "File"
+            },
+            "cut": "Only the first {size, number} characters are shown: download the file for the rest."
+        },
+        "choice": {
+            "recommended": "Recommended",
+            "picked": "Picked",
+            "hint": "Click an option to send it as the next request.",
+            "answerHint": "Click an option to answer the question the run waits at."
         }
     }
 }

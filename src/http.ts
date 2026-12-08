@@ -21,10 +21,18 @@ export class FileBody {
     readonly data: Buffer;
     readonly type: string;
     readonly disposition: string;
-    constructor(data: Buffer, type: string, disposition: string) {
+    // Headers of its own, over the defaults (caching, a content security policy).
+    readonly headers: Record<string, string>;
+    constructor(
+        data: Buffer,
+        type: string,
+        disposition: string,
+        headers: Record<string, string> = {},
+    ) {
         this.data = data;
         this.type = type;
         this.disposition = disposition;
+        this.headers = headers;
     }
 }
 

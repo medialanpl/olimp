@@ -59,5 +59,23 @@ export async function api<T>(path: string, init: { method?: string; body?: objec
     return payload as T;
 }
 
+// A file the API serves as it is, read as text (a folder's Markdown, code or JSON).
+export async function apiText(path: string): Promise<string> {
+    const res = await fetch(path, { headers: headers(), cache: "no-store" });
+    if (!res.ok) {
+        const payload = (await res.json().catch(() => null)) as {
+            error?: string;
+            code?: string;
+        } | null;
+        if (res.status === 401) reportUnauthorized();
+        throw new ApiError(
+            res.status,
+            payload?.error ?? (res.statusText || `HTTP ${res.status}`),
+            payload?.code ?? null,
+        );
+    }
+    return res.text();
+}
+
 // A repository id keeps its slash in API paths.
 export const repoPath = (repo: string) => repo.split("/").map(encodeURIComponent).join("/");

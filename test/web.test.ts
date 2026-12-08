@@ -77,6 +77,9 @@ test("the panel's index.html is served at / and never cached", async () => {
     assert.match(csp, /default-src 'self'/);
     // Images from nowhere but the panel and GitHub's avatar host.
     assert.match(csp, /img-src 'self' data: blob: https:\/\/avatars\.githubusercontent\.com;/);
+    // Frames: a job's sandboxed HTML report and PDF from the API, and the Preview's proxies.
+    assert.match(csp, /frame-src 'self' http:\/\/localhost:\* http:\/\/127\.0\.0\.1:\*;/);
+    assert.match(csp, /frame-ancestors 'none'/);
     assert.equal(index.headers["x-content-type-options"], "nosniff");
 });
 

@@ -1,7 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useTranslations } from "use-intl";
-import { api, repoPath } from "./api";
+import { api, apiText, repoPath } from "./api";
+import { folderUrl } from "./folder-links";
 import { type JobKind, jobKind } from "./job-kind";
 import type {
     AgentConfigListing,
@@ -25,6 +26,7 @@ import type {
     GithubItem,
     GithubOwner,
     IntegrationView,
+    JobFolder,
     Machine,
     MemoryGraph,
     MemoryMap,
@@ -67,6 +69,9 @@ export const keys = {
     commits: (src: GitSource) => ["commits", src.path, src.branch ?? ""] as const,
     commit: (src: GitSource, sha: string) => [...keys.commits(src), sha] as const,
     files: (src: GitSource) => ["files", src.path, src.branch ?? ""] as const,
+    folder: (base: string) => ["folder", base] as const,
+    folderText: (base: string, path: string, version: string) =>
+        ["folder", base, path, version] as const,
     file: (src: GitSource, path: string) => [...keys.files(src), path] as const,
     repoChanges: (repo: string) => ["changes", "repo", repo] as const,
     templates: ["prompt-templates"] as const,
@@ -368,6 +373,23 @@ export const useCommit = (src: GitSource, sha: string) =>
     useQuery({
         queryKey: keys.commit(src, sha),
         queryFn: () => api<CommitChanges>(gitUrl(src, `commits/${sha}`)),
+    });
+
+// The files of a task's or a run's folder; `base` is the job's address, /api/tasks/<id> or
+// /api/workflow-runs/<id>. Read again now and then while the job works.
+export const useFolder = (base: string, live: boolean) =>
+    useQuery({
+        queryKey: keys.folder(base),
+        queryFn: () => api<JobFolder>(`${base}/folder`),
+        refetchInterval: live ? 15_000 : false,
+    });
+
+// A folder file as text, read again when it changed (`version` is when).
+export const useFolderText = (base: string, path: string, version: string, enabled: boolean) =>
+    useQuery({
+        queryKey: keys.folderText(base, path, version),
+        queryFn: () => apiText(folderUrl(base, path)),
+        enabled,
     });
 
 export const useFiles = (src: GitSource) =>

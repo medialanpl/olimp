@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { threadBlock } from "../src/agent-step.ts";
+import { ANSWER_NOTE, threadBlock } from "../src/agent-step.ts";
 import { LOGIN_FILES } from "../src/agents.ts";
 import { createApi } from "../src/api.ts";
 import { EventBus, publishing } from "../src/bus.ts";
@@ -270,6 +270,9 @@ test("a claude task stores its cost, turns, tokens and events, and its answer as
         prompt?.detail ?? "",
         /Add a file[\s\S]*Do not commit, push or open a pull request/,
     );
+    // Every step is told how the panel shows its files and the choices it leaves.
+    assert.ok(prompt?.detail?.includes(ANSWER_NOTE));
+    assert.match(prompt?.detail ?? "", /olimp-choice/);
     assert.match(
         command?.detail ?? "",
         /^cd \S+\/worktrees\/[0-9a-f]{12}\n\S+claude-\d+ -p <prompt> /,
