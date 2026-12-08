@@ -2469,6 +2469,16 @@
             "uploading": "Uploading: {progress}% done",
             "done": "Uploaded",
             "ready": "Ready to upload"
+        },
+        "planUsage": {
+            "label": "Plan usage",
+            "plan": "{plan} plan",
+            "title": "Plan",
+            "session": "Session",
+            "week": "Week",
+            "pace": "Even use by now: {pace}%",
+            "resets": "Resets {when}",
+            "hint": "The mark on a bar is where even use would stand by now. A click opens the usage on claude.ai."
         }
     }
 }

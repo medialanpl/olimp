@@ -2469,6 +2469,16 @@
             "uploading": "Wysyłanie: {progress}%",
             "done": "Wysłano",
             "ready": "Gotowy do wysłania"
+        },
+        "planUsage": {
+            "label": "Wykorzystanie planu",
+            "plan": "Plan {plan}",
+            "title": "Plan",
+            "session": "Sesja",
+            "week": "Tydzień",
+            "pace": "Równe tempo na teraz: {pace}%",
+            "resets": "Odnawia się {when}",
+            "hint": "Kreska na pasku to zużycie, które przy równym tempie wypadałoby na teraz. Kliknięcie otwiera zużycie na claude.ai."
         }
     }
 }

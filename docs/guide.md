@@ -109,7 +109,12 @@ The general settings: appearance, browser notifications when a job finishes whil
 tab is in the background, the keyboard shortcuts, resources (the machine's CPU, memory and load
 live, parallel jobs, the agent time limit), skill sources, agent accounts (whether `claude` and
 `codex` are installed and logged in), accounts, and projects (the browse and checkout folders and
-the registered projects). The menu at the bottom of the sidebar shows the machine (without
+the registered projects). Above the search at the bottom of the sidebar, while the default agent is
+`claude` on a subscription, sits how much of the plan your login has used: the five-hour session,
+the week and a model's own weekly limit, each with a mark where even use would stand by now: the bar
+turns amber past half when it runs ahead of that mark, so the limit would come before the reset,
+and red from 90%. Collapsed, a ring around the agent's mark shows the window closest to its limit;
+a click opens the usage on claude.ai. The menu below shows the machine (without
 accounts) or the account, and OLIMP's version: its window checks `origin` for newer commits and
 updates OLIMP from a git checkout (pull, `pnpm install`, `pnpm build`) and restarts it: the
 service starts the new version, otherwise a copy in the background logs to `OLIMP_HOME/olimp.log`.
@@ -221,6 +226,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/skills?repo=` | skills of all sources: `id` (`owner/repo:name`), `name`, `description`, `source`; with `repo` the project's own skills first (`id` `./name`, `source` `.`) |
 | `GET /api/skill?ref=&repo=` | `{ref, content}`: a skill's `SKILL.md`; a `./name` skill needs its `repo` |
 | `GET /api/models` | the models a task can ask for, `{agent, value, label, description}`: Claude's as its CLI lists them for your login (cached an hour), Codex's from OLIMP's list |
+| `GET /api/plan-usage` | how much of the subscription plan your login of the default agent has used (without accounts: the installation's): `{agent, plan, session, week, models}`, each window `{used, resetsAt}` with `used` in percent, `models` a model's own weekly window by `name`; null when the default agent is not `claude` or its login has no plan limits (an API key, a setup token). Read through the CLI's `get_usage` and kept a minute |
 | `GET /api/automations`, `POST /api/automations` `{name, cron, repo, title, body?, agent?, skill?, integrations?, condition?, enabled?}` or `{name, cron, workflow, condition?, enabled?}` | list, create; `condition` is a shell command that decides each scheduled start (see [Automations](#automations)), set or changed by an admin only (`auth.adminOnly`) |
 | `GET /api/automations/:id` | one automation; with `nextRunAt`, when the scheduler starts it next (null while it is off), as in the list |
 | `PATCH /api/automations/:id` `{…any of the above}` | change, e.g. `{"enabled": false}`; `"skill": null` removes the skill; `"condition": null` or `""` removes the condition (anyone may); `workflow` switches to a workflow, `"workflow": null` back to a template |

@@ -17,7 +17,13 @@ import { agentRunner } from "../src/agents.ts";
 import { createApi } from "../src/api.ts";
 import { loadConfig } from "../src/config.ts";
 import { RUN_IMAGE_MAX, UPLOAD_MAX } from "../src/limits.ts";
-import { discoverClaudeModels, discoverCodexModels, listModels } from "../src/models.ts";
+import {
+    claudeControl,
+    discoverClaudeModels,
+    discoverCodexModels,
+    listModels,
+} from "../src/models.ts";
+import { planUsageOf } from "../src/plan-usage.ts";
 import { must } from "../src/proc.ts";
 import type { Workflow } from "../src/store.ts";
 import { attachmentsDir, safeName, uniqueNames } from "../src/uploads.ts";
@@ -580,6 +586,54 @@ test("Claude's models come from its CLI's list_models answer, without its defaul
     ]);
     const old = script(dir, "old-claude", "read -r line; exit 1");
     await assert.rejects(discoverClaudeModels(old, { PATH: process.env.PATH ?? "" }));
+});
+
+test("the plan's limits come from the Claude CLI's get_usage answer; without them there are none", async () => {
+    const dir = mkdtempSync(join(root, "usage-"));
+    const resets = "2026-12-08T11:00:00.799368+00:00";
+    const answer = JSON.stringify({
+        type: "control_response",
+        response: {
+            subtype: "success",
+            request_id: "olimp-get-usage",
+            response: {
+                subscription_type: "max",
+                rate_limits_available: true,
+                rate_limits: {
+                    five_hour: { utilization: 5, resets_at: resets },
+                    seven_day: { utilization: 143, resets_at: null },
+                    seven_day_opus: null,
+                    model_scoped: [
+                        { display_name: "Fable", utilization: 43, resets_at: resets },
+                        { display_name: "Unknown", utilization: null, resets_at: null },
+                    ],
+                },
+            },
+        },
+    });
+    // Answers only a request that skips the scan of local transcripts.
+    const cli = script(
+        dir,
+        "claude",
+        `read -r line; case "$line" in *'"skip_behaviors":true'*) echo '${answer}';; esac; sleep 5`,
+    );
+    const usage = await claudeControl(
+        cli,
+        { PATH: process.env.PATH ?? "" },
+        {
+            subtype: "get_usage",
+            skip_behaviors: true,
+        },
+    );
+    assert.deepEqual(planUsageOf(usage), {
+        plan: "max",
+        session: { used: 5, resetsAt: resets },
+        week: { used: 100, resetsAt: null },
+        models: [{ name: "Fable", used: 43, resetsAt: resets }],
+    });
+    assert.equal(planUsageOf({ subscription_type: null, rate_limits: null }), null);
+    assert.equal(planUsageOf({ rate_limits: { five_hour: null, model_scoped: [] } }), null);
+    assert.equal(planUsageOf(null), null);
 });
 
 test("Codex's models come from its app-server, page by page; an agent not installed lists none", async () => {

@@ -8,6 +8,7 @@ import { HttpError, readJson, requireAdmin } from "../http.ts";
 import { PATH_MAX } from "../limits.ts";
 import { agentsInfo } from "../machine.ts";
 import { listModels } from "../models.ts";
+import { planUsage } from "../plan-usage.ts";
 import { agentDefaults, agentDefaultsOf } from "../settings.ts";
 import type { Store, User } from "../store.ts";
 import {
@@ -104,6 +105,8 @@ export async function agentsRoute(
             return [200, defaults];
         }
     }
+    if (path === "/api/plan-usage" && method === "GET")
+        return [200, await planUsage(store, cfg, actor)];
     if (path === "/api/models" && method === "GET")
         return [200, await listModels(cfg, actor ? userHome(cfg, actor.id) : homedir())];
     return undefined;

@@ -68,6 +68,7 @@ import type { Integration } from "../../../src/integrations.ts";
 export type IntegrationView = Integration & { missing: string[] };
 export type { ConfigView, GitState, WorktreeView } from "../../../src/api/project-settings.ts";
 export type { ModelOption } from "../../../src/models.ts";
+export type { PlanUsage, UsageWindow } from "../../../src/plan-usage.ts";
 export type {
     RepoSettings,
     SecretView,

@@ -43,6 +43,7 @@ import { AddRepoMenu } from "@/components/add-repo";
 import { EmptyState } from "@/components/empty-state";
 import { LanguageSelect } from "@/components/language-select";
 import { OlimpLogo } from "@/components/logo";
+import { PlanUsageMeter } from "@/components/plan-usage";
 import { SearchMenu } from "@/components/search";
 import { STATUS_DOT } from "@/components/status-badge";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -943,6 +944,7 @@ export function AppSidebar() {
                 )}
             </SidebarContent>
             <SidebarFooter>
+                <PlanUsageMeter />
                 <SidebarMenu className="space-y-2">
                     <SidebarMenuItem>
                         <SearchMenu close={close} />

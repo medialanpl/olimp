@@ -107,4 +107,18 @@ export function registerAgentTools(server: McpServer, call: Call): void {
         },
         () => call("GET", "/api/models"),
     );
+    server.registerTool(
+        "olimp_get_plan_usage",
+        {
+            description:
+                "Read how much of the subscription plan your login of the default agent has used " +
+                "(without accounts: the installation's login): `plan` (pro, max, …), `session` " +
+                "(the five-hour window) and `week`, each `{used, resetsAt}` with `used` in percent, " +
+                "and `models`, a model's own weekly window by `name`. Null when the default agent " +
+                "is not claude or its login has no plan limits (an API key, a setup token). Kept " +
+                "a minute.",
+            inputSchema: {},
+        },
+        () => call("GET", "/api/plan-usage"),
+    );
 }

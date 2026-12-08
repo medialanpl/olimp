@@ -144,6 +144,7 @@ const replies: Record<string, { status: number; body: string }> = {
     "GET /api/tasks/0123456789ab/commits": { status: 200, body: '{"commits":[]}' },
     "GET /api/tasks/0123456789ab/subtasks": { status: 200, body: "[]" },
     "GET /api/models": { status: 200, body: "[]" },
+    "GET /api/plan-usage": { status: 200, body: "null" },
     "POST /api/uploads": { status: 201, body: '{"id":"aaaaaaaaaaaaaaaaaaaaaaaa"}' },
     "GET /api/task-groups/cccccccccccc": { status: 200, body: '{"tasks":[]}' },
     "POST /api/task-groups/cccccccccccc/pick": { status: 200, body: '{"tasks":[]}' },
@@ -575,6 +576,7 @@ test("every API capability has a tool", async () => {
         "olimp_get_memory_graph",
         "olimp_get_memory_map",
         "olimp_get_memory_page",
+        "olimp_get_plan_usage",
         "olimp_get_prompt_templates",
         "olimp_get_repo",
         "olimp_get_repo_changes",
@@ -771,6 +773,7 @@ const toolCalls: [string, Record<string, unknown>, string, string, unknown][] = 
     ["olimp_list_task_commits", { id: task }, "GET", `/api/tasks/${task}/commits`, undefined],
     ["olimp_list_subtasks", { id: task }, "GET", `/api/tasks/${task}/subtasks`, undefined],
     ["olimp_list_models", {}, "GET", "/api/models", undefined],
+    ["olimp_get_plan_usage", {}, "GET", "/api/plan-usage", undefined],
     [
         "olimp_upload_file",
         { name: "a.png", data: "aGk=", mediaType: "image/png" },

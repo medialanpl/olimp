@@ -32,6 +32,7 @@ import type {
     MemorySearch,
     ModelOption,
     Note,
+    PlanUsage,
     ProjectCommand,
     PulledBranch,
     Reads,
@@ -105,6 +106,7 @@ export const keys = {
     machine: ["machine"] as const,
     agents: ["agents"] as const,
     agentDefaults: ["agent-defaults"] as const,
+    planUsage: ["plan-usage"] as const,
     models: ["models"] as const,
     version: ["version"] as const,
     openApi: ["openapi"] as const,
@@ -725,9 +727,20 @@ export function useSaveAgentDefaults() {
     return useMutation({
         mutationFn: (defaults: AgentDefaults) =>
             api<AgentDefaults>("/api/agent-defaults", { method: "PUT", body: defaults }),
-        onSuccess: (saved) => client.setQueryData(keys.agentDefaults, saved),
+        onSuccess: (saved) => {
+            client.setQueryData(keys.agentDefaults, saved);
+            void client.invalidateQueries({ queryKey: keys.planUsage });
+        },
     });
 }
+
+// The API asks the CLI at most once a minute, so polling more often shows nothing new.
+export const usePlanUsage = () =>
+    useQuery({
+        queryKey: keys.planUsage,
+        queryFn: () => api<PlanUsage | null>("/api/plan-usage"),
+        refetchInterval: 120_000,
+    });
 
 export const useOpenApi = () =>
     useQuery({

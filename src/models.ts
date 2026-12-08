@@ -16,11 +16,10 @@ export interface ModelOption {
 
 const DISCOVERY_TIMEOUT_MS = 20_000;
 const CACHE_MS = 60 * 60 * 1000;
-const REQUEST_ID = "olimp-list-models";
 
-// The Claude CLI answers `list_models` on its stream-json control channel without a
-// turn, so it costs nothing; --safe-mode keeps the user's hooks, MCP servers and plugins out.
-const DISCOVERY_ARGS = [
+// The Claude CLI answers requests on its stream-json control channel (`list_models`, `get_usage`)
+// without a turn, so they cost nothing; --safe-mode keeps the user's hooks, MCP servers and plugins out.
+const CONTROL_ARGS = [
     "--print",
     "--input-format",
     "stream-json",
@@ -31,29 +30,34 @@ const DISCOVERY_ARGS = [
     "--no-session-persistence",
 ];
 
-export function discoverClaudeModels(
+// The CLI's answer to one control request; rejects when it answers with an error or not at all.
+export function claudeControl(
     bin: string,
     env: Record<string, string>,
-): Promise<ModelOption[]> {
+    request: { subtype: string } & Record<string, unknown>,
+): Promise<unknown> {
+    const id = `olimp-${request.subtype.replaceAll("_", "-")}`;
     return new Promise((resolve, reject) => {
-        const child = spawn(bin, DISCOVERY_ARGS, {
+        const child = spawn(bin, CONTROL_ARGS, {
             cwd: tmpdir(),
             env,
             stdio: ["pipe", "pipe", "ignore"],
         });
         const timer = setTimeout(
-            () => finish(new Error("model discovery timed out")),
+            () => finish(new Error(`${request.subtype} timed out`)),
             DISCOVERY_TIMEOUT_MS,
         );
-        const finish = (error: Error | null, models?: ModelOption[]) => {
+        const finish = (error: Error | null, answer?: unknown) => {
             clearTimeout(timer);
             child.stdin.end();
             child.kill();
             if (error) reject(error);
-            else resolve(models ?? []);
+            else resolve(answer);
         };
         child.on("error", (error) => finish(error));
-        child.on("exit", () => finish(new Error("the CLI ended without a model list")));
+        child.on("exit", () =>
+            finish(new Error(`the CLI ended without answering ${request.subtype}`)),
+        );
         child.stdin.on("error", () => {});
         createInterface({ input: child.stdout }).on("line", (line) => {
             let message: { type?: string; response?: Record<string, unknown> };
@@ -63,30 +67,38 @@ export function discoverClaudeModels(
                 return;
             }
             const response = message.response;
-            if (message.type !== "control_response" || response?.request_id !== REQUEST_ID) return;
-            const listed = (response.response as { models?: unknown } | undefined)?.models;
-            if (response.subtype !== "success" || !Array.isArray(listed))
-                return finish(new Error("the CLI does not list its models"));
-            finish(
-                null,
-                listed
-                    .filter(
-                        (m): m is { value: string; displayName?: string; description?: string } =>
-                            typeof m?.value === "string" && m.value !== "default",
-                    )
-                    .slice(0, 50)
-                    .map((m) => ({
-                        agent: "claude",
-                        value: m.value,
-                        label: m.displayName || m.value,
-                        description: m.description ?? "",
-                    })),
-            );
+            if (message.type !== "control_response" || response?.request_id !== id) return;
+            if (response.subtype !== "success")
+                return finish(new Error(`the CLI does not answer ${request.subtype}`));
+            finish(null, response.response);
         });
         child.stdin.write(
-            `${JSON.stringify({ type: "control_request", request_id: REQUEST_ID, request: { subtype: "list_models" } })}\n`,
+            `${JSON.stringify({ type: "control_request", request_id: id, request })}\n`,
         );
     });
+}
+
+export async function discoverClaudeModels(
+    bin: string,
+    env: Record<string, string>,
+): Promise<ModelOption[]> {
+    const answer = (await claudeControl(bin, env, { subtype: "list_models" })) as {
+        models?: unknown;
+    } | null;
+    const listed = answer?.models;
+    if (!Array.isArray(listed)) throw new Error("the CLI does not list its models");
+    return listed
+        .filter(
+            (m): m is { value: string; displayName?: string; description?: string } =>
+                typeof m?.value === "string" && m.value !== "default",
+        )
+        .slice(0, 50)
+        .map((m) => ({
+            agent: "claude",
+            value: m.value,
+            label: m.displayName || m.value,
+            description: m.description ?? "",
+        }));
 }
 
 // `codex app-server` lists the models the login offers over JSON-RPC (`model/list`,
