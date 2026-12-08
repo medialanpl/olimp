@@ -15,7 +15,20 @@ import {
     VARIANTS_MAX,
 } from "../limits.ts";
 import { EVENT_RETENTION_DAYS } from "../trace.ts";
-import { agent, type Call, changesNote, id, integrations, model, repo, skill } from "./shared.ts";
+import {
+    agent,
+    type Call,
+    changesNote,
+    folderAddress,
+    folderFileNote,
+    folderListNote,
+    folderPath,
+    id,
+    integrations,
+    model,
+    repo,
+    skill,
+} from "./shared.ts";
 
 const attachments = z
     .array(z.string().regex(/^[0-9a-f]{24}$/))
@@ -241,6 +254,22 @@ export function registerTaskTools(
             },
         },
         ({ id, path }) => call("GET", `/api/tasks/${id}/files?path=${encodeURIComponent(path)}`),
+    );
+    server.registerTool(
+        "olimp_list_task_folder",
+        {
+            description: folderListNote("task"),
+            inputSchema: { id },
+        },
+        ({ id }) => call("GET", `/api/tasks/${id}/folder`),
+    );
+    server.registerTool(
+        "olimp_get_task_folder_file",
+        {
+            description: folderFileNote("task"),
+            inputSchema: { id, path: folderPath },
+        },
+        ({ id, path }) => file(`/api/tasks/${id}/folder/${folderAddress(path)}`),
     );
     server.registerTool(
         "olimp_get_task_thread",

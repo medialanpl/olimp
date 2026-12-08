@@ -38,7 +38,7 @@ import {
 } from "./trace.ts";
 import { attachmentsDir } from "./uploads.ts";
 import { agentHome } from "./users.ts";
-import { OLIMP_DIR, openOlimpDir } from "./worktrees.ts";
+import { OLIMP_DIR, openOlimpDir, SHOWN_DIR } from "./worktrees.ts";
 
 const LOG_MAX = 100_000;
 const LOGIN_RACE_RETRIES = 3;
@@ -110,6 +110,22 @@ const REVIEW_REQUEST =
     "when you find none. Change, commit and push nothing: OLIMP posts your answer on the pull " +
     "request as a comment.";
 
+// How the panel shows an answer: files of the folder it names, and a choice left to the person.
+// The format of the choice block is parsed by web/src/lib/choice.ts and described in docs/guide.md.
+export const ANSWER_NOTE =
+    "\n\nYour last message is the answer the person reads in OLIMP's panel, as Markdown. Files " +
+    "you leave in this folder show there too, also ones git ignores: name them by their path " +
+    "from the folder's root and the panel shows them, an image as " +
+    `![Home page](${SHOWN_DIR}/home.png), any other file (a report, an HTML page, a PDF) as ` +
+    `[report](${SHOWN_DIR}/report.md), which opens its preview. Put what only shows your work ` +
+    `and is not part of the change in ${SHOWN_DIR}/ (or a folder the repository already ` +
+    "ignores for it): git leaves it out, so it is never committed. When you leave a decision to " +
+    "the person, end your answer with one fenced block whose info string is olimp-choice " +
+    "(before any closing line you are asked to end with), holding JSON: " +
+    '{"question": "…", "options": [{"label": "…", "description": "…", "recommended": true}, …]}, ' +
+    "two to six options, each a short label, one sentence on what it leads to, and recommended " +
+    "on at most one. The panel shows them as cards and sends the label picked as the next request.";
+
 const commandsRequest = (commands: string[]) =>
     commands.length
         ? "\n\nBefore you finish, check your change with this repository's commands, " +
@@ -168,7 +184,8 @@ const prompt = (
     (step.review
         ? REVIEW_REQUEST
         : "Make the change in this repository. Do not commit, push or open a pull request: OLIMP does that." +
-          commandsRequest(commands));
+          commandsRequest(commands) +
+          ANSWER_NOTE);
 
 const cut = (text: string, max: number) =>
     text.length > max ? `${text.slice(0, max)}\n[… cut]` : text;

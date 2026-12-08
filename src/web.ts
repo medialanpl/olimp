@@ -20,12 +20,14 @@ const TYPES: Record<string, string> = {
 };
 
 // The panel talks only to its own origin, images aside: GitHub serves the owners' avatars.
-// Styles are inline in places (Radix positions popovers). It frames only the Preview's proxies.
+// Styles are inline in places (Radix positions popovers). It frames the Preview's proxies and,
+// from its own origin, a job's HTML report and PDF: the API serves those with a sandbox of their
+// own (src/folder-files.ts), so a framed page runs no script and cannot reach the panel.
 const SECURITY = {
     "content-security-policy":
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data: blob: https://avatars.githubusercontent.com; connect-src 'self'; font-src 'self'; object-src 'none'; " +
-        "frame-src http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+        "frame-src 'self' http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     "x-content-type-options": "nosniff",
     "referrer-policy": "no-referrer",
     "x-frame-options": "DENY",

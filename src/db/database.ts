@@ -3,7 +3,7 @@ import type { Integration, ServerSpec } from "../integrations.ts";
 import type { CostGroup } from "../limits.ts";
 import type { RepoSettings, StoredSecret } from "../project.ts";
 import type { Webhook } from "../webhooks.ts";
-import type { Definition, NodeType, Outputs, Transition } from "../workflow-graph.ts";
+import type { AskOption, Definition, NodeType, Outputs, Transition } from "../workflow-graph.ts";
 
 export type TaskStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 // A run also waits, holding no worker slot: for a person, for CI or for its subtasks.
@@ -368,7 +368,7 @@ export interface RunWait {
     // When the timeout port fires; null waits without one.
     until: string | null;
     question?: string;
-    options?: string[];
+    options?: AskOption[];
     children?: Child[];
     mode?: "all" | "any";
     pr?: number;

@@ -5,6 +5,8 @@ export const NODES_MAX = 50;
 export const LOOP_MAX = 20;
 export const FORK_MAX = 4;
 export const OPTIONS_MAX = 6;
+// One sentence on what an option of a question leads to.
+export const OPTION_DESCRIPTION_MAX = 300;
 // A run walks at most this many nodes; loops are bounded, this only guards a broken graph.
 export const WALK_MAX = 500;
 export const WAIT_MIN_MS = 60_000;
@@ -126,10 +128,16 @@ export interface GateNode extends Base {
     message: string;
     timeoutMs?: number;
 }
+// An answer a question offers: its label is the answer; a description says in one sentence what
+// it leads to, and at most one option is the recommended one. A plain string is a label alone, as
+// options were written before they had more.
+export type AskOption = string | { label: string; description?: string; recommended?: boolean };
+export const optionLabel = (option: AskOption) =>
+    typeof option === "string" ? option : option.label;
 export interface AskNode extends Base {
     type: "ask-user";
     question: string;
-    options?: string[];
+    options?: AskOption[];
     timeoutMs?: number;
 }
 export interface DispatchNode extends Base {

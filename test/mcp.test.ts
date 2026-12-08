@@ -165,6 +165,11 @@ const replies: Record<string, { status: number; body: string }> = {
     "PUT /api/instructions": { status: 200, body: '{"instructions":""}' },
     "GET /api/tasks/0123456789ab/commits/abc1234": { status: 200, body: '{"sha":"abc1234"}' },
     "GET /api/tasks/0123456789ab/files": { status: 200, body: '{"files":[]}' },
+    "GET /api/tasks/0123456789ab/folder": { status: 200, body: '{"present":true,"files":[]}' },
+    "GET /api/workflow-runs/cccccccccccc/folder": {
+        status: 200,
+        body: '{"present":false,"files":[]}',
+    },
     "GET /api/tasks/0123456789ab/files?path=src%2Fa%20b.ts": {
         status: 200,
         body: '{"path":"src/a b.ts"}',
@@ -216,6 +221,11 @@ const api = createServer((req, res) => {
             step: req.headers["x-olimp-step"] as string | undefined,
             body,
         });
+        if (url?.startsWith("/api/workflow-runs/cccccccccccc/folder/")) {
+            res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+            res.end("# Report\nZażółć");
+            return;
+        }
         if (url === "/api/events") {
             res.writeHead(200, { "content-type": "text/event-stream" });
             res.write(": hello\n\n");
@@ -588,6 +598,7 @@ test("every API capability has a tool", async () => {
         "olimp_get_task_changes",
         "olimp_get_task_commit",
         "olimp_get_task_file",
+        "olimp_get_task_folder_file",
         "olimp_get_task_thread",
         "olimp_get_task_trace",
         "olimp_get_variants",
@@ -595,6 +606,7 @@ test("every API capability has a tool", async () => {
         "olimp_get_workflow",
         "olimp_get_workflow_run",
         "olimp_get_workflow_run_changes",
+        "olimp_get_workflow_run_folder_file",
         "olimp_get_workflow_run_image",
         "olimp_get_workflow_run_thread",
         "olimp_get_workflow_run_trace",
@@ -621,11 +633,13 @@ test("every API capability has a tool", async () => {
         "olimp_list_subtasks",
         "olimp_list_task_commits",
         "olimp_list_task_files",
+        "olimp_list_task_folder",
         "olimp_list_tasks",
         "olimp_list_tokens",
         "olimp_list_unwoven_notes",
         "olimp_list_users",
         "olimp_list_webhooks",
+        "olimp_list_workflow_run_folder",
         "olimp_list_workflow_runs",
         "olimp_list_workflows",
         "olimp_list_worktrees",
@@ -850,6 +864,14 @@ const toolCalls: [string, Record<string, unknown>, string, string, unknown][] = 
         { id: task, path: "src/a b.ts" },
         "GET",
         `/api/tasks/${task}/files?path=src%2Fa%20b.ts`,
+        undefined,
+    ],
+    ["olimp_list_task_folder", { id: task }, "GET", `/api/tasks/${task}/folder`, undefined],
+    [
+        "olimp_list_workflow_run_folder",
+        { id: run },
+        "GET",
+        `/api/workflow-runs/${run}/folder`,
         undefined,
     ],
     [
@@ -1268,6 +1290,19 @@ const toolCalls: [string, Record<string, unknown>, string, string, unknown][] = 
         { version: 1, body: "Run make." },
     ],
 ];
+
+test("a folder's text file reads as text, its path kept with its folders", async () => {
+    const r = await callTool("olimp_get_workflow_run_folder_file", {
+        id: "cccccccccccc",
+        path: ".zrzuty/raport końcowy.md",
+    });
+    assert.equal(r.isError, false, r.text);
+    assert.equal(r.text, "# Report\nZażółć");
+    assert.equal(
+        r.request?.url,
+        "/api/workflow-runs/cccccccccccc/folder/.zrzuty/raport%20ko%C5%84cowy.md",
+    );
+});
 
 for (const [tool, args, method, url, body] of toolCalls)
     test(`${tool} calls ${method} ${url}`, async () => {

@@ -32,6 +32,7 @@ import { AgentAvatar, AgentMark, agentLabel } from "@/components/agent-mark";
 import { useAuthorName } from "@/components/author";
 import { CopyButton } from "@/components/copy-button";
 import { Delta, EditDiff } from "@/components/diff";
+import { type ChoiceHandling, JobMarkdown } from "@/components/job-markdown";
 import { Markdown } from "@/components/markdown";
 import { FormError } from "@/components/page";
 import { PromptBox } from "@/components/prompt-box";
@@ -40,6 +41,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import { useAttachments } from "@/lib/attachments";
+import { pickedOption } from "@/lib/choice";
 import { useComposerInbox } from "@/lib/drafts";
 import { useFormat } from "@/lib/format";
 import { keys, useSubtasks, useTrace } from "@/lib/queries";
@@ -332,7 +334,15 @@ function Footer({ task, onShowChanges }: { task: Task; onShowChanges: () => void
     );
 }
 
-function AgentTurn({ task, onShowChanges }: { task: Task; onShowChanges: () => void }) {
+function AgentTurn({
+    task,
+    choices,
+    onShowChanges,
+}: {
+    task: Task;
+    choices: ChoiceHandling;
+    onShowChanges: () => void;
+}) {
     const t = useTranslations("web");
     const active = isActive(task);
     const trace = useTrace("task", task.id);
@@ -376,7 +386,13 @@ function AgentTurn({ task, onShowChanges }: { task: Task; onShowChanges: () => v
                     </Alert>
                 )}
                 {task.log.trim() ? (
-                    <Markdown>{task.log}</Markdown>
+                    <JobMarkdown
+                        base={`/api/tasks/${task.id}`}
+                        version={task.updatedAt}
+                        choices={choices}
+                    >
+                        {task.log}
+                    </JobMarkdown>
                 ) : (
                     !active &&
                     !task.error && (
@@ -463,6 +479,22 @@ export function TaskChat({
     const end = useRef<HTMLDivElement>(null);
     const [atEnd, setAtEnd] = useState(true);
     const last = thread.at(-1);
+    const choose = useContinueTask(last);
+    // A card picked in a step's answer is the next step's request.
+    const choicesOf = (index: number): ChoiceHandling => {
+        const next = thread[index + 1];
+        const latest = !next && !!last && !isActive(last);
+        return {
+            picked: (choice) => pickedOption(choice, next?.body),
+            ...(latest
+                ? {
+                      onChoose: (label: string) => choose.mutate(label),
+                      pending: choose.isPending ? choose.variables : null,
+                      hint: t("choice.hint"),
+                  }
+                : {}),
+        };
+    };
     // Open at the start of the step asked for, or of the latest one.
     const target = focus ?? last?.id;
     useEffect(() => {
@@ -497,7 +529,12 @@ export function TaskChat({
                             <Attached task={step} />
                         </UserTurn>
                         {index === 0 && <Setup task={step} base={base} />}
-                        <AgentTurn task={step} onShowChanges={onShowChanges} />
+                        <AgentTurn
+                            task={step}
+                            choices={choicesOf(index)}
+                            onShowChanges={onShowChanges}
+                        />
+                        {index === thread.length - 1 && <FormError error={choose.error} />}
                     </section>
                 ))}
             </div>
@@ -542,6 +579,24 @@ export function TaskChat({
             )}
         </div>
     );
+}
+
+// A card picked in the last answer continues the thread with the option's label as the request.
+function useContinueTask(last: Task | undefined) {
+    const navigate = useNavigate();
+    const client = useQueryClient();
+    return useMutation({
+        mutationFn: (label: string) =>
+            api<Task>(`/api/tasks/${last?.id}/continue`, {
+                method: "POST",
+                body: { body: label },
+            }),
+        onSuccess: (created) => {
+            if (last)
+                void client.invalidateQueries({ queryKey: keys.thread(last.thread ?? last.id) });
+            navigate(`/tasks/${created.id}`);
+        },
+    });
 }
 
 // A reply continues the thread on its branch, with the same agent.

@@ -1,4 +1,5 @@
-import { PlugIcon } from "lucide-react";
+import { PlugIcon, PlusIcon, XIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "use-intl";
 import { agentLabel } from "@/components/agent-mark";
 import { AgentSelect, ModelSelect } from "@/components/agent-select";
@@ -25,10 +26,11 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { forkOf, labelOf, OPTIONS_MAX, promptReviewers } from "@/lib/flow";
+import { choiceLetter } from "@/lib/choice";
+import { forkOf, labelOf, OPTION_DESCRIPTION_MAX, OPTIONS_MAX, promptReviewers } from "@/lib/flow";
 import { presetOf } from "@/lib/integration-catalog";
 import { useAgentDefaults, useIntegrations, useModels, useRepos, useSkills } from "@/lib/queries";
-import type { Definition, GraphNode, IntegrationView } from "@/lib/types";
+import type { AskOption, Definition, GraphNode, IntegrationView } from "@/lib/types";
 
 // Who runs a step, the same for every node that starts an agent: the agent is the CLI that does
 // the work, the model is what that agent works with. With neither picked the step follows the
@@ -348,6 +350,141 @@ export function AgentFields(p: NodeFieldsProps<"agent">) {
     );
 }
 
+type Draft = { label: string; description: string; recommended: boolean };
+
+// As TITLE_MAX in src/limits.ts, which the API holds a label to.
+const OPTION_LABEL_MAX = 200;
+
+const draftOf = (options: AskOption[] | undefined): Draft[] =>
+    (options ?? []).map((option) =>
+        typeof option === "string"
+            ? { label: option, description: "", recommended: false }
+            : {
+                  label: option.label,
+                  description: option.description ?? "",
+                  recommended: !!option.recommended,
+              },
+    );
+
+// What the node keeps: a label alone stays a string, as options were before they had more.
+function optionsOf(drafts: Draft[]): AskOption[] | undefined {
+    const options = drafts
+        .filter((draft) => draft.label.trim())
+        .map(({ label, description, recommended }) =>
+            description.trim() || recommended
+                ? {
+                      label: label.trim(),
+                      ...(description.trim() && { description: description.trim() }),
+                      ...(recommended && { recommended: true }),
+                  }
+                : label.trim(),
+        );
+    return options.length ? options : undefined;
+}
+
+// A question's options as the cards it shows: a label, one sentence on what it leads to, and the
+// recommended one.
+function OptionsField({
+    id,
+    value,
+    disabled,
+    onChange,
+}: {
+    id: string;
+    value: AskOption[] | undefined;
+    disabled?: boolean;
+    onChange: (options: AskOption[] | undefined) => void;
+}) {
+    const t = useTranslations("web");
+    const stored = JSON.stringify(value ?? []);
+    const [drafts, setDrafts] = useState(() => draftOf(value));
+    // biome-ignore lint/correctness/useExhaustiveDependencies: the stored list as text, not its identity
+    useEffect(() => setDrafts(draftOf(value)), [stored]);
+    const commit = (next: Draft[]) => {
+        setDrafts(next);
+        onChange(optionsOf(next));
+    };
+    const edit = (index: number, change: Partial<Draft>) =>
+        setDrafts(drafts.map((draft, i) => (i === index ? { ...draft, ...change } : draft)));
+    return (
+        <div className="space-y-2">
+            {drafts.map((draft, index) => {
+                const letter = choiceLetter(index);
+                return (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: options are edited in place, by position
+                    <div key={index} className="space-y-2 rounded-xl border p-2">
+                        <div className="flex items-center gap-2">
+                            <span className="flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold">
+                                {letter}
+                            </span>
+                            <Input
+                                id={index === 0 ? id : undefined}
+                                value={draft.label}
+                                disabled={disabled}
+                                maxLength={OPTION_LABEL_MAX}
+                                aria-label={t("flow.field.optionLabel", { letter })}
+                                onChange={(e) => edit(index, { label: e.target.value })}
+                                onBlur={() => commit(drafts)}
+                            />
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                disabled={disabled}
+                                onClick={() => commit(drafts.filter((_, i) => i !== index))}
+                            >
+                                <XIcon />
+                                <span className="sr-only">
+                                    {t("flow.field.removeOption", { letter })}
+                                </span>
+                            </Button>
+                        </div>
+                        <Input
+                            value={draft.description}
+                            disabled={disabled}
+                            maxLength={OPTION_DESCRIPTION_MAX}
+                            placeholder={t("flow.field.optionDescription", { letter })}
+                            aria-label={t("flow.field.optionDescription", { letter })}
+                            onChange={(e) => edit(index, { description: e.target.value })}
+                            onBlur={() => commit(drafts)}
+                        />
+                        <Label className="flex items-center gap-2 text-xs font-normal">
+                            <Switch
+                                checked={draft.recommended}
+                                disabled={disabled}
+                                onCheckedChange={(on) =>
+                                    commit(
+                                        drafts.map((d, i) => ({
+                                            ...d,
+                                            recommended:
+                                                i === index ? on : on ? false : d.recommended,
+                                        })),
+                                    )
+                                }
+                            />
+                            {t("flow.field.optionRecommended")}
+                        </Label>
+                    </div>
+                );
+            })}
+            {drafts.length < OPTIONS_MAX && (
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={disabled}
+                    onClick={() =>
+                        setDrafts([...drafts, { label: "", description: "", recommended: false }])
+                    }
+                >
+                    <PlusIcon />
+                    {t("flow.field.addOption")}
+                </Button>
+            )}
+        </div>
+    );
+}
+
 export function AskFields(p: NodeFieldsProps<"ask-user">) {
     const { node, readOnly, field, set } = p;
     const t = useTranslations("web");
@@ -365,12 +502,11 @@ export function AskFields(p: NodeFieldsProps<"ask-user">) {
                 label={t("flow.field.options")}
                 hint={t("flow.field.optionsHint", { max: OPTIONS_MAX })}
             >
-                <TextList
+                <OptionsField
                     id={field("options")}
-                    lines
                     value={node.options}
                     disabled={readOnly}
-                    onChange={(v) => set({ options: v?.slice(0, OPTIONS_MAX) })}
+                    onChange={(options) => set({ options })}
                 />
             </Field>
             <TimeoutField {...p} />

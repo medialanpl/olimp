@@ -14,6 +14,7 @@ import { useTranslations } from "use-intl";
 import { AgentAvatar, agentLabel } from "@/components/agent-mark";
 import { useAuthorName } from "@/components/author";
 import { useNodeTitle, usePortLabel } from "@/components/flow/graph";
+import { type ChoiceHandling, JobMarkdown } from "@/components/job-markdown";
 import { Markdown } from "@/components/markdown";
 import { FormError } from "@/components/page";
 import { PromptBox } from "@/components/prompt-box";
@@ -25,6 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
+import { pickedOption } from "@/lib/choice";
 import { labelOf, nodeById } from "@/lib/flow";
 import { elapsed, useFormat } from "@/lib/format";
 import { keys, useTrace } from "@/lib/queries";
@@ -70,11 +72,13 @@ function AgentStep({
     step,
     agent,
     events,
+    choices,
 }: {
     run: WorkflowRun;
     step: Step;
     agent: AgentName;
     events: AgentEvent[];
+    choices: ChoiceHandling;
 }) {
     const t = useTranslations("web");
     const node = nodeById(run.definition, step.node);
@@ -114,7 +118,13 @@ function AgentStep({
                     </Alert>
                 )}
                 {step.log.trim() ? (
-                    <Markdown>{step.log}</Markdown>
+                    <JobMarkdown
+                        base={`/api/workflow-runs/${run.id}`}
+                        version={step.finishedAt ?? step.startedAt}
+                        choices={choices}
+                    >
+                        {step.log}
+                    </JobMarkdown>
                 ) : (
                     !running &&
                     !step.error && (
@@ -221,12 +231,66 @@ export function ResumeCard({ run }: { run: WorkflowRun }) {
     );
 }
 
+// A card picked in an agent's answer: the answer to the question the run waits at, or else the
+// next run of the thread with the option's label as its request.
+function useRunChoice(run: WorkflowRun) {
+    const navigate = useNavigate();
+    const client = useQueryClient();
+    return useMutation({
+        mutationFn: ({ label, answer }: { label: string; answer: boolean }) =>
+            answer
+                ? api<WorkflowRun>(`/api/workflow-runs/${run.id}/answer`, {
+                      method: "POST",
+                      body: { answer: label },
+                  })
+                : api<WorkflowRun>(`/api/workflow-runs/${run.id}/continue`, {
+                      method: "POST",
+                      body: { input: label },
+                  }),
+        onSuccess: (updated, { answer }) => {
+            if (answer) return client.setQueryData(keys.run(run.id), updated);
+            void client.invalidateQueries({ queryKey: keys.runThread(run.thread ?? run.id) });
+            navigate(`/tasks/${updated.id}`);
+        },
+    });
+}
+
 // One run of the thread: its request, each agent's work and answer, and what waits for you.
-function RunTurns({ run, last }: { run: WorkflowRun; last: boolean }) {
+function RunTurns({
+    run,
+    last,
+    next,
+}: {
+    run: WorkflowRun;
+    last: boolean;
+    next: WorkflowRun | undefined;
+}) {
     const t = useTranslations("web");
     const trace = useTrace("run", run.id);
     const events = trace.data?.events ?? [];
     const wait = run.status === "waiting" ? run.state?.wait : null;
+    const choose = useRunChoice(run);
+    const lastAgent = run.steps.findLastIndex((step) => step.type === "agent");
+    // What picked a card of an agent's answer: the question after it, or for the run's last
+    // answer the next run's request. Only that answer's cards still send, while the run waits at
+    // a question or has ended as the thread's last.
+    const choicesOf = (index: number): ChoiceHandling => {
+        const later = run.steps.slice(index + 1);
+        const asked = later.find((step) => step.type === "ask-user" && step.port === "answered");
+        const answer = wait?.kind === "ask";
+        const open = index === lastAgent && !asked && (answer || (last && !isBusy(run)));
+        return {
+            picked: (choice) =>
+                pickedOption(choice, asked ? asked.log : index === lastAgent ? next?.input : null),
+            ...(open
+                ? {
+                      onChoose: (label: string) => choose.mutate({ label, answer }),
+                      pending: choose.isPending ? choose.variables.label : null,
+                      hint: t(answer ? "choice.answerHint" : "choice.hint"),
+                  }
+                : {}),
+        };
+    };
     // A loop visits a node again, so a visit's events are the node's within its time.
     const visit = (step: Step) =>
         events.filter(
@@ -242,7 +306,7 @@ function RunTurns({ run, last }: { run: WorkflowRun; last: boolean }) {
                 author={run.author}
                 createdAt={run.createdAt}
             />
-            {run.steps.map((step) => {
+            {run.steps.map((step, index) => {
                 const key = `${step.node}-${step.startedAt}`;
                 if (step.type === "agent" && step.agent)
                     return (
@@ -252,6 +316,7 @@ function RunTurns({ run, last }: { run: WorkflowRun; last: boolean }) {
                             step={step}
                             agent={step.agent}
                             events={visit(step)}
+                            choices={choicesOf(index)}
                         />
                     );
                 // A waiting gate is the wait card below.
@@ -263,6 +328,7 @@ function RunTurns({ run, last }: { run: WorkflowRun; last: boolean }) {
                     return <GateStep key={key} run={run} step={step} />;
                 return <NodeStep key={key} run={run} step={step} />;
             })}
+            <FormError error={choose.error} />
             {wait && <WaitCard run={run} wait={wait} />}
             {run.error && run.error !== run.steps.at(-1)?.error && (
                 <Alert variant="destructive">
@@ -291,7 +357,12 @@ export function RunChat({ runs }: { runs: WorkflowRun[] }) {
             </div>
             <div className="space-y-8">
                 {runs.map((run, index) => (
-                    <RunTurns key={run.id} run={run} last={index === runs.length - 1} />
+                    <RunTurns
+                        key={run.id}
+                        run={run}
+                        last={index === runs.length - 1}
+                        next={runs[index + 1]}
+                    />
                 ))}
             </div>
         </div>

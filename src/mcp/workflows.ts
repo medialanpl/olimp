@@ -12,7 +12,16 @@ import {
 } from "../limits.ts";
 import { EVENT_RETENTION_DAYS } from "../trace.ts";
 import { NODE_ID } from "../workflow-graph.ts";
-import { type Call, changesNote, id, repo } from "./shared.ts";
+import {
+    type Call,
+    changesNote,
+    folderAddress,
+    folderFileNote,
+    folderListNote,
+    folderPath,
+    id,
+    repo,
+} from "./shared.ts";
 
 // A guide to the node types for agents; the API validates every field.
 const NODE_GUIDE = [
@@ -28,7 +37,7 @@ const NODE_GUIDE = [
         "{kind: paths-changed, glob}, {kind: output, ref: <node>.<output>, op, value}, " +
         "{kind: branch, op: equals|matches, value}",
     "gate.human {message, timeoutMs?} → approve, reject, plus timeout when it has one",
-    "ask-user {question, options?, timeoutMs?} → answered, plus timeout when it has one; output answer",
+    "ask-user {question, options? (up to 6: labels, or {label, description?, recommended?} with at most one recommended), timeoutMs?} → answered, plus timeout when it has one; output answer (the label picked)",
     "dispatch {prompt, agent?, model?, budgetUsd?} → done, failed. A subtask from the run's branch",
     "fork {branches: 2..4} → 1..n. Each port leads to one agent that runs as a subtask, all at once; " +
         "their done and failed ports all lead into the same join {wait: all|any} → done, failed",
@@ -210,6 +219,22 @@ export function registerWorkflowTools(
             },
         },
         ({ id, path }) => file(`/api/workflow-runs/${id}/image?path=${encodeURIComponent(path)}`),
+    );
+    server.registerTool(
+        "olimp_list_workflow_run_folder",
+        {
+            description: folderListNote("workflow run"),
+            inputSchema: { id },
+        },
+        ({ id }) => call("GET", `/api/workflow-runs/${id}/folder`),
+    );
+    server.registerTool(
+        "olimp_get_workflow_run_folder_file",
+        {
+            description: folderFileNote("workflow run"),
+            inputSchema: { id, path: folderPath },
+        },
+        ({ id, path }) => file(`/api/workflow-runs/${id}/folder/${folderAddress(path)}`),
     );
     server.registerTool(
         "olimp_cancel_workflow_run",

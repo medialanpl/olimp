@@ -69,6 +69,11 @@ export const SKILL_TEXT_MAX = 100_000;
 export const UPLOAD_MAX = 5 * 1024 * 1024;
 // An image a question shows from its run's folder, in bytes.
 export const RUN_IMAGE_MAX = 10 * 1024 * 1024;
+// A job's folder as the panel browses it: files listed, entries read before the walk stops, and
+// bytes of one file served.
+export const FOLDER_FILES_MAX = 5000;
+export const FOLDER_ENTRIES_MAX = 50_000;
+export const FOLDER_FILE_MAX = 25 * 1024 * 1024;
 export const ATTACHMENTS_MAX = 10;
 export const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 export const ATTACHMENT_NAME_MAX = 100;

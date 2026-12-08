@@ -64,7 +64,11 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
             if (!res.ok)
                 return { content: [{ type: "text", text: await res.text() }], isError: true };
             const type = res.headers.get("content-type") ?? "application/octet-stream";
-            const data = Buffer.from(await res.arrayBuffer()).toString("base64");
+            const bytes = Buffer.from(await res.arrayBuffer());
+            const data = bytes.toString("base64");
+            // Text an agent reads as it is: a folder's Markdown, HTML or code.
+            if (type.startsWith("text/") || type === "image/svg+xml")
+                return { content: [{ type: "text", text: bytes.toString("utf8") }] };
             return {
                 content: type.startsWith("image/")
                     ? [{ type: "image", data, mimeType: type }]

@@ -608,7 +608,15 @@ function FileContent({ source, path }: { source: GitSource; path: string }) {
 }
 
 // On a checkerboard, so black and white marks show in both themes.
-function ImagePreview({ src, alt, className }: { src: string; alt: string; className: string }) {
+export function ImagePreview({
+    src,
+    alt,
+    className,
+}: {
+    src: string;
+    alt: string;
+    className: string;
+}) {
     return (
         <div className="bg-[repeating-conic-gradient(#e5e5e5_0_25%,#fff_0_50%)] bg-size-[16px_16px] p-6">
             <img src={src} alt={alt} className={className} />
@@ -616,7 +624,7 @@ function ImagePreview({ src, alt, className }: { src: string; alt: string; class
     );
 }
 
-function CodeLines({ code, path }: { code: string; path: string }) {
+export function CodeLines({ code, path }: { code: string; path: string }) {
     const text = code.replace(/\n$/, "");
     const tokens = useHighlight(text, path);
     const lines = text.split("\n");

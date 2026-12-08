@@ -1,17 +1,9 @@
-import {
-    appendFileSync,
-    constants,
-    existsSync,
-    mkdirSync,
-    readFileSync,
-    rmSync,
-    statSync,
-} from "node:fs";
-import { type FileHandle, open, realpath } from "node:fs/promises";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { seedLocalLayer } from "./agent-config.ts";
 import { ensureClone, inClone, isGitFolder, pushRemote, repoDir } from "./clones.ts";
 import type { Config } from "./config.ts";
+import { folderFile } from "./folder-files.ts";
 import { HttpError } from "./http.ts";
 import { isActive } from "./jobs.ts";
 import { RUN_IMAGE_MAX, SCRIPT_TIMEOUT_DEFAULT_S } from "./limits.ts";
@@ -20,7 +12,6 @@ import type { WorktreeScript } from "./project.ts";
 import { isOlimpVariable } from "./sandbox.ts";
 import type { Repo, Store, WorkflowRun } from "./store.ts";
 import { closeTerminalsIn } from "./terminals.ts";
-import { attachmentType } from "./uploads.ts";
 
 export interface Worktree {
     repo: Repo;
@@ -346,7 +337,12 @@ async function retireTree(
     return null;
 }
 
-// The clone's info/exclude is shared by its worktrees, so `git add -A` never picks .olimp/ up.
+// Where an agent leaves what only shows its work (screenshots, a report), kept out of commits;
+// unlike .olimp/ it stays after the step, so the panel shows it while the folder is there.
+export const SHOWN_DIR = ".olimp-out";
+
+// The clone's info/exclude is shared by its worktrees, so `git add -A` never picks .olimp/ or
+// .olimp-out/ up.
 export async function openOlimpDir(tree: string): Promise<void> {
     mkdirSync(join(tree, OLIMP_DIR), { recursive: true });
     if (!isGitFolder(tree)) return;
@@ -355,11 +351,15 @@ export async function openOlimpDir(tree: string): Promise<void> {
         await must("git", ["-C", tree, "rev-parse", "--git-path", "info/exclude"]),
     );
     const current = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
-    if (!current.split("\n").includes(`/${OLIMP_DIR}/`)) {
+    const lines = current.split("\n");
+    const missing = [OLIMP_DIR, SHOWN_DIR]
+        .map((dir) => `/${dir}/`)
+        .filter((line) => !lines.includes(line));
+    if (missing.length) {
         mkdirSync(dirname(exclude), { recursive: true });
         appendFileSync(
             exclude,
-            `${current && !current.endsWith("\n") ? "\n" : ""}/${OLIMP_DIR}/\n`,
+            `${current && !current.endsWith("\n") ? "\n" : ""}${missing.join("\n")}\n`,
         );
     }
 }
@@ -375,44 +375,14 @@ export function jobFolder(cfg: Config, repo: Repo, tree: string | null): string 
     return existsSync(folder) ? folder : null;
 }
 
-// What a raster image starts with: the name alone would let a link called shot.png serve any file.
-const RASTER_HEAD = 12;
-function rasterType(head: Buffer): string | null {
-    const starts = (hex: string, at = 0) =>
-        head.subarray(at, at + hex.length / 2).toString("hex") === hex;
-    if (starts("89504e470d0a1a0a")) return "image/png";
-    if (starts("ffd8ff")) return "image/jpeg";
-    if (starts("474946383761") || starts("474946383961")) return "image/gif";
-    if (starts("52494646") && starts("57454250", 8)) return "image/webp";
-    return null;
-}
-
-// A raster image in a job's folder, by its path there, also one git ignores. Agents write that
-// folder, so the file is taken by its real path (a link that leaves the folder reads nothing) and
-// by what it holds; a pipe or a link put there after the check is not opened.
+// A raster image in a job's folder, by its path there, also one git ignores, as `folderFile`
+// reads it.
 export async function folderImage(
     folder: string,
     path: string,
 ): Promise<{ data: Buffer; type: string } | null> {
-    if (!attachmentType(path).inline) return null;
-    let handle: FileHandle | null = null;
-    try {
-        const root = await realpath(folder);
-        const file = await realpath(join(root, path));
-        if (!file.startsWith(root + sep)) return null;
-        handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
-        const stat = await handle.stat();
-        if (!stat.isFile() || stat.size > RUN_IMAGE_MAX) return null;
-        const head = Buffer.alloc(RASTER_HEAD);
-        const { bytesRead } = await handle.read(head, 0, RASTER_HEAD, 0);
-        const type = rasterType(head.subarray(0, bytesRead));
-        return type ? { data: await handle.readFile(), type } : null;
-    } catch {
-        // Missing, unreadable or a broken link: there is no such image either way.
-        return null;
-    } finally {
-        await handle?.close();
-    }
+    const file = await folderFile(folder, path, RUN_IMAGE_MAX);
+    return file?.kind === "image" ? { data: file.data, type: file.type } : null;
 }
 
 // The worktree of a run that waited is still on disk; the worker opens it again. A resumed failed
