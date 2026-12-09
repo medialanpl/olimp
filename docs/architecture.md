@@ -1023,7 +1023,11 @@ and its author. When it runs:
    from it (`git worktree add -B`, resetting the clone's stale copy); otherwise from the default
    branch. After a failed task of the thread it starts from the clone's copy instead when that
    copy holds commits the pushed one lacks (a push that failed), so they are not reset away; after
-   a task that succeeded GitHub's branch wins, also when it was merged and deleted there.
+   a task that succeeded GitHub's branch wins, also when it was merged and deleted there. The
+   clone is fetched first (the push remote too when it is a fork), and when the branch on GitHub
+   has commits the worktree lacks (a person's commit, "Update branch" in the pull request) the
+   runner merges them before the agent starts; on a conflict the merge is undone and the agent's
+   prompt asks it to merge first (`catchUp` in `src/runner.ts`).
 2. Each task stores its agent's session (`session_id`, migration 20). When the task before it ran
    on Claude, on the same account, with a session, the continuation resumes it (`--resume`) and
    its prompt leaves the thread out: the session holds it. If Claude finds no such session
@@ -1034,7 +1038,13 @@ and its author. When it runs:
    as such, and no entry can close the block.
 3. With changes it commits and pushes the branch. If an earlier task of the thread has a pull
    request, that is the continuation's `prUrl` and the push updates it; `gh pr create` runs only
-   when the thread has none yet.
+   when the thread has none yet. A push refused because the branch on GitHub got commits
+   meanwhile (non-fast-forward) does not fail the task at once: the runner fetches, merges them
+   without a force push (by git alone when there is no conflict, else in one more round of the
+   agent, resuming its session) and pushes once more, noting it at the end of the answer. Only
+   when that fails too is the task failed with an error the panel recognises
+   (`src/push-rejected.ts`): it says the branch on GitHub has commits the task lacks and offers a
+   continuation that fetches and merges them.
 
 A continuation waits while an earlier task of its thread is at work, so the continuations of one
 thread run in order on top of each other, also with parallel jobs. A thread whose pull request was merged or closed still takes the push; the PR

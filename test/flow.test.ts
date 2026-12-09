@@ -19,6 +19,7 @@ import { pollIssues } from "../src/issues.ts";
 import { stepOf } from "../src/memory.ts";
 import { must, run } from "../src/proc.ts";
 import { noSettings, setSecret } from "../src/project.ts";
+import { isPushRejected } from "../src/push-rejected.ts";
 import { pollReviews } from "../src/reviews.ts";
 import { runTask, startWorker, waits } from "../src/runner.ts";
 import { runDue } from "../src/scheduler.ts";
@@ -236,6 +237,123 @@ test("a continuation after a failed push sends the thread's commit and opens the
     assert.equal(done?.prUrl, "https://github.com/acme/demo/pull/7");
     const log = await must("git", ["-C", bare, "log", "--format=%s", `olimp/${first.id}`]);
     assert.match(log, /^olimp: One$/m);
+});
+
+// The agent's step stands in for a person who pushes to the task's branch on GitHub meanwhile,
+// from a clone of their own: a new file, or a line of CHANGED.md that conflicts with the agent's.
+const personPushes = (file: string) => `b=$(git rev-parse --abbrev-ref HEAD)
+if [ -f CHANGED.md ] && [ ! -f "${root}/pushed-\${b#olimp/}" ]; then
+  touch "${root}/pushed-\${b#olimp/}"
+  p=$(mktemp -d)
+  git clone -q -b "$b" "${bare}" "$p"
+  echo person >> "$p/${file}"
+  git -C "$p" add -A
+  git -C "$p" -c user.name=Person -c user.email=person@olimp.invalid commit -qm person
+  git -C "$p" push -q origin "$b"
+fi`;
+
+test("a person's commit pushed while the continuation works is merged by git alone and pushed", async () => {
+    const { cfg, store } = await setup(`${personPushes("PERSON.md")}\necho change >> CHANGED.md`);
+    const first = await store.createTask({ repo: "demo", title: "One", body: "" });
+    await runTask(store, cfg, first);
+    assert.equal((await store.task(first.id))?.status, "done");
+    const next = await store.createTask({ repo: "demo", title: "Two", body: "", thread: first.id });
+    await runTask(store, cfg, next);
+    const done = await store.task(next.id);
+    assert.equal(done?.status, "done", done?.error ?? "");
+    assert.equal(done?.prUrl, "https://github.com/acme/demo/pull/7");
+    assert.match(
+        done?.log ?? "",
+        /origin\/olimp\/\w+ had 1 commit the task lacked; they merged without conflicts/,
+    );
+    const branch = `olimp/${first.id}`;
+    const log = await must("git", ["-C", bare, "log", "--format=%s", branch]);
+    assert.match(log, /^person$/m);
+    assert.match(log, /^olimp: Two$/m);
+    assert.equal(await must("git", ["-C", bare, "show", `${branch}:PERSON.md`]), "person");
+});
+
+test("a conflicting commit on GitHub gets one more round of the agent, which merges it, then the push", async () => {
+    const merge = `case "$*" in *"Pushing this branch was refused"*)
+  id="-c user.name=Agent -c user.email=agent@olimp.invalid"
+  git $id merge -q "origin/$(git rev-parse --abbrev-ref HEAD)" >/dev/null 2>&1
+  printf 'change\\nperson\\nchange\\n' > CHANGED.md
+  git add CHANGED.md
+  git $id commit -q --no-edit
+  echo resolved; exit 0 ;;
+esac`;
+    const { cfg, store } = await setup(
+        `${merge}\n${personPushes("CHANGED.md")}\necho change >> CHANGED.md\necho edited`,
+    );
+    const first = await store.createTask({ repo: "demo", title: "One", body: "" });
+    await runTask(store, cfg, first);
+    const next = await store.createTask({ repo: "demo", title: "Two", body: "", thread: first.id });
+    await runTask(store, cfg, next);
+    const done = await store.task(next.id);
+    assert.equal(done?.status, "done", done?.error ?? "");
+    assert.match(
+        done?.log ?? "",
+        /^edited\n[\s\S]*they conflicted; the agent merged them:\n\nresolved/,
+    );
+    const branch = `olimp/${first.id}`;
+    assert.equal(
+        await must("git", ["-C", bare, "show", `${branch}:CHANGED.md`]),
+        "change\nperson\nchange",
+    );
+    assert.match(await must("git", ["-C", bare, "log", "--format=%s", branch]), /^person$/m);
+});
+
+test("a continuation after a failed push takes in what was pushed to GitHub since, before its agent", async () => {
+    const { cfg, store } = await setup("echo change >> CHANGED.md");
+    const clone = repoDir(cfg, (await store.repo("demo")) as Repo);
+    const first = await store.createTask({ repo: "demo", title: "One", body: "" });
+    await runTask(store, cfg, first);
+    const branch = `olimp/${first.id}`;
+    await must("git", ["-C", clone, "config", "remote.origin.pushurl", join(root, "nowhere")]);
+    const second = await store.createTask({
+        repo: "demo",
+        title: "Two",
+        body: "",
+        thread: first.id,
+    });
+    await runTask(store, cfg, second);
+    const failed = await store.task(second.id);
+    assert.equal(failed?.status, "failed");
+    assert.equal(isPushRejected(failed?.error), false);
+    await must("git", ["-C", clone, "config", "--unset", "remote.origin.pushurl"]);
+    const person = join(root, `person-${n}`);
+    await must("git", ["clone", "-q", "-b", branch, bare, person]);
+    await commitFiles(person, { "PERSON.md": "person\n" }, "person");
+    await must("git", ["-C", person, "push", "-q", "origin", branch]);
+    const third = await store.createTask({
+        repo: "demo",
+        title: "Three",
+        body: "",
+        thread: first.id,
+    });
+    await runTask(store, cfg, third);
+    const done = await store.task(third.id);
+    assert.equal(done?.status, "done", done?.error ?? "");
+    const log = await must("git", ["-C", bare, "log", "--format=%s", branch]);
+    assert.match(log, /^olimp: Two$/m);
+    assert.match(log, /^olimp: Three$/m);
+    assert.match(log, /^person$/m);
+    assert.equal(
+        await must("git", ["-C", bare, "show", `${branch}:CHANGED.md`]),
+        "change\nchange\nchange",
+    );
+});
+
+test("the panel knows a push GitHub refused for commits the task lacks", () => {
+    assert.ok(
+        isPushRejected(
+            "git push: hint: See the 'Note about fast-forwards' in 'git push --help' for details.",
+        ),
+    );
+    assert.ok(isPushRejected(" ! [rejected]        olimp/x -> olimp/x (fetch first)"));
+    assert.ok(isPushRejected("push rejected: origin/olimp/x is still ahead"));
+    assert.equal(isPushRejected("git push: fatal: could not read from remote repository."), false);
+    assert.equal(isPushRejected(null), false);
 });
 
 test("with type labels the agent names the change, and its pull request gets it beside the project's labels", async () => {

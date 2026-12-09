@@ -16,9 +16,19 @@ import {
 } from "./dispatch.ts";
 import { labelPr, parseType, typedTitle, typeRequest } from "./github.ts";
 import { checkCancelled, claim, finalStatus, parked } from "./jobs.ts";
-import { openPullRequest, requestedBy, stagedLines } from "./pull-requests.ts";
+import {
+    fetchPushed,
+    mergeQuietly,
+    missingCommits,
+    openPullRequest,
+    PushRejected,
+    requestedBy,
+    stagedLines,
+} from "./pull-requests.ts";
+import { PUSH_REJECTED_PREFIX } from "./push-rejected.ts";
 import { type Pull, postReview, pullOf } from "./reviews.ts";
 import type { Store, Task, TaskStatus } from "./store.ts";
+import { totalUsage } from "./trace.ts";
 import { notifyJob } from "./webhooks.ts";
 import { runWorkflow, settleParent } from "./workflow-runner.ts";
 import {
@@ -39,6 +49,26 @@ async function issueOf(store: Store, task: Task): Promise<number | null> {
         current = current.retryOf ? await store.task(current.retryOf) : undefined;
     }
     return null;
+}
+
+// What the agent is asked when the commits on GitHub's copy of the branch conflict with its own.
+const mergeRequest = (ref: string, count: number, pushing: boolean) =>
+    `${pushing ? "Pushing this branch was refused" : "Before you start"}: ${ref}, the branch on GitHub, ` +
+    `has ${count} commit${count === 1 ? "" : "s"} this branch lacks, and merging ${count === 1 ? "it" : "them"} ` +
+    "conflicts. Merge it with `git merge " +
+    ref +
+    "` (never a rebase or a force push), resolve the conflicts keeping what both sides meant, " +
+    "check that the project still builds and its tests pass, and commit the merge." +
+    (pushing ? " OLIMP pushes it." : " Then do the request.");
+
+// The branch on GitHub moved since the thread's last job (a person's commit, "Update branch" in
+// the pull request): a continuation takes it in before its agent starts, merged by git alone
+// when it can; otherwise its agent is asked to merge first.
+async function catchUp(w: Worktree): Promise<string> {
+    const ref = await fetchPushed(w, false);
+    const count = ref ? await missingCommits(w.tree, ref) : 0;
+    if (!ref || !count || (await mergeQuietly(w.tree, ref))) return "";
+    return `\n\n${mergeRequest(ref, count, false)}`;
 }
 
 // A continuation works on its thread's branch in the thread's worktree, resumes the agent's session
@@ -116,6 +146,7 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
                 ),
             );
         if (token && task.dispatch) extra = dispatchRequest(task.dispatch);
+        if (task.thread && !pull && !review && !w.inPlace) extra += await catchUp(w);
         const typed =
             !!w.repo.github && w.repo.settings.typeLabel && !subtask && !parentRun && !pull;
         if (typed) extra += typeRequest();
@@ -188,18 +219,71 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
             `OLIMP task \`${task.id}\`${await requestedBy(store, task.author)}`;
         const existing = thread.findLast((t) => t.prUrl && t.id !== task.id)?.prUrl ?? null;
         const lines = w.commits && !review ? await stagedLines(w.tree) : {};
-        const prUrl = review
-            ? null
-            : await openPullRequest(cfg, w, typedTitle(answer.type, task.title), body, existing, {
-                  pr: !subtask && !parentRun,
-                  committed: merging,
-              });
+        const tree = w;
+        const publish = (committed: boolean) =>
+            openPullRequest(cfg, tree, typedTitle(answer.type, task.title), body, existing, {
+                pr: !subtask && !parentRun,
+                committed: committed || merging,
+            });
+        let prUrl: string | null = null;
+        let log = answer.text;
+        if (!review)
+            try {
+                prUrl = await publish(false);
+            } catch (error) {
+                // The branch on GitHub got commits while the agent worked: they are fetched and
+                // merged, by git alone or by one more round of the agent, and pushed once more.
+                if (!(error instanceof PushRejected)) throw error;
+                checkCancelled(job.signal);
+                const ref = await fetchPushed(w);
+                const count = ref ? await missingCommits(w.tree, ref) : 0;
+                if (!ref || !count) throw error;
+                const commits = `${count} commit${count === 1 ? "" : "s"}`;
+                if (await mergeQuietly(w.tree, ref))
+                    log += `\n\n---\nOLIMP: the push was refused, since ${ref} had ${commits} the task lacked; they merged without conflicts and the branch was pushed again.`;
+                else {
+                    const resume = agent.sessionId && resumes(task.agent) ? agent.sessionId : null;
+                    const again = await runAgent(
+                        store,
+                        cfg,
+                        w.tree,
+                        { ...step, body: mergeRequest(ref, count, true), resume },
+                        source,
+                        job.signal,
+                        resume
+                            ? ""
+                            : threadBlock([
+                                  ...earlier,
+                                  { ...task, status: "running", log: answer.text },
+                              ]),
+                    );
+                    log += `\n\n---\nOLIMP: the push was refused, since ${ref} had ${commits} the task lacked and they conflicted; the agent merged them:\n\n${again.output}`;
+                    await store.update(task.id, {
+                        log,
+                        ...totalUsage([agent.usage, again.usage]),
+                        sessionId: again.sessionId ?? agent.sessionId ?? null,
+                    });
+                    checkCancelled(job.signal);
+                    if (!again.ok)
+                        throw new Error(
+                            `${PUSH_REJECTED_PREFIX} the agent could not merge ${ref}: ${again.error ?? "agent failed"}`,
+                        );
+                }
+                try {
+                    prUrl = await publish(true);
+                } catch (retry) {
+                    if (!(retry instanceof PushRejected)) throw retry;
+                    throw new Error(
+                        `${PUSH_REJECTED_PREFIX} ${ref} is still ahead: ${retry.message}`,
+                    );
+                }
+            }
         if (prUrl && prUrl !== existing && !subtask && !parentRun)
             await labelPr(cfg, w.repo, prUrl, [
                 ...w.repo.settings.prLabels,
                 ...(answer.type ? [answer.type] : []),
             ]);
-        await store.update(task.id, { status: "done", prUrl, ...lines });
+        await store.update(task.id, { status: "done", prUrl, log, ...lines });
         status = "done";
     } catch (error) {
         const final = finalStatus(error);

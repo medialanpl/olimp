@@ -38,6 +38,7 @@ import { FormError } from "@/components/page";
 import { PromptBox } from "@/components/prompt-box";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import { useAttachments } from "@/lib/attachments";
@@ -48,6 +49,7 @@ import { keys, useSubtasks, useTrace } from "@/lib/queries";
 import { prNumber } from "@/lib/reads";
 import type { AgentEvent, Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { isPushRejected } from "../../../src/push-rejected.ts";
 
 export const isActive = (task: Task) => task.status === "queued" || task.status === "running";
 export const stepAnchor = (id: string) => `step-${id}`;
@@ -372,18 +374,22 @@ function AgentTurn({
                         </span>
                     </p>
                 )}
-                {task.error && (
-                    <Alert variant={task.status === "cancelled" ? "default" : "destructive"}>
-                        <AlertCircleIcon />
-                        <AlertTitle>
-                            {t(task.status === "cancelled" ? "status.cancelled" : "task.error")}
-                        </AlertTitle>
-                        <AlertDescription>
-                            <p className="whitespace-pre-wrap break-words font-mono text-xs">
-                                {task.error}
-                            </p>
-                        </AlertDescription>
-                    </Alert>
+                {task.status === "failed" && isPushRejected(task.error) ? (
+                    <PushRejected task={task} choices={choices} />
+                ) : (
+                    task.error && (
+                        <Alert variant={task.status === "cancelled" ? "default" : "destructive"}>
+                            <AlertCircleIcon />
+                            <AlertTitle>
+                                {t(task.status === "cancelled" ? "status.cancelled" : "task.error")}
+                            </AlertTitle>
+                            <AlertDescription>
+                                <p className="whitespace-pre-wrap break-words font-mono text-xs">
+                                    {task.error}
+                                </p>
+                            </AlertDescription>
+                        </Alert>
+                    )
                 )}
                 {task.log.trim() ? (
                     <JobMarkdown
@@ -403,6 +409,35 @@ function AgentTurn({
                 {task.dispatch && <Subtasks task={task} />}
             </div>
         </div>
+    );
+}
+
+// A push GitHub refused because the task's branch there has commits the task lacks: the last
+// step offers a continuation that fetches and merges them.
+function PushRejected({ task, choices }: { task: Task; choices: ChoiceHandling }) {
+    const t = useTranslations("web");
+    const request = t("task.pushRejected.request");
+    const pending = choices.pending === request;
+    return (
+        <Alert variant="destructive">
+            <AlertCircleIcon />
+            <AlertTitle>{t("task.pushRejected.title")}</AlertTitle>
+            <AlertDescription className="space-y-2">
+                <p>{t("task.pushRejected.hint")}</p>
+                <p className="whitespace-pre-wrap break-words font-mono text-xs">{task.error}</p>
+                {choices.onChoose && (
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={choices.pending != null}
+                        onClick={() => choices.onChoose?.(request)}
+                    >
+                        {pending ? <Spinner /> : <GitMergeIcon />}
+                        {t("task.pushRejected.action")}
+                    </Button>
+                )}
+            </AlertDescription>
+        </Alert>
     );
 }
 
