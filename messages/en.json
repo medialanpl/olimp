@@ -569,6 +569,12 @@
             "localBranchTitle": "The change is on its branch",
             "localBranch": "This project is not on GitHub, so there is no pull request: the commit is on {branch} in the project folder. Merge it there:",
             "error": "Error",
+            "pushRejected": {
+                "title": "The branch on GitHub has new commits the task lacks",
+                "hint": "Someone pushed to the task's branch or updated it in the pull request while the agent worked, so GitHub refused the push. Fetch and merge continues the task: OLIMP fetches the branch, merges it without a force push, and the agent resolves any conflicts.",
+                "action": "Fetch and merge",
+                "request": "Fetch the branch from GitHub and merge its new commits into this one (a merge, no force push), resolve any conflicts, check that everything still works and push."
+            },
             "pin": "Pin task",
             "unpin": "Unpin task",
             "archive": "Archive",

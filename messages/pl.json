@@ -569,6 +569,12 @@
             "localBranchTitle": "Zmiana jest na swojej gałęzi",
             "localBranch": "Ten projekt nie jest na GitHubie, więc nie ma pull requesta: commit jest na gałęzi {branch} w folderze projektu. Scal go tam:",
             "error": "Błąd",
+            "pushRejected": {
+                "title": "Gałąź na GitHubie ma nowe commity, których nie ma w zadaniu",
+                "hint": "Ktoś wypchnął zmiany na gałąź zadania albo zaktualizował ją w pull requeście, gdy agent pracował, więc GitHub odrzucił push. Pobierz i scal kontynuuje zadanie: OLIMP pobiera gałąź, scala ją bez force push, a agent rozwiązuje ewentualne konflikty.",
+                "action": "Pobierz i scal",
+                "request": "Pobierz gałąź z GitHuba i scal jej nowe commity z tą gałęzią (merge, bez force push), rozwiąż ewentualne konflikty, sprawdź, czy wszystko działa, i wypchnij zmiany."
+            },
             "pin": "Przypnij zadanie",
             "unpin": "Odepnij zadanie",
             "archive": "Archiwizuj",

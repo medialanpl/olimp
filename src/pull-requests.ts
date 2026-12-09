@@ -1,7 +1,8 @@
 import { parseNumstat } from "./changes.ts";
-import { prHead, pushRemote } from "./clones.ts";
+import { inClone, prHead, pushRemote } from "./clones.ts";
 import type { Config } from "./config.ts";
 import { must, run } from "./proc.ts";
+import { isPushRejected } from "./push-rejected.ts";
 import type { Store } from "./store.ts";
 import { stageAll } from "./workflow-nodes.ts";
 import type { Worktree } from "./worktrees.ts";
@@ -53,7 +54,13 @@ export async function openPullRequest(
     if (changed) await must("git", ["-C", w.tree, "commit", "-m", `olimp: ${title}`]);
     if (!w.repo.github) return null;
     const remote = await pushRemote(w.tree);
-    await must("git", ["-C", w.tree, "push", "-u", remote, w.branch]);
+    const pushed = await run("git", ["-C", w.tree, "push", "-u", remote, w.branch]);
+    if (pushed.code !== 0) {
+        const said = (pushed.stderr || pushed.stdout).trim();
+        const last = said.split("\n").at(-1) || `exit ${pushed.code}`;
+        if (isPushRejected(said)) throw new PushRejected(`git push: ${last}`);
+        throw new Error(`git push: ${last}`);
+    }
     if (existing || !pr) return existing;
     const out = await must(cfg.gh, [
         "pr",
@@ -71,6 +78,43 @@ export async function openPullRequest(
         ...(draft ? ["--draft"] : []),
     ]);
     return out.split("\n").at(-1) ?? null;
+}
+
+// A push the remote refused because its branch has commits the local one lacks.
+export class PushRejected extends Error {}
+
+// Fetches the remote the branch is pushed to, under the clone's lock (its worktrees share its
+// refs), unless the caller just did, and returns that remote's copy of the branch, or null when
+// it has none.
+export async function fetchPushed(w: Worktree, fetch = true): Promise<string | null> {
+    if (!w.repo.github || !w.commits) return null;
+    const remote = await pushRemote(w.clone);
+    if (fetch)
+        await inClone(w.clone, () => must("git", ["-C", w.clone, "fetch", "--prune", remote]));
+    const ref = `${remote}/${w.branch}`;
+    const found = await run("git", [
+        "-C",
+        w.tree,
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        `refs/remotes/${ref}`,
+    ]);
+    return found.code === 0 ? ref : null;
+}
+
+// How many commits of `ref` HEAD lacks.
+export async function missingCommits(tree: string, ref: string): Promise<number> {
+    return Number(await must("git", ["-C", tree, "rev-list", "--count", `HEAD..${ref}`]));
+}
+
+// Merges `ref` into the worktree's branch when git can do it alone; on a conflict the merge is
+// undone and the branch stays as it was.
+export async function mergeQuietly(tree: string, ref: string): Promise<boolean> {
+    const merged = await run("git", ["-C", tree, "merge", "--no-edit", "-q", ref]);
+    if (merged.code === 0) return true;
+    await run("git", ["-C", tree, "merge", "--abort"]);
+    return false;
 }
 
 // The pull request is opened with the installation's gh login, so it names the account behind it.

@@ -253,7 +253,13 @@ export async function syncClone(cfg: Config, dir: string, id: string): Promise<s
 // A GitHub repository is fetched (or cloned); a local project is used as its folder is.
 export async function ensureClone(cfg: Config, repo: Pick<Repo, "id" | "path" | "github">) {
     const dir = repoDir(cfg, repo);
-    if (repo.github) return syncClone(cfg, dir, repo.github);
+    if (repo.github) {
+        await syncClone(cfg, dir, repo.github);
+        // A clone that pushes job branches to a fork reads them back from it.
+        const remote = await pushRemote(dir);
+        if (remote !== "origin") await must("git", ["-C", dir, "fetch", "--prune", remote]);
+        return dir;
+    }
     if (!existsSync(dir)) throw new Error(`the folder ${dir} of project ${repo.id} is gone`);
     return dir;
 }
