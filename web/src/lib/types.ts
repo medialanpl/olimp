@@ -52,6 +52,7 @@ export type {
     GithubItem,
     MergeMethod,
     MergeView,
+    PullState,
 } from "../../../src/github.ts";
 export type { Integration } from "../../../src/integrations.ts";
 export type { MemoryHit } from "../../../src/memory.ts";
@@ -62,10 +63,19 @@ export type {
     TerminalSession,
 } from "../../../src/terminals.ts";
 
+import type { PullState } from "../../../src/github.ts";
 import type { Integration } from "../../../src/integrations.ts";
 
 // As the API lists them: with the references nothing fills.
 export type IntegrationView = Integration & { missing: string[] };
+
+// GET /api/tasks/:id/pull-request: the thread's newest pull request as GitHub has it now.
+export interface ThreadPr {
+    task: string;
+    url: string;
+    state: PullState;
+    mergedAt: string | null;
+}
 export type { ConfigView, GitState, WorktreeView } from "../../../src/api/project-settings.ts";
 export type { ModelOption } from "../../../src/models.ts";
 export type { PlanUsage, UsageWindow } from "../../../src/plan-usage.ts";

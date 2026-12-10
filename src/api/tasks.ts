@@ -7,6 +7,7 @@ import { branchCommits, branchFile, branchFiles, commitChanges } from "../change
 import { repoDir } from "../clones.ts";
 import type { Config } from "../config.ts";
 import { IN_FLIGHT_MAX, SUBTASKS_MAX } from "../dispatch.ts";
+import { pullState } from "../github.ts";
 import { FileBody, HttpError, readJson, text } from "../http.ts";
 import {
     ATTACHMENTS_MAX,
@@ -298,7 +299,7 @@ export async function tasksRoute(
         ];
     }
     const one =
-        /^\/api\/tasks\/([0-9a-f]{12})(?:\/(trace|changes|commits|files|thread|subtasks|cancel|retry|continue|archive|pin|read)(?:\/([0-9a-f]{7,40}))?)?$/.exec(
+        /^\/api\/tasks\/([0-9a-f]{12})(?:\/(trace|changes|commits|files|thread|pull-request|subtasks|cancel|retry|continue|archive|pin|read)(?:\/([0-9a-f]{7,40}))?)?$/.exec(
             path,
         );
     if (one && (!one[3] || one[2] === "commits")) {
@@ -328,6 +329,14 @@ export async function tasksRoute(
         }
         if (action === "thread" && method === "GET")
             return [200, await store.threadTasks(task.thread ?? task.id)];
+        if (action === "pull-request" && method === "GET") {
+            // The thread's newest pull request: the one its next continuation pushes to while it
+            // is open, or follows with a new one once merged or closed.
+            const thread = await store.threadTasks(task.thread ?? task.id);
+            const url = thread.findLast((step) => step.prUrl)?.prUrl;
+            if (!url) throw new HttpError(404, "task.noPullRequest", { task: id });
+            return [200, { task: id, url, ...(await pullState(cfg, url)) }];
+        }
         if (action === "subtasks" && method === "GET") return [200, await store.subtasks(id)];
         if (action === "cancel" && method === "POST") {
             await cancel(store, "task", id, task.status, actor);

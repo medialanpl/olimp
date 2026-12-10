@@ -213,6 +213,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/tasks/:id/commits/:sha` | one of those commits with its `files` and `diff`; `task.commitNotFound` for any other commit |
 | `GET /api/tasks/:id/files` | `{task, branch, head, files, truncated}`: every path at the head of the task's branch; with `?path=` one file: `{path, size, binary, content, truncated, image}` (`task.fileNotFound`, `task.badPath`) |
 | `GET /api/tasks/:id/thread` | the task's whole thread, oldest first: its first task and every continuation |
+| `GET /api/tasks/:id/pull-request` | the newest pull request of the task's thread as GitHub has it now: `url`, `state` (`open`, `merged`, `closed`) and `mergedAt` |
 | `POST /api/tasks/:id/cancel` | cancel a queued or running task; replies once it is `cancelled` (`task.notCancellable` when it has finished) |
 | `POST /api/tasks/:id/retry` | queue a finished task again as a new one with the same template, `retryOf` the first, on your behalf (`task.notFinished` while queued or running) |
 | `POST /api/tasks/:id/continue` `{body, title?, model?, attachments?}` | queue the next task of the task's thread, on the thread's branch and pull request, on your behalf |
@@ -903,8 +904,13 @@ branch, in the thread's worktree folder, with the changes of the tasks before it
 the same author as the task before it, it resumes that task's session; otherwise its agent sees the
 titles, requests and answers of the last 5 tasks of the thread (up to 20,000 characters) as context. If the thread has a
 pull request, its changes are pushed to it and no second one is opened; otherwise its first change
-opens one. Retries and continuations are made on behalf of the caller. `GET /api/tasks/:id/thread`
-lists the whole thread from any of its tasks.
+opens one. Once that pull request is merged or closed on GitHub, the next continuation works on a
+new branch, `olimp/<its own id>`, made from the current default branch, opens a new pull request
+that links the earlier one, and its agent is told the thread's earlier work is already in the
+default branch (or, after a close, stays on the old branch). When `gh` cannot tell the state, the
+continuation pushes to the thread's branch as before and says so in its log. Retries and
+continuations are made on behalf of the caller. `GET /api/tasks/:id/thread` lists the whole thread
+from any of its tasks, and `GET /api/tasks/:id/pull-request` the state of its newest pull request.
 
 ### Composer
 

@@ -131,6 +131,8 @@ export const ghFiles = (root: string) => ({
     // What `gh pr view` prints, checks in statusCheckRollup; without the file the pull request merges
     // cleanly and has no checks yet.
     prView: join(root, "gh-pr-view.json"),
+    // The address `gh pr create` prints; without the file pull request 7.
+    prUrl: join(root, "gh-pr-url"),
     // One line per comment, edit or ready call on a pull request or issue.
     calls: join(root, "gh-calls.log"),
 });
@@ -158,8 +160,8 @@ ${clones}
   "pr list --repo")
     f="${root}/pulls-$(echo "$4" | tr / _).json"
     [ -f "$f" ] && cat "$f" || echo '[]' ;;
-  "pr create "*) printf '%s\\n' "$@" > "${files.prArgs}"; echo "https://github.com/acme/demo/pull/7" ;;
-  "pr view "*) cat "${files.prView}" 2>/dev/null || echo '{"mergeable":"MERGEABLE"}' ;;
+  "pr create "*) printf '%s\\n' "$@" > "${files.prArgs}"; cat "${files.prUrl}" 2>/dev/null || echo "https://github.com/acme/demo/pull/7" ;;
+  "pr view "*) cat "${files.prView}" 2>/dev/null || echo '{"state":"OPEN","mergeable":"MERGEABLE"}' ;;
   "pr comment "*|"pr edit "*|"pr ready "*|"issue comment "*|"label create "*) echo "$*" >> "${files.calls}" ;;
   "label list "*) echo '[{"name":"olimp"}]' ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;

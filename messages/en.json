@@ -78,6 +78,7 @@
     "task": {
         "invalidAgent": "agent: expected one of {agents}.",
         "notFound": "Task {task} does not exist.",
+        "noPullRequest": "Task {task}'s thread has no pull request yet.",
         "notFinished": "Task {task} is still {status}: retry it once it has finished.",
         "notCancellable": "Task {task} cannot be cancelled: it is {status}.",
         "commitNotFound": "Commit {sha} is not one of task {task}'s own commits.",
@@ -615,6 +616,20 @@
                 "replyHint": "Continue: what should the agent do next?",
                 "busy": "The agent is working; you can reply once it finishes.",
                 "pr": "PR #{number}",
+                "prState": {
+                    "open": "Open",
+                    "merged": "Merged",
+                    "closed": "Closed"
+                },
+                "newPr": {
+                    "mergedTitle": "Pull request #{number} was merged",
+                    "closedTitle": "Pull request #{number} was closed",
+                    "merged": "A reply starts a new branch from {base}, which already has the thread's earlier work, and opens a new pull request.",
+                    "closed": "A reply starts a new branch from {base} and opens a new pull request; the thread's earlier work is not in {base}.",
+                    "placeholder": "Continue on a new branch with a new pull request",
+                    "openedTitle": "New pull request",
+                    "opened": "This step opened {next}, since {previous}, the thread's earlier pull request, was merged or closed."
+                },
                 "latest": "Latest",
                 "setup": {
                     "started": "Run started, agent {agent}",

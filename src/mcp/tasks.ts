@@ -282,6 +282,18 @@ export function registerTaskTools(
         ({ id }) => call("GET", `/api/tasks/${id}/thread`),
     );
     server.registerTool(
+        "olimp_get_task_pull_request",
+        {
+            description:
+                "Show the newest pull request of a task's thread as GitHub has it now: its url, " +
+                "state (open, merged or closed) and mergedAt. While it is open a continuation " +
+                "pushes to it; once merged or closed the next continuation works on a new branch " +
+                "from the default branch and opens a new pull request.",
+            inputSchema: { id: id.describe("Any task of the thread") },
+        },
+        ({ id }) => call("GET", `/api/tasks/${id}/pull-request`),
+    );
+    server.registerTool(
         "olimp_cancel_task",
         {
             description:
@@ -390,7 +402,8 @@ export function registerTaskTools(
                 "Continue a task's thread with a new request: a new task on the same branch, " +
                 "whose agent sees the earlier tasks of the thread (titles, requests, answers) as " +
                 "context. Its changes go to the thread's pull request, or open one if the thread " +
-                "has none yet.",
+                "has none yet. When that pull request was merged or closed, the continuation " +
+                "works on a new branch from the default branch and opens a new pull request.",
             inputSchema: {
                 id: id.describe("Any task of the thread"),
                 body: z.string().min(1).max(TASK_BODY_MAX).describe("What to do next"),

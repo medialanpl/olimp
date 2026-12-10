@@ -21,7 +21,7 @@ import { issueStepToken, revokeStepToken } from "../src/memory.ts";
 import { must } from "../src/proc.ts";
 import { loadSettings } from "../src/settings.ts";
 import { type Automation, Store, type Workflow } from "../src/store.ts";
-import { bareRepo, commitFiles, fakeGh, openStore, ref, script } from "./fixtures.ts";
+import { bareRepo, commitFiles, fakeGh, ghFiles, openStore, ref, script } from "./fixtures.ts";
 
 const root = mkdtempSync(join(tmpdir(), "olimp-api-"));
 const skill = (description: string) => `---\nname: x\ndescription: ${description}\n---\nDo it.\n`;
@@ -109,6 +109,37 @@ async function setup(sources: string[] = [], env: Record<string, string> = {}) {
         assert.equal((await call("POST", "/api/skill-sources", json, { repo })).status, 201);
     return { home, store, port, call, list, ids };
 }
+
+test("a task's thread tells the state of its newest pull request on GitHub", async () => {
+    const { call, store } = await setup();
+    const first = await store.createTask({ repo: "demo", title: "One", body: "" });
+    const none = await call("GET", `/api/tasks/${first.id}/pull-request`);
+    assert.equal(none.status, 404);
+    assert.equal(none.json.code, "task.noPullRequest");
+    await store.update(first.id, { prUrl: "https://github.com/acme/demo/pull/7" });
+    const next = await store.createTask({ repo: "demo", title: "Two", body: "", thread: first.id });
+    const open = await call("GET", `/api/tasks/${next.id}/pull-request`);
+    assert.equal(open.status, 200, JSON.stringify(open.json));
+    assert.deepEqual(open.json, {
+        task: next.id,
+        url: "https://github.com/acme/demo/pull/7",
+        state: "open",
+        mergedAt: null,
+    });
+    const view = ghFiles(root).prView;
+    writeFileSync(view, '{"state":"MERGED","mergedAt":"2026-12-10T10:00:00Z"}');
+    try {
+        const merged = await call("GET", `/api/tasks/${first.id}/pull-request`);
+        assert.equal(merged.json.state, "merged");
+        assert.equal(merged.json.mergedAt, "2026-12-10T10:00:00Z");
+        writeFileSync(view, "{}");
+        const unknown = await call("GET", `/api/tasks/${first.id}/pull-request`);
+        assert.equal(unknown.status, 502);
+        assert.equal(unknown.json.code, "github.unavailable");
+    } finally {
+        rmSync(view, { force: true });
+    }
+});
 
 test("a GitHub repository is cloned into a folder of its own, also from its address", async () => {
     const { call, home } = await setup();

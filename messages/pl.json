@@ -78,6 +78,7 @@
     "task": {
         "invalidAgent": "agent: oczekiwano jednej z wartości {agents}.",
         "notFound": "Zadanie {task} nie istnieje.",
+        "noPullRequest": "Wątek zadania {task} nie ma jeszcze pull requestu.",
         "notFinished": "Zadanie {task} ma jeszcze stan {status}: ponów je, gdy się zakończy.",
         "notCancellable": "Zadania {task} nie można anulować: ma stan {status}.",
         "commitNotFound": "Commit {sha} nie należy do commitów zadania {task}.",
@@ -615,6 +616,20 @@
                 "replyHint": "Kontynuuj: co agent ma zrobić dalej?",
                 "busy": "Agent pracuje; odpowiesz, gdy skończy.",
                 "pr": "PR #{number}",
+                "prState": {
+                    "open": "Otwarty",
+                    "merged": "Scalony",
+                    "closed": "Zamknięty"
+                },
+                "newPr": {
+                    "mergedTitle": "Pull request #{number} został scalony",
+                    "closedTitle": "Pull request #{number} został zamknięty",
+                    "merged": "Odpowiedź utworzy nową gałąź z {base}, w której jest już wcześniejsza praca wątku, i otworzy nowy pull request.",
+                    "closed": "Odpowiedź utworzy nową gałąź z {base} i otworzy nowy pull request; wcześniejszej pracy wątku nie ma w {base}.",
+                    "placeholder": "Kontynuuj na nowej gałęzi z nowym pull requestem",
+                    "openedTitle": "Nowy pull request",
+                    "opened": "Ten krok otworzył {next}, bo {previous}, wcześniejszy pull request wątku, był już scalony lub zamknięty."
+                },
                 "latest": "Do najnowszych",
                 "setup": {
                     "started": "Zadanie uruchomione, agent {agent}",

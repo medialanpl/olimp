@@ -34,6 +34,7 @@ import {
     JobTab,
     MetaLink,
     PrChip,
+    PrStateBadge,
     useJobTab,
     useTerminalShortcut,
 } from "@/components/job-page";
@@ -65,6 +66,7 @@ import {
     useRepos,
     useTask,
     useThread,
+    useThreadPr,
 } from "@/lib/queries";
 import type { ChangedFile, Task, TaskStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -156,7 +158,7 @@ function Meta({ task, thread }: { task: Task; thread: Task[] }) {
             {task.branch && <BranchChip branch={task.branch} />}
             {added !== null && <Delta added={added} deleted={deleted} />}
             <MetaLink to={`/project/${task.repo}`}>{task.repo}</MetaLink>
-            {task.prUrl && <PrChip url={task.prUrl} />}
+            <ThreadPrs task={task} thread={thread} />
             {task.retryOf && (
                 <MetaLink to={`/tasks/${task.retryOf}`}>
                     {t("task.retryOf", { id: shortId(task.retryOf) })}
@@ -182,6 +184,25 @@ function Meta({ task, thread }: { task: Task; thread: Task[] }) {
                     {t("task.archived")}
                 </Badge>
             )}
+        </>
+    );
+}
+
+// The thread's pull requests, one more each time the one before was merged or closed, and the
+// newest one's state on GitHub.
+function ThreadPrs({ task, thread }: { task: Task; thread: Task[] }) {
+    const prs = [
+        ...new Set(
+            [...thread, task].map((step) => step.prUrl).filter((url): url is string => !!url),
+        ),
+    ];
+    const pr = useThreadPr(task.id, prs.at(-1) ?? null);
+    return (
+        <>
+            {prs.map((url) => (
+                <PrChip key={url} url={url} />
+            ))}
+            {pr.data && <PrStateBadge state={pr.data.state} />}
         </>
     );
 }
@@ -558,7 +579,15 @@ function TaskView({ id }: { id: string }) {
                         </JobTab>
                     </>
                 }
-                footer={tab === "chat" && <Composer last={last} />}
+                footer={
+                    tab === "chat" && (
+                        <Composer
+                            last={last}
+                            pr={steps.findLast((step) => step.prUrl) ?? null}
+                            base={project?.defaultBranch ?? null}
+                        />
+                    )
+                }
             >
                 <TabsContent value="chat">
                     <TaskChat

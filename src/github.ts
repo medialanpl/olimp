@@ -150,7 +150,35 @@ async function ghJson<T>(cfg: Config, args: string[]): Promise<T> {
             (done.stderr || done.stdout).trim().split("\n").at(-1) || `exit ${done.code}`;
         throw new HttpError(502, "github.unavailable", { reason });
     }
-    return JSON.parse(done.stdout) as T;
+    try {
+        return JSON.parse(done.stdout) as T;
+    } catch {
+        const reason = `gh ${args.slice(0, 2).join(" ")}: the answer is not JSON`;
+        throw new HttpError(502, "github.unavailable", { reason });
+    }
+}
+
+export const PULL_STATES = ["open", "merged", "closed"] as const;
+export type PullState = (typeof PULL_STATES)[number];
+
+// A pull request's state on GitHub now, by its address.
+export async function pullState(
+    cfg: Config,
+    url: string,
+): Promise<{ state: PullState; mergedAt: string | null }> {
+    const pr = await ghJson<{ state?: unknown; mergedAt?: unknown }>(cfg, [
+        "pr",
+        "view",
+        url,
+        "--json",
+        "state,mergedAt",
+    ]);
+    const state = String(pr?.state).toLowerCase() as PullState;
+    if (!PULL_STATES.includes(state))
+        throw new HttpError(502, "github.unavailable", {
+            reason: `gh pr view ${url}: unexpected state ${String(pr?.state)}`,
+        });
+    return { state, mergedAt: typeof pr.mergedAt === "string" && pr.mergedAt ? pr.mergedAt : null };
 }
 
 // The repository's merge methods, squash first, as GitHub's own button orders them.
