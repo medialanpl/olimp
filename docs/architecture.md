@@ -1046,9 +1046,27 @@ and its author. When it runs:
    (`src/push-rejected.ts`): it says the branch on GitHub has commits the task lacks and offers a
    continuation that fetches and merges them.
 
+4. Before the worktree, a continuation reads the state of the thread's pull request on its current
+   branch (`gh pr view <url> --json state,mergedAt`, `threadPr` in `src/runner.ts`). Once a person
+   merged or closed it, pushing there would reach nothing, so the continuation works on a new
+   branch, `olimp/<its own id>`, made from the freshly fetched `origin/<default branch>`, in the
+   thread's folder (the old branch's worktree there is removed first, so Claude's session still
+   resumes). Its prompt says the pull request was merged and the earlier commits are already in the
+   default branch (after a close: that they stay on the old branch), its push opens a new pull
+   request whose body says which one it follows, and its log notes the move. Later continuations
+   go on with the newest branch a step moved the thread to (`threadBranch` in
+   `src/thread-branch.ts`: a branch named after the step itself, stored only once its worktree was
+   open) and its pull request; the branch is settled before the claim, so a step cancelled or
+   failed before its worktree is stored on the thread's branch and moves nothing.
+   When `gh` cannot tell (no login, no network), the continuation pushes to the thread's branch as
+   before and its log ends with a warning. `GET /api/tasks/:id/pull-request` (MCP
+   `olimp_get_task_pull_request`) gives the panel the newest pull request's state: the task page
+   shows each pull request of the thread with the newest one's state, a step that opened a new one
+   links both, and the composer says when a reply will start a new branch and pull request.
+
 A continuation waits while an earlier task of its thread is at work, so the continuations of one
-thread run in order on top of each other, also with parallel jobs. A thread whose pull request was merged or closed still takes the push; the PR
-is not reopened.
+thread run in order on top of each other, also with parallel jobs. A closed pull request is never
+reopened.
 
 The panel shows a thread as one task (`threadsOf` in `web/src/lib/reads.ts`): the task list, the
 dashboard and the sidebar have one entry per thread with the first task's id, title and origin, the

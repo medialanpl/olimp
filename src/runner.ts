@@ -14,8 +14,16 @@ import {
     revokeToken,
     subtaskNote,
 } from "./dispatch.ts";
-import { labelPr, parseType, typedTitle, typeRequest } from "./github.ts";
-import { checkCancelled, claim, finalStatus, parked } from "./jobs.ts";
+import {
+    labelPr,
+    type PullState,
+    parseType,
+    pullState,
+    typedTitle,
+    typeRequest,
+} from "./github.ts";
+import { HttpError } from "./http.ts";
+import { checkCancelled, claim, finalStatus, message, parked } from "./jobs.ts";
 import {
     fetchPushed,
     mergeQuietly,
@@ -28,6 +36,7 @@ import {
 import { PUSH_REJECTED_PREFIX } from "./push-rejected.ts";
 import { type Pull, postReview, pullOf } from "./reviews.ts";
 import type { Store, Task, TaskStatus } from "./store.ts";
+import { threadBranch } from "./thread-branch.ts";
 import { totalUsage } from "./trace.ts";
 import { notifyJob } from "./webhooks.ts";
 import { runWorkflow, settleParent } from "./workflow-runner.ts";
@@ -71,15 +80,95 @@ async function catchUp(w: Worktree): Promise<string> {
     return `\n\n${mergeRequest(ref, count, false)}`;
 }
 
+interface ThreadPr {
+    // The thread's pull request the step's push updates; null when the step opens one.
+    existing: string | null;
+    // The pull request of the thread's earlier branch, which a new one follows.
+    previous: string | null;
+    // The thread's pull request was merged or closed on GitHub: the step moves to a new branch.
+    moved: { url: string; state: Exclude<PullState, "open"> } | null;
+    // What the task's log says when the pull request's state could not be read.
+    notice: string;
+}
+
+// A continuation pushes to its thread's pull request while it is open. Once a person merged or
+// closed it, pushing there would reach nothing: the step starts a new branch from the default
+// branch instead and opens a new pull request. When GitHub cannot tell, it goes on as before.
+async function threadPr(
+    cfg: Config,
+    task: Task,
+    earlier: Task[],
+    branch: string,
+    nested: boolean,
+): Promise<ThreadPr> {
+    const existing = earlier.findLast((t) => t.prUrl && t.branch === branch)?.prUrl ?? null;
+    const previous =
+        task.thread && !existing && branch !== branchOf(task.thread)
+            ? (earlier.findLast((t) => t.prUrl)?.prUrl ?? null)
+            : null;
+    const same = { existing, previous, moved: null, notice: "" };
+    if (!task.thread || task.workspace !== "worktree" || task.reviewPr !== null || nested)
+        return same;
+    if (!existing) return same;
+    try {
+        const { state } = await pullState(cfg, existing);
+        if (state === "open") return same;
+        return { existing: null, previous: existing, moved: { url: existing, state }, notice: "" };
+    } catch (error) {
+        const reason =
+            error instanceof HttpError ? String(error.params.reason ?? error.code) : message(error);
+        console.error(`task ${task.id}: the state of ${existing} is unknown: ${reason}`);
+        return {
+            ...same,
+            notice:
+                `\n\n---\nOLIMP warning: could not check whether ${existing} is still open ` +
+                `(${reason}), so this step pushed to ${branch} as before; if the pull ` +
+                "request was merged meanwhile, these commits are not in it.",
+        };
+    }
+}
+
+// What the agent is told when its thread's pull request was merged or closed. A failed step
+// before it may have committed what never reached GitHub; that stays on the old local branch.
+const movedRequest = (
+    moved: NonNullable<ThreadPr["moved"]>,
+    old: string,
+    branch: string,
+    base: string,
+    afterFailure: boolean,
+) =>
+    `\n\nNote from OLIMP: this thread's pull request, ${moved.url}, was ` +
+    (moved.state === "merged"
+        ? `merged, so the commits it held are already in ${base}. `
+        : `closed without merging, so the commits of the earlier steps are not in ${base}; ` +
+          `the clone's local branch ${old} still has them (\`git log ${old}\`) if the request needs them. `) +
+    (afterFailure
+        ? `The thread's last step failed, so it may have left commits that never reached GitHub on the local branch ${old}; take what the request needs from them. `
+        : "") +
+    `This step works on a new branch, ${branch}, made from the current ${base}, and OLIMP opens ` +
+    "a new pull request for it. Do not switch to the earlier branch.";
+
 // A continuation works on its thread's branch in the thread's worktree, resumes the agent's session
 // or sees the earlier tasks of the thread, and updates the thread's pull request instead of opening
 // a second one.
 export async function runTask(store: Store, cfg: Config, task: Task): Promise<void> {
     let w: Worktree | null = null;
+    // The thread's branch is settled before the claim, so the step is stored on it from the start:
+    // a step cancelled or failed before its worktree must not point the thread elsewhere.
+    let thread: Task[] = [];
+    let unread: unknown = null;
+    try {
+        thread = task.thread ? await store.threadTasks(task.thread) : [];
+    } catch (error) {
+        unread = error;
+    }
+    const earlier = thread.filter((t) => t.id !== task.id && t.createdAt <= task.createdAt);
     const branch =
         task.workspace === "branch" && task.branchName
             ? task.branchName
-            : branchOf(task.thread ?? task.id);
+            : task.workspace === "worktree" && task.thread
+              ? threadBranch(task.thread, earlier)
+              : branchOf(task.thread ?? task.id);
     const job = await claim(store, "task", task.id, branch);
     if (!job) return;
     // A subtask has a parent and no thread; the step that merges them has both.
@@ -95,9 +184,8 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
     const token = task.dispatch ? issueToken(task.id) : null;
     let status: TaskStatus = "failed";
     try {
+        if (unread) throw unread;
         checkCancelled(job.signal);
-        const thread = task.thread ? await store.threadTasks(task.thread) : [];
-        const earlier = thread.filter((t) => t.id !== task.id && t.createdAt <= task.createdAt);
         // A review reads its pull request as it is now and starts from its head.
         let pull: Pull | null = null;
         if (task.reviewPr !== null) {
@@ -105,6 +193,12 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
             if (!github) throw new Error(`project ${task.repo} is not on GitHub`);
             pull = await pullOf(cfg, github, task.reviewPr);
         }
+        const thePr = await threadPr(cfg, task, earlier, branch, merging || parentRun !== null);
+        const { existing, previous, moved } = thePr;
+        let notice = thePr.notice;
+        const workBranch = moved ? branchOf(task.id) : branch;
+        // Reading the pull request's state may take a while; a cancel meanwhile stops here.
+        checkCancelled(job.signal);
         // A thread works in one folder, named after its first task, because Claude keeps a session
         // by the folder it ran in. After a failed job (a push that failed) the clone's copy of the
         // branch may hold commits GitHub's lacks; only then does it win over GitHub's.
@@ -115,7 +209,7 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
                       cfg,
                       task.repo,
                       task.thread ?? task.id,
-                      branch,
+                      workBranch,
                       task.thread !== null,
                       subtask
                           ? parent.branch
@@ -146,6 +240,17 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
                 ),
             );
         if (token && task.dispatch) extra = dispatchRequest(task.dispatch);
+        if (moved && !w.inPlace) {
+            const base = `origin/${w.repo.defaultBranch}`;
+            extra += movedRequest(
+                moved,
+                branch,
+                w.branch,
+                base,
+                earlier.at(-1)?.status === "failed",
+            );
+            notice = `\n\n---\nOLIMP: ${moved.url} was ${moved.state} on GitHub, so this step worked on a new branch, ${w.branch}, made from ${base}, with a new pull request.`;
+        }
         if (task.thread && !pull && !review && !w.inPlace) extra += await catchUp(w);
         const typed =
             !!w.repo.github && w.repo.settings.typeLabel && !subtask && !parentRun && !pull;
@@ -200,7 +305,7 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
         }
         const answer = typed ? parseType(agent.output) : { type: null, text: agent.output };
         await store.update(task.id, {
-            log: answer.text,
+            log: answer.text + notice,
             ...agent.usage,
             sessionId: agent.sessionId ?? null,
             usedModel: agent.model,
@@ -216,8 +321,8 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
         // The issue is already on GitHub, so its PR only links it.
         const body =
             `${issue ? `Closes #${issue}` : task.body}\n\n---\n` +
+            (previous && !existing ? `Follows ${previous} in the same OLIMP thread.\n\n` : "") +
             `OLIMP task \`${task.id}\`${await requestedBy(store, task.author)}`;
-        const existing = thread.findLast((t) => t.prUrl && t.id !== task.id)?.prUrl ?? null;
         const lines = w.commits && !review ? await stagedLines(w.tree) : {};
         const tree = w;
         const publish = (committed: boolean) =>
@@ -226,7 +331,7 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
                 committed: committed || merging,
             });
         let prUrl: string | null = null;
-        let log = answer.text;
+        let log = answer.text + notice;
         if (!review)
             try {
                 prUrl = await publish(false);

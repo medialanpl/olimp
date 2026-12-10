@@ -46,6 +46,7 @@ import type {
     SkillSource,
     Task,
     TerminalSession,
+    ThreadPr,
     Unwoven,
     User,
     Version,
@@ -63,6 +64,7 @@ export const keys = {
     reads: ["reads"] as const,
     task: (id: string) => ["task", id] as const,
     thread: (id: string) => ["thread", id] as const,
+    threadPr: (url: string) => ["thread-pr", url] as const,
     traces: ["trace"] as const,
     trace: (kind: JobKind, id: string) => ["trace", kind, id] as const,
     changes: (kind: JobKind, id: string) => ["changes", kind, id] as const,
@@ -218,6 +220,17 @@ export const useThread = (id: string) =>
         queryKey: keys.thread(id),
         queryFn: () => api<Task[]>(`/api/tasks/${id}/thread`),
         enabled: !!id,
+    });
+
+// The state of a thread's newest pull request on GitHub, read through any task of the thread;
+// each read is a gh call, so it is kept a minute.
+export const useThreadPr = (task: string, url: string | null) =>
+    useQuery({
+        queryKey: keys.threadPr(url ?? ""),
+        queryFn: () => api<ThreadPr>(`/api/tasks/${task}/pull-request`),
+        enabled: !!url,
+        staleTime: 60_000,
+        retry: false,
     });
 
 export const useTrace = (kind: JobKind, id: string) =>

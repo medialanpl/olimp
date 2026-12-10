@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
     AlertCircleIcon,
     ArrowDownIcon,
+    ArrowRightIcon,
     ArrowUpRightIcon,
     BotIcon,
     CheckCircle2Icon,
@@ -13,6 +14,7 @@ import {
     FolderIcon,
     GitBranchIcon,
     GitMergeIcon,
+    GitPullRequestIcon,
     GlobeIcon,
     ListChecksIcon,
     type LucideIcon,
@@ -33,6 +35,7 @@ import { useAuthorName } from "@/components/author";
 import { CopyButton } from "@/components/copy-button";
 import { Delta, EditDiff } from "@/components/diff";
 import { type ChoiceHandling, JobMarkdown } from "@/components/job-markdown";
+import { PrChip } from "@/components/job-page";
 import { Markdown } from "@/components/markdown";
 import { FormError } from "@/components/page";
 import { PromptBox } from "@/components/prompt-box";
@@ -45,11 +48,12 @@ import { useAttachments } from "@/lib/attachments";
 import { pickedOption } from "@/lib/choice";
 import { useComposerInbox } from "@/lib/drafts";
 import { useFormat } from "@/lib/format";
-import { keys, useSubtasks, useTrace } from "@/lib/queries";
+import { keys, useSubtasks, useThreadPr, useTrace } from "@/lib/queries";
 import { prNumber } from "@/lib/reads";
 import type { AgentEvent, Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { isPushRejected } from "../../../src/push-rejected.ts";
+import { branchPr } from "../../../src/thread-branch.ts";
 
 export const isActive = (task: Task) => task.status === "queued" || task.status === "running";
 export const stepAnchor = (id: string) => `step-${id}`;
@@ -412,6 +416,31 @@ function AgentTurn({
     );
 }
 
+// A step that opened the thread's next pull request, since the one before was merged or closed:
+// both are linked.
+function NewPr({ step, previous }: { step: Task; previous: Task | undefined }) {
+    const t = useTranslations("web");
+    const before = previous?.prUrl;
+    // Only a move to a new branch opens another pull request in a thread.
+    if (!step.prUrl || !before || step.prUrl === before || step.branch === previous.branch)
+        return null;
+    return (
+        <Alert variant="info" className="ml-11 w-auto">
+            <GitPullRequestIcon />
+            <AlertTitle>{t("task.chat.newPr.openedTitle")}</AlertTitle>
+            <AlertDescription className="flex flex-wrap items-center gap-1.5">
+                {t("task.chat.newPr.opened", {
+                    next: `#${prNumber(step.prUrl) ?? step.prUrl}`,
+                    previous: `#${prNumber(before) ?? before}`,
+                })}
+                <PrChip url={before} />
+                <ArrowRightIcon className="size-3.5" />
+                <PrChip url={step.prUrl} />
+            </AlertDescription>
+        </Alert>
+    );
+}
+
 // A push GitHub refused because the task's branch there has commits the task lacks: the last
 // step offers a continuation that fetches and merges them.
 function PushRejected({ task, choices }: { task: Task; choices: ChoiceHandling }) {
@@ -569,6 +598,10 @@ export function TaskChat({
                             choices={choicesOf(index)}
                             onShowChanges={onShowChanges}
                         />
+                        <NewPr
+                            step={step}
+                            previous={thread.slice(0, index).findLast((before) => before.prUrl)}
+                        />
                         {index === thread.length - 1 && <FormError error={choose.error} />}
                     </section>
                 ))}
@@ -634,9 +667,23 @@ function useContinueTask(last: Task | undefined) {
     });
 }
 
-// A reply continues the thread on its branch, with the same agent.
-export function Composer({ last }: { last: Task }) {
+// A reply continues the thread on its branch, with the same agent; once the pull request of that
+// branch was merged or closed, on a new branch from the default one with a new pull request.
+export function Composer({
+    last,
+    thread,
+    base,
+}: {
+    last: Task;
+    thread: Task[];
+    base: string | null;
+}) {
     const t = useTranslations("web");
+    // The runner moves only a worktree's thread, and only from the pull request of the thread's
+    // branch, whatever became of its last step (done, failed or cancelled).
+    const current = last.workspace === "worktree" ? branchPr(last.thread ?? last.id, thread) : null;
+    const state = useThreadPr(last.id, current).data?.state;
+    const moved = current && state && state !== "open" ? state : null;
     const navigate = useNavigate();
     const client = useQueryClient();
     const [body, setBody] = useState("");
@@ -663,13 +710,32 @@ export function Composer({ last }: { last: Task }) {
     return (
         <div className="shrink-0 px-4 pt-2 pb-4 md:px-6">
             <div className="space-y-2">
+                {moved && current && base && (
+                    <Alert variant="info">
+                        <GitPullRequestIcon />
+                        <AlertTitle>
+                            {t(`task.chat.newPr.${moved}Title`, {
+                                number: prNumber(current) ?? current,
+                            })}
+                        </AlertTitle>
+                        <AlertDescription>
+                            {t(`task.chat.newPr.${moved}`, { base })}
+                        </AlertDescription>
+                    </Alert>
+                )}
                 <PromptBox
                     value={body}
                     onChange={setBody}
                     onSubmit={(text) => send.mutate(text)}
                     attachments={attachments}
                     label={t("task.chat.reply")}
-                    placeholder={busy ? t("task.chat.busy") : t("task.chat.replyHint")}
+                    placeholder={
+                        busy
+                            ? t("task.chat.busy")
+                            : moved
+                              ? t("task.chat.newPr.placeholder")
+                              : t("task.chat.replyHint")
+                    }
                     disabled={busy}
                     pending={send.isPending}
                     canSend={!!body.trim() || attachments.ids.length > 0}

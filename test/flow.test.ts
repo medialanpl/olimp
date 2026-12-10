@@ -16,6 +16,7 @@ import { LOGIN_FILES } from "../src/agents.ts";
 import { registerRepo, repoDir } from "../src/clones.ts";
 import { type Config, loadConfig, resolveBin } from "../src/config.ts";
 import { pollIssues } from "../src/issues.ts";
+import { cancelRunning, isActive } from "../src/jobs.ts";
 import { stepOf } from "../src/memory.ts";
 import { must, run } from "../src/proc.ts";
 import { noSettings, setSecret } from "../src/project.ts";
@@ -341,6 +342,183 @@ test("a continuation after a failed push takes in what was pushed to GitHub sinc
     assert.equal(
         await must("git", ["-C", bare, "show", `${branch}:CHANGED.md`]),
         "change\nchange\nchange",
+    );
+});
+
+// A person squash-merges the thread's pull request on GitHub: main gets its changes as one commit.
+async function squashMerge(branch: string) {
+    const person = mkdtempSync(join(root, "person-"));
+    await must("git", ["clone", "-q", "-b", "main", bare, person]);
+    const changed = await must("git", ["-C", person, "show", `origin/${branch}:CHANGED.md`]);
+    await commitFiles(person, { "CHANGED.md": `${changed}\n` }, "squashed");
+    await must("git", ["-C", person, "push", "-q", "origin", "main"]);
+}
+
+test("a continuation after its pull request was merged works on a new branch from main and opens a new pull request", async () => {
+    const files = ghFiles(root);
+    const { cfg, store, home } = await setup(
+        `case "$*" in *"was merged, so the commits it held are already in origin/main"*)
+  mkdir -p .olimp-out; touch .olimp-out/moved ;; esac
+echo change >> CHANGED.md; echo edited`,
+    );
+    // The thread's folder is kept between its steps, so the new branch must replace it.
+    await store.setRepoSettings("demo", { ...noSettings(), keepWorktrees: 3 });
+    const first = await store.createTask({ repo: "demo", title: "One", body: "" });
+    await runTask(store, cfg, first);
+    assert.equal((await store.task(first.id))?.prUrl, "https://github.com/acme/demo/pull/7");
+    const old = `olimp/${first.id}`;
+    // The other tests share the bare repository's main: it is put back afterwards.
+    const main = await must("git", ["-C", bare, "rev-parse", "main"]);
+    await squashMerge(old);
+    writeFileSync(files.prView, '{"state":"MERGED","mergedAt":"2026-12-10T10:00:00Z"}');
+    writeFileSync(files.prUrl, "https://github.com/acme/demo/pull/8");
+    try {
+        const second = await store.createTask({
+            repo: "demo",
+            title: "Two",
+            body: "",
+            thread: first.id,
+        });
+        await runTask(store, cfg, second);
+        const done = await store.task(second.id);
+        assert.equal(done?.status, "done", done?.error ?? "");
+        const branch = `olimp/${second.id}`;
+        assert.equal(done?.branch, branch);
+        assert.equal(done?.prUrl, "https://github.com/acme/demo/pull/8");
+        assert.match(
+            done?.log ?? "",
+            /^edited\n\n---\nOLIMP: https:\/\/github.com\/acme\/demo\/pull\/7 was merged on GitHub, so this step worked on a new branch, olimp\/\w+, made from origin\/main/,
+        );
+        // The agent was told, in the thread's folder, which it keeps for its session.
+        assert.ok(existsSync(join(home, "worktrees", first.id, ".olimp-out", "moved")));
+        const args = readFileSync(files.prArgs, "utf8").split("\n");
+        assert.equal(args[args.indexOf("--head") + 1], branch);
+        assert.match(
+            readFileSync(files.prArgs, "utf8"),
+            /Follows https:\/\/github.com\/acme\/demo\/pull\/7 in the same OLIMP thread/,
+        );
+        // The new branch starts from main, which has the merged work, and the old one stays put.
+        assert.deepEqual(
+            (await must("git", ["-C", bare, "log", "--format=%s", branch])).split("\n").slice(0, 2),
+            ["olimp: Two", "squashed"],
+        );
+        assert.equal(
+            await must("git", ["-C", bare, "show", `${branch}:CHANGED.md`]),
+            "change\nchange",
+        );
+        assert.equal(
+            await must("git", ["-C", bare, "log", "--format=%s", "-1", old]),
+            "olimp: One",
+        );
+
+        // The new pull request is open: the next step pushes to it and opens none.
+        rmSync(files.prView, { force: true });
+        rmSync(files.prArgs, { force: true });
+        const third = await store.createTask({
+            repo: "demo",
+            title: "Three",
+            body: "",
+            thread: first.id,
+        });
+        await runTask(store, cfg, third);
+        const next = await store.task(third.id);
+        assert.equal(next?.status, "done", next?.error ?? "");
+        assert.equal(next?.branch, branch);
+        assert.equal(next?.prUrl, "https://github.com/acme/demo/pull/8");
+        assert.equal(existsSync(files.prArgs), false);
+        assert.match(
+            await must("git", ["-C", bare, "log", "--format=%s", "-1", branch]),
+            /^olimp: Three$/,
+        );
+    } finally {
+        rmSync(files.prView, { force: true });
+        rmSync(files.prUrl, { force: true });
+        await must("git", ["-C", bare, "update-ref", "refs/heads/main", main]);
+    }
+});
+
+test("a step cancelled after the thread moved to a new branch leaves it there, so the next one pushes to the second pull request", async () => {
+    const files = ghFiles(root);
+    const { cfg, store } = await setup("echo change >> CHANGED.md; echo edited");
+    const first = await store.createTask({ repo: "demo", title: "One", body: "" });
+    await runTask(store, cfg, first);
+    const main = await must("git", ["-C", bare, "rev-parse", "main"]);
+    await squashMerge(`olimp/${first.id}`);
+    writeFileSync(files.prView, '{"state":"MERGED","mergedAt":"2026-12-10T10:00:00Z"}');
+    writeFileSync(files.prUrl, "https://github.com/acme/demo/pull/8");
+    const cont = (title: string) =>
+        store.createTask({ repo: "demo", title, body: "", thread: first.id });
+    try {
+        const second = await cont("Two");
+        await runTask(store, cfg, second);
+        assert.equal((await store.task(second.id))?.prUrl, "https://github.com/acme/demo/pull/8");
+        const branch = `olimp/${second.id}`;
+        // PR #8 is open now, and #7 stays merged: GitHub answers by the address.
+        writeFileSync(files.prView, '{"state":"OPEN"}');
+        const byUrl = script(
+            root,
+            `gh-by-url-${n}`,
+            `case "$1 $2 $3" in
+  "pr view https://github.com/acme/demo/pull/7") echo '{"state":"MERGED"}' ;;
+  "pr view "*) sleep 1; exec "${gh}" "$@" ;;
+  *) exec "${gh}" "$@" ;;
+esac`,
+        );
+        // Cancelled while it reads the pull request's state, before its worktree.
+        const third = await cont("Three");
+        const running = runTask(store, { ...cfg, gh: byUrl }, third);
+        while (!isActive(third.id)) await new Promise((resolve) => setTimeout(resolve, 20));
+        await cancelRunning(third.id, "cancelled by ada");
+        await running;
+        const cancelled = await store.task(third.id);
+        assert.equal(cancelled?.status, "cancelled", cancelled?.error ?? "");
+        assert.equal(cancelled?.branch, branch);
+        // A step stored on the thread's first branch before the fix moves nothing either.
+        const stale = await cont("Stale");
+        await store.startJob("task", stale.id, `olimp/${first.id}`);
+        await store.update(stale.id, { status: "cancelled", error: "cancelled" });
+        rmSync(files.prArgs, { force: true });
+        const fourth = await cont("Four");
+        await runTask(store, { ...cfg, gh: byUrl }, fourth);
+        const done = await store.task(fourth.id);
+        assert.equal(done?.status, "done", done?.error ?? "");
+        assert.equal(done?.branch, branch);
+        assert.equal(done?.prUrl, "https://github.com/acme/demo/pull/8");
+        assert.equal(existsSync(files.prArgs), false);
+        assert.match(
+            await must("git", ["-C", bare, "log", "--format=%s", "-1", branch]),
+            /^olimp: Four$/,
+        );
+    } finally {
+        rmSync(files.prView, { force: true });
+        rmSync(files.prUrl, { force: true });
+        await must("git", ["-C", bare, "update-ref", "refs/heads/main", main]);
+    }
+});
+
+test("a continuation that cannot read its pull request's state pushes to the thread's branch and warns in its log", async () => {
+    const { cfg, store } = await setup("echo change >> CHANGED.md; echo edited");
+    const first = await store.createTask({ repo: "demo", title: "One", body: "" });
+    await runTask(store, cfg, first);
+    const offline = script(
+        root,
+        `gh-offline-${n}`,
+        `[ "$1 $2" = "pr view" ] && { echo "error connecting to api.github.com" >&2; exit 1; }\nexec "${gh}" "$@"`,
+    );
+    const next = await store.createTask({ repo: "demo", title: "Two", body: "", thread: first.id });
+    await runTask(store, { ...cfg, gh: offline }, next);
+    const done = await store.task(next.id);
+    assert.equal(done?.status, "done", done?.error ?? "");
+    const branch = `olimp/${first.id}`;
+    assert.equal(done?.branch, branch);
+    assert.equal(done?.prUrl, "https://github.com/acme/demo/pull/7");
+    assert.match(
+        done?.log ?? "",
+        /OLIMP warning: could not check whether https:\/\/github.com\/acme\/demo\/pull\/7 is still open \(.*error connecting to api.github.com\)/,
+    );
+    assert.match(
+        await must("git", ["-C", bare, "log", "--format=%s", "-1", branch]),
+        /^olimp: Two$/,
     );
 });
 

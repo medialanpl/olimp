@@ -12,6 +12,7 @@ import type { WorktreeScript } from "./project.ts";
 import { isOlimpVariable } from "./sandbox.ts";
 import type { Repo, Store, WorkflowRun } from "./store.ts";
 import { closeTerminalsIn } from "./terminals.ts";
+import { branchOf } from "./thread-branch.ts";
 
 export interface Worktree {
     repo: Repo;
@@ -27,7 +28,7 @@ export interface Worktree {
     reused?: boolean;
 }
 
-export const branchOf = (id: string) => `olimp/${id}`;
+export { branchOf };
 
 export const OLIMP_DIR = ".olimp";
 
@@ -142,13 +143,17 @@ async function addWorktree(
                 : `${remote}${base ?? repo.defaultBranch}`;
         // A finished job's kept worktree, or one left by a crash, may still hold the branch. A
         // continuation stays in its thread's, with the person's terminals, dependencies and env
-        // files, when the branch only moves forward; otherwise the folder is made anew.
+        // files, when the branch only moves forward; otherwise the folder is made anew. The
+        // thread's folder on another branch (its pull request was merged) is made anew too.
         for (const kept of await worktreesOf(w.clone, dirname(w.tree))) {
-            if (kept.branch !== w.branch || kept.active) continue;
+            const same = kept.branch === w.branch;
+            if (kept.active || (!same && kept.path !== w.tree)) continue;
             const forward = ["-C", w.tree, "merge", "--ff-only", "-q", start];
-            if (continued && kept.path === w.tree && (await run("git", forward)).code === 0)
+            if (continued && same && kept.path === w.tree && (await run("git", forward)).code === 0)
                 return { ...w, reused: true };
-            await retireTree(repo, w.clone, kept);
+            const failed = await retireTree(repo, w.clone, kept);
+            if (failed && kept.path === w.tree)
+                throw new Error(`the worktree ${w.tree} could not be made anew: ${failed}`);
         }
         await must("git", [
             "-C",
