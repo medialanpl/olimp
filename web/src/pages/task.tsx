@@ -583,7 +583,7 @@ function TaskView({ id }: { id: string }) {
                     tab === "chat" && (
                         <Composer
                             last={last}
-                            pr={steps.findLast((step) => step.prUrl) ?? null}
+                            thread={steps}
                             base={project?.defaultBranch ?? null}
                         />
                     )

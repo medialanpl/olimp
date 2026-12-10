@@ -36,6 +36,7 @@ import {
 import { PUSH_REJECTED_PREFIX } from "./push-rejected.ts";
 import { type Pull, postReview, pullOf } from "./reviews.ts";
 import type { Store, Task, TaskStatus } from "./store.ts";
+import { threadBranch } from "./thread-branch.ts";
 import { totalUsage } from "./trace.ts";
 import { notifyJob } from "./webhooks.ts";
 import { runWorkflow, settleParent } from "./workflow-runner.ts";
@@ -152,11 +153,23 @@ const movedRequest = (
 // a second one.
 export async function runTask(store: Store, cfg: Config, task: Task): Promise<void> {
     let w: Worktree | null = null;
-    const claimed =
+    // The thread's branch is settled before the claim, so the step is stored on it from the start:
+    // a step cancelled or failed before its worktree must not point the thread elsewhere.
+    let thread: Task[] = [];
+    let unread: unknown = null;
+    try {
+        thread = task.thread ? await store.threadTasks(task.thread) : [];
+    } catch (error) {
+        unread = error;
+    }
+    const earlier = thread.filter((t) => t.id !== task.id && t.createdAt <= task.createdAt);
+    const branch =
         task.workspace === "branch" && task.branchName
             ? task.branchName
-            : branchOf(task.thread ?? task.id);
-    const job = await claim(store, "task", task.id, claimed);
+            : task.workspace === "worktree" && task.thread
+              ? threadBranch(task.thread, earlier)
+              : branchOf(task.thread ?? task.id);
+    const job = await claim(store, "task", task.id, branch);
     if (!job) return;
     // A subtask has a parent and no thread; the step that merges them has both.
     const parent = (task.parent && (await store.task(task.parent))) || null;
@@ -171,15 +184,8 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
     const token = task.dispatch ? issueToken(task.id) : null;
     let status: TaskStatus = "failed";
     try {
+        if (unread) throw unread;
         checkCancelled(job.signal);
-        const thread = task.thread ? await store.threadTasks(task.thread) : [];
-        const earlier = thread.filter((t) => t.id !== task.id && t.createdAt <= task.createdAt);
-        // A thread moves to a new branch once its pull request is merged; a continuation goes on
-        // with the branch its last step worked on.
-        const branch =
-            task.workspace === "worktree"
-                ? (earlier.findLast((t) => t.branch)?.branch ?? claimed)
-                : claimed;
         // A review reads its pull request as it is now and starts from its head.
         let pull: Pull | null = null;
         if (task.reviewPr !== null) {
@@ -191,6 +197,8 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
         const { existing, previous, moved } = thePr;
         let notice = thePr.notice;
         const workBranch = moved ? branchOf(task.id) : branch;
+        // Reading the pull request's state may take a while; a cancel meanwhile stops here.
+        checkCancelled(job.signal);
         // A thread works in one folder, named after its first task, because Claude keeps a session
         // by the folder it ran in. After a failed job (a push that failed) the clone's copy of the
         // branch may hold commits GitHub's lacks; only then does it win over GitHub's.
@@ -218,7 +226,7 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
                   );
         // The thread's worktree is this job's now; parked, nothing reclaims it meanwhile.
         if (task.thread) parked.add(task.thread);
-        if (w.branch !== claimed) await store.update(task.id, { branch: w.branch });
+        if (w.branch !== branch) await store.update(task.id, { branch: w.branch });
         await setUp(w);
         const issue = await issueOf(store, task);
         let extra = "";

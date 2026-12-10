@@ -12,6 +12,7 @@ import type { WorktreeScript } from "./project.ts";
 import { isOlimpVariable } from "./sandbox.ts";
 import type { Repo, Store, WorkflowRun } from "./store.ts";
 import { closeTerminalsIn } from "./terminals.ts";
+import { branchOf } from "./thread-branch.ts";
 
 export interface Worktree {
     repo: Repo;
@@ -27,7 +28,7 @@ export interface Worktree {
     reused?: boolean;
 }
 
-export const branchOf = (id: string) => `olimp/${id}`;
+export { branchOf };
 
 export const OLIMP_DIR = ".olimp";
 

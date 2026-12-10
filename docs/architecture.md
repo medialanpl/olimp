@@ -1054,7 +1054,10 @@ and its author. When it runs:
    resumes). Its prompt says the pull request was merged and the earlier commits are already in the
    default branch (after a close: that they stay on the old branch), its push opens a new pull
    request whose body says which one it follows, and its log notes the move. Later continuations
-   go on with the newest step's branch (`branch` of the thread's last task) and its pull request.
+   go on with the newest branch a step moved the thread to (`threadBranch` in
+   `src/thread-branch.ts`: a branch named after the step itself, stored only once its worktree was
+   open) and its pull request; the branch is settled before the claim, so a step cancelled or
+   failed before its worktree is stored on the thread's branch and moves nothing.
    When `gh` cannot tell (no login, no network), the continuation pushes to the thread's branch as
    before and its log ends with a warning. `GET /api/tasks/:id/pull-request` (MCP
    `olimp_get_task_pull_request`) gives the panel the newest pull request's state: the task page

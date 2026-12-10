@@ -53,6 +53,7 @@ import { prNumber } from "@/lib/reads";
 import type { AgentEvent, Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { isPushRejected } from "../../../src/push-rejected.ts";
+import { branchPr } from "../../../src/thread-branch.ts";
 
 export const isActive = (task: Task) => task.status === "queued" || task.status === "running";
 export const stepAnchor = (id: string) => `step-${id}`;
@@ -670,18 +671,17 @@ function useContinueTask(last: Task | undefined) {
 // branch was merged or closed, on a new branch from the default one with a new pull request.
 export function Composer({
     last,
-    pr,
+    thread,
     base,
 }: {
     last: Task;
-    // The thread's step with the newest pull request.
-    pr: Task | null;
+    thread: Task[];
     base: string | null;
 }) {
     const t = useTranslations("web");
-    // The runner moves only a worktree's thread, and only from the pull request of its branch.
-    const current =
-        pr?.prUrl && last.workspace === "worktree" && pr.branch === last.branch ? pr.prUrl : null;
+    // The runner moves only a worktree's thread, and only from the pull request of the thread's
+    // branch, whatever became of its last step (done, failed or cancelled).
+    const current = last.workspace === "worktree" ? branchPr(last.thread ?? last.id, thread) : null;
     const state = useThreadPr(last.id, current).data?.state;
     const moved = current && state && state !== "open" ? state : null;
     const navigate = useNavigate();

@@ -23,6 +23,7 @@ import { run } from "../proc.ts";
 import { projectAgent } from "../settings.ts";
 import type { Dispatch, Repo, Store, Task, User } from "../store.ts";
 import { closeOwnerTerminals } from "../terminals.ts";
+import { branchPr } from "../thread-branch.ts";
 import {
     attachmentsDir,
     attachmentType,
@@ -330,10 +331,12 @@ export async function tasksRoute(
         if (action === "thread" && method === "GET")
             return [200, await store.threadTasks(task.thread ?? task.id)];
         if (action === "pull-request" && method === "GET") {
-            // The thread's newest pull request: the one its next continuation pushes to while it
-            // is open, or follows with a new one once merged or closed.
-            const thread = await store.threadTasks(task.thread ?? task.id);
-            const url = thread.findLast((step) => step.prUrl)?.prUrl;
+            // The pull request of the thread's branch, which its next continuation pushes to
+            // while it is open or follows with a new one once merged or closed; else the newest.
+            const first = task.thread ?? task.id;
+            const thread = await store.threadTasks(first);
+            const url =
+                branchPr(first, thread) ?? thread.findLast((step) => step.prUrl)?.prUrl ?? null;
             if (!url) throw new HttpError(404, "task.noPullRequest", { task: id });
             return [200, { task: id, url, ...(await pullState(cfg, url)) }];
         }
