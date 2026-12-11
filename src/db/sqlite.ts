@@ -737,7 +737,7 @@ export class SqliteDatabase implements Database {
         this.db.prepare("UPDATE tasks SET dispatch_merge = ? WHERE id = ?").run(merge, parent);
     }
 
-    async startJob(kind: JobKind, id: string, branch: string): Promise<boolean> {
+    async startJob(kind: JobKind, id: string, branch: string | null): Promise<boolean> {
         const started = this.db
             .prepare(
                 `UPDATE ${jobTable(kind)} SET status = 'running', branch = ?, updated_at = ? ` +

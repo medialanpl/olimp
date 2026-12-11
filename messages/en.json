@@ -138,6 +138,7 @@
     },
     "workflow": {
         "invalidDefinition": "definition: expected an object with nodes and edges (lists).",
+        "invalidWorkspace": "workspace: expected one of {workspaces}.",
         "invalidEdge": "definition: every connection is an object with from (node.port) and to (a node id).",
         "unknownNodeType": "Node {node}: type \"{type}\" is not a node type of OLIMP.",
         "invalidField": "Node {node}: field {field} is missing or invalid.",
@@ -172,6 +173,7 @@
         "cycle": "Node {node} is on a cycle that no loop node limits, so the run could go on forever.",
         "unreachable": "Node {node} cannot be reached from the start node.",
         "nothingToRun": "Nothing reachable from the start does any work: add an agent, a check or another step.",
+        "scratchRepoNode": "Node {node} ({type}) needs the repository, and this workflow works in a scratch folder: remove the node or turn the scratch folder off.",
         "notFound": "Workflow {workflow} does not exist.",
         "inUse": "Workflow {workflow} is used by automations {automations}: change or delete them first."
     },
@@ -970,9 +972,11 @@
             "unsaved": "Unsaved changes",
             "save": "Save",
             "settings": "Workflow settings",
-            "settingsHint": "Description, templates, YAML and import",
+            "settingsHint": "Description, scratch folder, templates, YAML and import",
             "descriptionLabel": "Description",
             "descriptionPlaceholder": "What it does and when to use it",
+            "scratch": "Scratch folder instead of a worktree",
+            "scratchHint": "For a workflow that never touches the code: each run works in an empty folder kept for {days} days, with no branch, commit or worktree, so the project's kept worktrees stay. Git and GitHub steps are not allowed.",
             "copy": "Copy",
             "copied": "Copied",
             "importLabel": "Import YAML or JSON",
@@ -1014,7 +1018,8 @@
                 "joinWithoutFork": "No fork leads into join {node}.",
                 "cycle": "Node {node} is on a cycle that no loop node limits, so the run could go on forever.",
                 "unreachable": "Node {node} cannot be reached from the start node.",
-                "nothingToRun": "Nothing reachable from the start does any work: add an agent, a check or another step."
+                "nothingToRun": "Nothing reachable from the start does any work: add an agent, a check or another step.",
+                "scratchRepoNode": "Node {node} ({type}) needs the repository, and this workflow works in a scratch folder: remove the node or turn the scratch folder off."
             },
             "template": {
                 "quick-task": {

@@ -376,6 +376,41 @@ test("workflow files import as graphs: version 2, steps with a retry and skills"
     assert.throws(() => importWorkflow({ name: "x" }), /no nodes, steps or skills/);
 });
 
+test("a scratch workflow keeps its workspace and refuses the nodes that need the repository", () => {
+    const notes = chain(step("research", "Research"), {
+        id: "mail",
+        type: "notify.mail",
+        to: "a@b.pl",
+        body: "x",
+    });
+    assert.equal(parseDefinition({ ...notes, workspace: "scratch" }).workspace, "scratch");
+    // The default is written by leaving the field out.
+    assert.equal("workspace" in parseDefinition({ ...notes, workspace: "worktree" }), false);
+    assert.equal("workspace" in parseDefinition(notes), false);
+    fails({ ...notes, workspace: "tmp" }, "workflow.invalidWorkspace", {
+        workspaces: "worktree, scratch",
+    });
+    for (const node of [
+        { id: "save", type: "git.commit", message: "m" },
+        { id: "push", type: "git.push" },
+        { id: "pr", type: "github.draft-pr" },
+        { id: "say", type: "github.issue-comment", body: "hi" },
+    ])
+        fails(
+            { ...chain(step("a", "A"), node), workspace: "scratch" },
+            "workflow.scratchRepoNode",
+            {
+                node: node.id,
+                type: node.type,
+            },
+        );
+    // A sub-workflow follows its own setting, so a scratch workflow may call a code one.
+    const parent = chain(step("a", "A"), { id: "sub", type: "workflow", workflow: "0123456789ab" });
+    assert.equal(parseDefinition({ ...parent, workspace: "scratch" }).workspace, "scratch");
+    const imported = importWorkflow({ version: 2, name: "x", workspace: "scratch", ...notes });
+    assert.equal(parseDefinition(imported.definition).workspace, "scratch");
+});
+
 test("a definition saved before the graph editor reads as an equal graph", () => {
     const def = fromLegacy({
         start: "fix",

@@ -48,6 +48,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
@@ -60,6 +61,7 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import {
@@ -89,6 +91,7 @@ import { triggered } from "@/lib/shortcuts";
 import type { GraphNode, Issue, Workflow, WorkflowRun } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { NotFoundPage } from "@/pages/not-found";
+import { SCRATCH_KEEP_DAYS } from "../../../src/limits.ts";
 
 type Panel =
     | { kind: "node"; id: string }
@@ -258,11 +261,13 @@ function SimulationBar({
 function SettingsPanel({
     draft,
     onDescription,
+    onScratch,
     onReplace,
     onClose,
 }: {
     draft: Draft;
     onDescription: (text: string) => void;
+    onScratch: (on: boolean) => void;
     onReplace: (next: Pick<Draft, "name" | "description" | "definition">) => void;
     onClose: () => void;
 }) {
@@ -282,6 +287,21 @@ function SettingsPanel({
                     className="min-h-20"
                 />
             </Field>
+            <div className="space-y-2 rounded-xl border p-3">
+                <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="workflow-scratch">{t("workflows.scratch")}</Label>
+                    <Switch
+                        id="workflow-scratch"
+                        checked={draft.definition.workspace === "scratch"}
+                        onCheckedChange={onScratch}
+                    />
+                </div>
+                <Alert variant="info">
+                    <AlertDescription>
+                        {t("workflows.scratchHint", { days: SCRATCH_KEEP_DAYS })}
+                    </AlertDescription>
+                </Alert>
+            </div>
             <section className="space-y-2">
                 <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                     {t("workflows.templates")}
@@ -962,6 +982,17 @@ function Editor({ initial, saved }: { initial: Draft; saved: Workflow | null }) 
                                     draft={draft}
                                     onDescription={(description) =>
                                         setDraft((d) => ({ ...d, description }))
+                                    }
+                                    onScratch={(on) =>
+                                        setDraft((d) => {
+                                            const { workspace: _, ...rest } = d.definition;
+                                            return {
+                                                ...d,
+                                                definition: on
+                                                    ? { ...rest, workspace: "scratch" }
+                                                    : rest,
+                                            };
+                                        })
                                     }
                                     onReplace={replace}
                                     onClose={() => setPanel(null)}

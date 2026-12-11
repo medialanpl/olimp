@@ -611,7 +611,7 @@ export interface Database {
     // `skip` leaves out jobs already taken and jobs of projects that are busy.
     nextJob(skip?: { ids: string[]; repos: string[] }): Promise<Job | undefined>;
     // Marks a queued job running on `branch`; false when it is no longer queued (cancelled).
-    startJob(kind: JobKind, id: string, branch: string): Promise<boolean>;
+    startJob(kind: JobKind, id: string, branch: string | null): Promise<boolean>;
     // Cancels a job that is still queued; false when it is not.
     cancelQueued(kind: JobKind, id: string, error: string): Promise<boolean>;
     update(id: string, patch: TaskPatch): Promise<void>;

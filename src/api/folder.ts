@@ -5,13 +5,13 @@ import { folderFile, folderFileHeaders, folderFiles } from "../folder-files.ts";
 import { FileBody, HttpError } from "../http.ts";
 import { FOLDER_FILE_MAX, PATH_MAX } from "../limits.ts";
 import type { Store } from "../store.ts";
-import { jobFolder, runFolder } from "../worktrees.ts";
+import { jobFolder, runWorkFolder } from "../worktrees.ts";
 import { type Answer, filePath, repoOf } from "./shared.ts";
 
 const ROUTE = /^\/api\/(tasks|workflow-runs)\/([0-9a-f]{12})\/folder(?:\/(.*))?$/;
 
-// Where a task or a run works: its worktree while it is there, or the project's folder. Null once
-// the folder is gone.
+// Where a task or a run works: its worktree (a scratch run's folder) while it is there, or the
+// project's folder. Null once the folder is gone.
 async function folderOf(store: Store, cfg: Config, kind: string, id: string) {
     if (kind === "tasks") {
         const task = await store.task(id);
@@ -21,7 +21,7 @@ async function folderOf(store: Store, cfg: Config, kind: string, id: string) {
     }
     const run = await store.run(id);
     if (!run) throw new HttpError(404, "run.notFound", { run: id });
-    return jobFolder(cfg, await repoOf(store, run.repo), runFolder(run));
+    return runWorkFolder(cfg, await repoOf(store, run.repo), run);
 }
 
 // The path after /folder/, each part as the address encodes it, so an HTML report's relative

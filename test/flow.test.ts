@@ -9,10 +9,12 @@ import {
     symlinkSync,
     writeFileSync,
 } from "node:fs";
+import type { IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, mock, test } from "node:test";
 import { LOGIN_FILES } from "../src/agents.ts";
+import { folderRoute } from "../src/api/folder.ts";
 import { registerRepo, repoDir } from "../src/clones.ts";
 import { type Config, loadConfig, resolveBin } from "../src/config.ts";
 import { pollIssues } from "../src/issues.ts";
@@ -42,7 +44,7 @@ import {
     runWorkflow,
 } from "../src/workflow-runner.ts";
 import { parseDefinition } from "../src/workflows.ts";
-import { projectWorktrees, removeProjectWorktree } from "../src/worktrees.ts";
+import { projectWorktrees, removeProjectWorktree, sweepScratch } from "../src/worktrees.ts";
 import {
     bareRepo,
     chain,
@@ -1655,6 +1657,123 @@ test("a gate parks the run with its worktree until someone answers, then the run
     const file = await run("git", ["-C", bare, "show", `olimp/${queued.id}:CHANGED.md`]);
     assert.equal(file.stdout, "change\n");
     assert.equal(existsSync(join(home, "worktrees", queued.id)), false);
+});
+
+test("a scratch run works in its own folder, takes no worktree and resumes there after a gate", async () => {
+    const s = await setup(`case "$2" in
+  *Note*) pwd >> where.txt; ls -a > seen.txt; echo noted ;;
+  *Edit*) echo change > CHANGED.md; echo edited ;;
+  *) echo idle ;;
+esac`);
+    const { cfg, store, home } = s;
+    await store.setRepoSettings("demo", { ...noSettings(), keepWorktrees: 1 });
+    // A code task's kept worktree, which the scratch run must leave alone.
+    const task = await store.createTask({ repo: "demo", title: "Edit", body: "" });
+    await runTask(store, cfg, task);
+    const repo = (await store.repo("demo")) as Repo;
+    const before = (await projectWorktrees(cfg, repo)).map((t) => t.id);
+    assert.deepEqual(before, [task.id]);
+    const sub = await store.createWorkflow({
+        name: "Code",
+        repo: "demo",
+        definition: parseDefinition(chain(step("edit", "Edit"))),
+    });
+    const workflow = await store.createWorkflow({
+        name: "Campaign",
+        repo: "demo",
+        definition: parseDefinition({
+            nodes: withStart(
+                step("first", "Note"),
+                { id: "gate", type: "gate.human", message: "Send?" },
+                step("second", "Note"),
+                { id: "code", type: "workflow", workflow: sub.id },
+            ),
+            edges: edges(
+                ["start.next", "first"],
+                ["first.done", "gate"],
+                ["gate.approve", "second"],
+                ["second.done", "code"],
+            ),
+            workspace: "scratch",
+        }),
+    });
+    assert.equal(workflow.definition.workspace, "scratch");
+    const queued = await store.createRun(workflow);
+    await runWorkflow(store, cfg, queued);
+    const waiting = await again(store, queued.id);
+    assert.equal(waiting.status, "waiting", waiting.error ?? "");
+    assert.equal(waiting.branch, null);
+    const folder = join(home, "scratch", queued.id);
+    assert.equal(readFileSync(join(folder, "where.txt"), "utf8").trim(), folder);
+    // The agent had its .olimp/ there; it goes after the step.
+    assert.match(readFileSync(join(folder, "seen.txt"), "utf8"), /^\.olimp$/m);
+    assert.equal(existsSync(join(folder, ".olimp")), false);
+    assert.equal(existsSync(join(home, "worktrees", queued.id)), false);
+    // The Files tab lists the parked run's folder.
+    const listing = (await folderRoute(
+        store,
+        cfg,
+        { method: "GET" } as IncomingMessage,
+        `/api/workflow-runs/${queued.id}/folder`,
+    )) as [number, { present: boolean; files: { path: string }[] }];
+    assert.equal(listing[1].present, true);
+    assert.ok(listing[1].files.some((f) => f.path === "where.txt"));
+    // Its folder is neither swept while it waits nor a worktree.
+    assert.deepEqual(
+        await sweepScratch(store, join(home, "scratch"), Date.now() + 30 * 86_400_000),
+        [],
+    );
+    assert.deepEqual(
+        (await projectWorktrees(cfg, repo)).map((t) => t.id),
+        before,
+    );
+
+    assert.equal(await answerRun(store, waiting, "approve", null, null), true);
+    await runWorkflow(store, cfg, await again(store, queued.id));
+    const parked = await again(store, queued.id);
+    assert.equal(parked.status, "waiting", parked.error ?? "");
+    assert.deepEqual(readFileSync(join(folder, "where.txt"), "utf8").split("\n"), [
+        folder,
+        folder,
+        "",
+    ]);
+    // The sub-workflow is a code one: a worktree on its own branch from the default branch.
+    const [child] = parked.state?.wait?.children ?? [];
+    const subRun = await again(store, child?.id ?? "");
+    await runWorkflow(store, cfg, subRun);
+    const subDone = await again(store, subRun.id);
+    assert.equal(subDone.status, "done", subDone.error ?? "");
+    assert.equal(subDone.branch, `olimp/${subRun.id}`);
+    await runWorkflow(store, cfg, await again(store, queued.id));
+    const done = await again(store, queued.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    assert.deepEqual(
+        done.steps.map((step) => [step.node, step.status]),
+        [
+            ["first", "done"],
+            ["gate", "done"],
+            ["second", "done"],
+            ["code", "done"],
+        ],
+    );
+    // Nothing of the scratch run reached git; its folder stays for the Files tab, by its own age.
+    assert.equal(await branchOnRemote(queued.id), false);
+    const clone = repoDir(cfg, repo);
+    const branches = await run("git", ["-C", clone, "branch", "--list", `olimp/${queued.id}`]);
+    assert.equal(branches.stdout.trim(), "");
+    assert.ok(existsSync(join(folder, "where.txt")));
+    assert.equal(existsSync(join(folder, ".olimp")), false);
+    // keepWorktrees counts the code jobs only: the sub-run's worktree is the one kept now.
+    assert.deepEqual(
+        (await projectWorktrees(cfg, repo)).map((t) => t.id),
+        [subRun.id],
+    );
+    assert.deepEqual(await sweepScratch(store, join(home, "scratch")), []);
+    assert.deepEqual(
+        await sweepScratch(store, join(home, "scratch"), Date.now() + 8 * 86_400_000),
+        [queued.id],
+    );
+    assert.equal(existsSync(folder), false);
 });
 
 test("a question that nobody answers in time leaves by its timeout port", async () => {

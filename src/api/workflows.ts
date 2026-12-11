@@ -14,7 +14,7 @@ import type { Store, User, WorkflowInput } from "../store.ts";
 import { buildWorkflow } from "../workflow-builder.ts";
 import { answerRun, cancelWaitingRun, resumeFailedRun } from "../workflow-runner.ts";
 import { type Definition, parseDefinition } from "../workflows.ts";
-import { folderImage, jobFolder, runFolder } from "../worktrees.ts";
+import { folderImage, runWorkFolder } from "../worktrees.ts";
 import {
     type Answer,
     cancel,
@@ -165,7 +165,7 @@ export async function workflowsRoute(
         if (action === "image" && method === "GET") {
             const file = filePath(url.searchParams.get("path") ?? "");
             const repo = await store.repo(found.repo);
-            const folder = repo ? jobFolder(cfg, repo, runFolder(found)) : null;
+            const folder = repo ? runWorkFolder(cfg, repo, found) : null;
             const image = folder ? await folderImage(folder, file) : null;
             if (!image)
                 throw new HttpError(404, "run.imageNotFound", {

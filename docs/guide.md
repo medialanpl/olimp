@@ -233,7 +233,7 @@ curl -s localhost:4850/api/tasks
 | `PATCH /api/automations/:id` `{…any of the above}` | change, e.g. `{"enabled": false}`; `"skill": null` removes the skill; `"condition": null` or `""` removes the condition (anyone may); `workflow` switches to a workflow, `"workflow": null` back to a template |
 | `DELETE /api/automations/:id` | delete (its tasks and runs keep the `automation` id); a project's built-in memory upkeep (`builtin`: `weave` or `lint`) is refused with `automation.builtin`, as is renaming or moving it, but it can be turned off or rescheduled |
 | `POST /api/automations/:id/run` | queue its task or workflow run now |
-| `GET /api/workflows`, `POST /api/workflows` `{name, description?, repo, definition}` | list, create |
+| `GET /api/workflows`, `POST /api/workflows` `{name, description?, repo, definition}` | list, create; `definition.workspace` `scratch` runs it in a scratch folder instead of a worktree (see [Scratch folder](#scratch-folder)), refused with `workflow.scratchRepoNode` while it has a `git.*` or `github.*` node, `workflow.invalidWorkspace` for another value |
 | `POST /api/workflows/build` `{repo, request}` | the project's agent plans a workflow from the request: `{name, description, definition}`, not saved; `workflow.buildFailed` when it could not |
 | `GET`, `PATCH`, `DELETE /api/workflows/:id` | read, change (any of the fields), delete (refused with `workflow.inUse` while an automation uses it) |
 | `POST /api/workflows/:id/run` `{input?, title?}` | queue a run now; `input` is the request every agent step reads after its own instructions, `title` names the run in lists and notifications instead of the workflow's name |
@@ -526,6 +526,8 @@ edit, built-in templates, YAML export and import (also of the older lists of `st
 and "Build from a description", where the project's agent plans the steps. The run's worktree does not
 stay for good (the project keeps only its last finished ones), so a workflow that should keep its
 change commits it with `git.commit` or `github.draft-pr`, as every built-in template does.
+A workflow that never touches the code can work in a scratch folder instead (see
+[Scratch folder](#scratch-folder)).
 
 ```sh
 curl -s -X POST localhost:4850/api/workflows -H 'content-type: application/json' -d '{
@@ -609,6 +611,26 @@ name nodes, at most 50 nodes. Definitions saved before the graph editor are read
 A run copies the workflow's name, repository and definition when it is queued, so editing or
 deleting the workflow does not change runs already queued. Tasks and workflow runs share one
 queue: oldest first.
+
+#### Scratch folder
+
+A workflow whose runs never touch the code (research, mail drafts and campaigns, reports, an
+hourly inbox check) says so with `"workspace": "scratch"` in its definition, or the switch
+*Scratch folder instead of a worktree* in the editor's settings. Each run then works in an empty
+folder of its own, `OLIMP_HOME/scratch/<run id>` (a continuation in its thread's), instead of a
+worktree:
+
+- it is not a git checkout: no branch, nothing is committed or pushed, no setup or cleanup scripts
+  run, and the workflow is refused when saved while it has a `git.*` or `github.*` node
+  (`workflow.scratchRepoNode`); an `if` on the changes sees none;
+- it is not a worktree, so it never counts against `keepWorktrees` and the project's kept
+  worktrees (a code task's screenshots) stay; the folder of a finished run stays 7 days for the
+  *Files* tab and `GET /api/workflow-runs/:id/folder`, then goes, and a run parked at a gate, a
+  question or its subtasks keeps it until it goes on;
+- agent steps get the project's integrations, secrets, skills, memory and instructions as in a
+  worktree, and checks run there with the project's secrets;
+- a sub-workflow follows its own workflow's setting: a code workflow called from a scratch run gets
+  a worktree from the default branch, as do a fork's and a dispatch node's subtasks.
 
 ### Runs an agent queues
 
@@ -988,7 +1010,7 @@ that open large, Markdown as a document, HTML in a frame, a PDF in the browser's
 JSON as code, anything else to download. `GET /api/{tasks,workflow-runs}/:id/folder` lists them
 (`olimp_list_task_folder`, `olimp_list_workflow_run_folder`) and `…/folder/<path>` reads one
 (`olimp_get_task_folder_file`, `olimp_get_workflow_run_folder_file`). The folder is the job's
-worktree, or the project's folder for a job that works there; its files are there while it is:
+worktree (a scratch run's folder), or the project's folder for a job that works there; its files are there while it is:
 once the worktree is removed the list says `present: false` and the panel says so.
 
 Agents write that folder, so a file is read by its real path inside it (a link that leads out of

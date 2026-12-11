@@ -20,7 +20,7 @@ import {
     writeTerminal,
 } from "../terminals.ts";
 import { agentHome, TOKEN_FILE } from "../users.ts";
-import { jobFolder, runFolder } from "../worktrees.ts";
+import { jobFolder, runFolder, runWorkFolder } from "../worktrees.ts";
 import type { Answer } from "./shared.ts";
 
 const ROUTE =
@@ -34,12 +34,12 @@ async function ownerOf(store: Store, kind: string, id: string) {
         if (!task) throw new HttpError(404, "task.notFound", { task: id });
         const thread = task.thread ?? task.id;
         const tree = task.workspace === "worktree" ? thread : null;
-        return { owner: `task:${thread}`, repoId: task.repo, tree, thread };
+        return { owner: `task:${thread}`, repoId: task.repo, tree, thread, run: null };
     }
     const run = await store.run(id);
     if (!run) throw new HttpError(404, "run.notFound", { run: id });
     const folder = runFolder(run);
-    return { owner: `run:${folder}`, repoId: run.repo, tree: folder, thread: null };
+    return { owner: `run:${folder}`, repoId: run.repo, tree: folder, thread: null, run };
 }
 
 // The line that resumes the thread's last Claude session by hand, on the login it ran on; a
@@ -84,10 +84,10 @@ export async function terminalsRoute(
     if (!match) return undefined;
     const [, kind = "", id = "", sub, action] = match;
     const method = req.method;
-    const { owner, repoId, tree, thread } = await ownerOf(store, kind, id);
+    const { owner, repoId, tree, thread, run } = await ownerOf(store, kind, id);
     const repo = await store.repo(repoId);
     if (!repo) throw new HttpError(404, "repo.notRegistered", { repo: repoId });
-    const folder = jobFolder(cfg, repo, tree);
+    const folder = run ? runWorkFolder(cfg, repo, run) : jobFolder(cfg, repo, tree);
     if (!sub) {
         if (method === "GET") {
             const pty = await loadPty();

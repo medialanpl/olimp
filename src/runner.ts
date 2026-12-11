@@ -39,6 +39,7 @@ import type { Store, Task, TaskStatus } from "./store.ts";
 import { threadBranch } from "./thread-branch.ts";
 import { totalUsage } from "./trace.ts";
 import { notifyJob } from "./webhooks.ts";
+import { isScratch } from "./workflow-graph.ts";
 import { runWorkflow, settleParent } from "./workflow-runner.ts";
 import {
     branchOf,
@@ -178,6 +179,8 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
     // A workflow run's fork or dispatch node: its branch starts from the run's, and a reviewer
     // commits nothing.
     const parentRun = (task.parentRun && (await store.run(task.parentRun))) || null;
+    // A scratch run has no branch: its subtasks start from the default branch.
+    const branchedRun = parentRun && !isScratch(parentRun.definition) ? parentRun : null;
     const review = Boolean(
         parentRun?.state?.wait?.children?.some((c) => c.id === task.id && c.review),
     );
@@ -213,10 +216,10 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
                       task.thread !== null,
                       subtask
                           ? parent.branch
-                          : parentRun
-                            ? (parentRun.branch ?? branchOf(parentRun.id))
+                          : branchedRun
+                            ? (branchedRun.branch ?? branchOf(branchedRun.id))
                             : (pull?.headRefName ?? null),
-                      parentRun !== null || (!pull && earlier.at(-1)?.status === "failed"),
+                      branchedRun !== null || (!pull && earlier.at(-1)?.status === "failed"),
                   )
                 : await openCheckout(
                       store,

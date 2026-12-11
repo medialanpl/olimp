@@ -138,6 +138,7 @@
     },
     "workflow": {
         "invalidDefinition": "definition: oczekiwano obiektu z nodes i edges (listy).",
+        "invalidWorkspace": "workspace: oczekiwano jednej z wartości {workspaces}.",
         "invalidEdge": "definition: każde połączenie to obiekt z from (węzeł.port) i to (id węzła).",
         "unknownNodeType": "Węzeł {node}: typ \"{type}\" nie jest typem węzła OLIMP-a.",
         "invalidField": "Węzeł {node}: brak pola {field} albo ma niepoprawną wartość.",
@@ -172,6 +173,7 @@
         "cycle": "Węzeł {node} leży na cyklu, którego nie ogranicza żaden węzeł pętli, więc run mógłby się nie skończyć.",
         "unreachable": "Węzła {node} nie da się osiągnąć ze startu.",
         "nothingToRun": "Nic osiągalnego ze startu nie wykonuje pracy: dodaj agenta, sprawdzenie albo inny krok.",
+        "scratchRepoNode": "Węzeł {node} ({type}) potrzebuje repozytorium, a ten workflow pracuje w folderze roboczym: usuń węzeł albo wyłącz folder roboczy.",
         "notFound": "Workflow {workflow} nie istnieje.",
         "inUse": "Workflow {workflow} jest używany przez automatyzacje {automations}: najpierw je zmień albo usuń."
     },
@@ -970,9 +972,11 @@
             "unsaved": "Niezapisane zmiany",
             "save": "Zapisz",
             "settings": "Ustawienia workflow",
-            "settingsHint": "Opis, szablony, YAML i import",
+            "settingsHint": "Opis, folder roboczy, szablony, YAML i import",
             "descriptionLabel": "Opis",
             "descriptionPlaceholder": "Co robi i kiedy go użyć",
+            "scratch": "Folder roboczy zamiast worktree",
+            "scratchHint": "Dla workflow, który nie rusza kodu: każdy przebieg pracuje w pustym folderze trzymanym przez {days} dni, bez gałęzi, commitów i worktree, więc zachowane worktree projektu zostają. Kroki git i GitHub są niedozwolone.",
             "copy": "Kopiuj",
             "copied": "Skopiowano",
             "importLabel": "Importuj YAML albo JSON",
@@ -1014,7 +1018,8 @@
                 "joinWithoutFork": "Do złączenia {node} nie prowadzi żadne rozgałęzienie.",
                 "cycle": "Węzeł {node} leży na cyklu, którego nie ogranicza żaden węzeł pętli, więc run mógłby się nie skończyć.",
                 "unreachable": "Węzła {node} nie da się osiągnąć ze startu.",
-                "nothingToRun": "Nic osiągalnego ze startu nie wykonuje pracy: dodaj agenta, sprawdzenie albo inny krok."
+                "nothingToRun": "Nic osiągalnego ze startu nie wykonuje pracy: dodaj agenta, sprawdzenie albo inny krok.",
+                "scratchRepoNode": "Węzeł {node} ({type}) potrzebuje repozytorium, a ten workflow pracuje w folderze roboczym: usuń węzeł albo wyłącz folder roboczy."
             },
             "template": {
                 "quick-task": {

@@ -18,6 +18,7 @@ import {
     forkShape,
     type GraphNode,
     isFailurePort,
+    isScratch,
     labelOf,
     mentionsTask,
     type NodeOf,
@@ -55,6 +56,7 @@ import {
 } from "./workflow-nodes.ts";
 import {
     branchOf,
+    openScratch,
     openWorktree,
     releaseWorktree,
     reopenWorktree,
@@ -545,15 +547,17 @@ const record = (state: RunState, transitions: Transition[]) => {
     state.transitions = state.transitions.slice(-TRANSITIONS_MAX);
 };
 
-// Walks the graph in one worktree, so every step sees the changes of the steps before it. A node
-// that waits parks the run: it gives its worker slot back and keeps its worktree, and an answer,
-// CI or its subtasks queue it again, to go on from that node.
+// Walks the graph in one worktree (or a scratch run's folder), so every step sees the changes of
+// the steps before it. A node that waits parks the run: it gives its worker slot back and keeps
+// its folder, and an answer, CI or its subtasks queue it again, to go on from that node.
 export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): Promise<void> {
     // A continuation works in its thread's worktree, on the branch of the thread's first run.
     const folder = runFolder(wr);
-    const job = await claim(store, "run", wr.id, wr.branch ?? branchOf(folder));
-    if (!job) return;
     const def = wr.definition;
+    // A scratch run has no branch: nothing is committed or pushed.
+    const scratch = isScratch(def);
+    const job = await claim(store, "run", wr.id, scratch ? null : (wr.branch ?? branchOf(folder)));
+    if (!job) return;
     const state = wr.state ?? newState();
     const steps = [...wr.steps];
     let w: Worktree | null = null;
@@ -567,10 +571,13 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
         else if (state.resumeAt) {
             w = await reopenWorktree(store, cfg, wr, true);
             await setUp(w);
-        } else {
-            // A sub-workflow of another repository starts from that repository's default branch.
+        } else if (scratch) w = await openScratch(store, cfg, wr.repo, folder);
+        else {
+            // A sub-workflow of another repository, or of a scratch run, which has no branch,
+            // starts from the repository's default branch.
             const found = wr.parentRun ? await store.run(wr.parentRun) : undefined;
-            const parent = found?.repo === wr.repo ? found : undefined;
+            const parent =
+                found?.repo === wr.repo && !isScratch(found.definition) ? found : undefined;
             w = await openWorktree(
                 store,
                 cfg,
