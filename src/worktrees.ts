@@ -1,4 +1,13 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+    appendFileSync,
+    existsSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    utimesSync,
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { seedLocalLayer } from "./agent-config.ts";
 import { ensureClone, inClone, isGitFolder, pushRemote, repoDir } from "./clones.ts";
@@ -6,13 +15,14 @@ import type { Config } from "./config.ts";
 import { folderFile } from "./folder-files.ts";
 import { HttpError } from "./http.ts";
 import { isActive } from "./jobs.ts";
-import { RUN_IMAGE_MAX, SCRIPT_TIMEOUT_DEFAULT_S } from "./limits.ts";
+import { RUN_IMAGE_MAX, SCRATCH_KEEP_DAYS, SCRIPT_TIMEOUT_DEFAULT_S } from "./limits.ts";
 import { must, run } from "./proc.ts";
 import type { WorktreeScript } from "./project.ts";
 import { isOlimpVariable } from "./sandbox.ts";
 import type { Repo, Store, WorkflowRun } from "./store.ts";
 import { closeTerminalsIn } from "./terminals.ts";
 import { branchOf } from "./thread-branch.ts";
+import { isScratch } from "./workflow-graph.ts";
 
 export interface Worktree {
     repo: Repo;
@@ -26,6 +36,8 @@ export interface Worktree {
     commits: boolean;
     // A continuation's kept worktree, already set up.
     reused?: boolean;
+    // A scratch folder under OLIMP_HOME, not a checkout: no branch, nothing committed.
+    scratch?: boolean;
 }
 
 export { branchOf };
@@ -253,6 +265,7 @@ export async function treeSize(path: string): Promise<number | null> {
 
 // A project may keep its last finished worktrees; the oldest beyond that go.
 export async function releaseWorktree(store: Store, w: Worktree) {
+    if (w.scratch) return releaseScratch(store, w);
     const repo = (await store.repo(w.repo.id)) ?? w.repo;
     const keep = repo.settings.keepWorktrees;
     if (w.inPlace || !keep) return removeWorktree({ ...w, repo });
@@ -312,7 +325,7 @@ async function runScripts(
 
 // The worktree lifecycle, after creation: what a fresh checkout needs before the agent.
 export async function setUp(w: Worktree): Promise<void> {
-    if (w.inPlace) return;
+    if (w.inPlace || w.scratch) return;
     await seedLocalLayer(w.clone, w.tree);
     if (w.reused) return;
     const failed = await runScripts(w.repo.settings.worktreeScripts.afterCreate, w.clone, {
@@ -372,6 +385,65 @@ export async function openOlimpDir(tree: string): Promise<void> {
 // A run works in its thread's folder, named after the thread's first run.
 export const runFolder = (run: Pick<WorkflowRun, "id" | "thread">) => run.thread ?? run.id;
 
+// Scratch folders of runs whose workflow does not touch the code, one per run's thread. They are
+// not worktrees: no branch, no clone involved, and they never count against keepWorktrees.
+export const scratchDir = (cfg: Pick<Config, "home">) => join(cfg.home, "scratch");
+
+const SCRATCH_KEEP_MS = SCRATCH_KEEP_DAYS * 24 * 60 * 60 * 1000;
+
+// A new run gets an empty folder; a continuation of its thread, or a parked run, the one it left.
+export async function openScratch(
+    store: Store,
+    cfg: Config,
+    repoId: string,
+    folder: string,
+): Promise<Worktree> {
+    const repo = await store.repo(repoId);
+    if (!repo) throw new Error(`repository ${repoId} is not registered`);
+    const tree = join(scratchDir(cfg), folder);
+    const reused = existsSync(tree);
+    if (reused) rmSync(join(tree, OLIMP_DIR), { recursive: true, force: true });
+    mkdirSync(tree, { recursive: true });
+    const clone = repoDir(cfg, repo);
+    // The project's personal agent settings (git-ignored there) apply here as in a worktree.
+    if (!reused && isGitFolder(clone)) await seedLocalLayer(clone, tree);
+    return { repo, clone, tree, branch: "", inPlace: false, commits: false, scratch: true, reused };
+}
+
+// The folder stays for the Files tab; its own retention, by age, removes the old ones.
+async function releaseScratch(store: Store, w: Worktree) {
+    rmSync(join(w.tree, OLIMP_DIR), { recursive: true, force: true });
+    if (existsSync(w.tree)) {
+        const now = new Date();
+        utimesSync(w.tree, now, now);
+    }
+    await sweepScratch(store, dirname(w.tree));
+}
+
+// Removes the scratch folders that ended more than SCRATCH_KEEP_DAYS ago, but never one of a job
+// that runs or a run that waits (parked, or waiting in the database after a restart).
+export async function sweepScratch(store: Store, dir: string, now = Date.now()): Promise<string[]> {
+    if (!existsSync(dir)) return [];
+    const waiting = new Set((await store.waitingRuns()).map(runFolder));
+    const gone: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isDirectory() || isActive(entry.name) || waiting.has(entry.name)) continue;
+        const path = join(dir, entry.name);
+        if (now - statSync(path).mtimeMs < SCRATCH_KEEP_MS) continue;
+        closeTerminalsIn(path);
+        rmSync(path, { recursive: true, force: true });
+        gone.push(entry.name);
+    }
+    return gone;
+}
+
+// Where a run works: its scratch folder or its worktree, null once it is gone.
+export function runWorkFolder(cfg: Config, repo: Repo, run: WorkflowRun): string | null {
+    if (!isScratch(run.definition)) return jobFolder(cfg, repo, runFolder(run));
+    const folder = join(scratchDir(cfg), runFolder(run));
+    return existsSync(folder) ? folder : null;
+}
+
 // A job's folder: its worktree while it is there, or the project's folder for a job that works
 // in it (in a folder without git, or a task in the checkout).
 export function jobFolder(cfg: Config, repo: Repo, tree: string | null): string | null {
@@ -399,6 +471,12 @@ export async function reopenWorktree(
     wr: WorkflowRun,
     restore = false,
 ): Promise<Worktree> {
+    if (isScratch(wr.definition)) {
+        const tree = join(scratchDir(cfg), runFolder(wr));
+        if (!existsSync(tree) && !restore)
+            throw new Error("the run's scratch folder is gone, so the run cannot go on");
+        return openScratch(store, cfg, wr.repo, runFolder(wr));
+    }
     const repo = await store.repo(wr.repo);
     if (!repo) throw new Error(`repository ${wr.repo} is not registered`);
     const clone = repoDir(cfg, repo);

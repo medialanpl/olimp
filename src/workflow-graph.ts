@@ -256,12 +256,26 @@ export interface Point {
     y: number;
 }
 
+// Where a run works: a worktree of the project's repository (the default), or a fresh scratch
+// folder under OLIMP_HOME for a workflow that never touches the code (no branch, no commit).
+export const WORKSPACES = ["worktree", "scratch"] as const;
+export type Workspace = (typeof WORKSPACES)[number];
+
 export interface Definition {
     nodes: GraphNode[];
     edges: Edge[];
     // Where the editor drew the nodes; the engine never reads it.
     layout?: Record<string, Point>;
+    // Absent is a worktree.
+    workspace?: "scratch";
 }
+
+export const isScratch = (def: Pick<Definition, "workspace"> | null | undefined) =>
+    def?.workspace === "scratch";
+
+// Nodes that need the repository's checkout and branch, which a scratch run has not.
+export const needsRepository = (node: Pick<GraphNode, "type">) =>
+    node.type.startsWith("git.") || node.type.startsWith("github.");
 
 export const edgeKey = (node: string, port: string) => `${node}.${port}`;
 
@@ -594,6 +608,11 @@ export function graphIssues(def: Definition): Issue[] {
         ...cycleIssues(def),
         ...reachIssues(def),
         ...def.nodes.flatMap((node) => refIssues(node, known)),
+        ...(isScratch(def)
+            ? def.nodes
+                  .filter(needsRepository)
+                  .map((node) => problem("scratchRepoNode", { node: node.id, type: node.type }))
+            : []),
     ];
 }
 
@@ -821,7 +840,13 @@ function importGraph(graph: Record<string, unknown>): unknown {
         return { from: from.includes(".") ? from : edgeKey(from, firstPort(from)), to };
     });
     const layout = asRecord(graph.layout);
-    return { nodes, edges, ...(layout && { layout }) };
+    const workspace = graph.workspace;
+    return {
+        nodes,
+        edges,
+        ...(layout && { layout }),
+        ...(workspace !== undefined && { workspace }),
+    };
 }
 
 // A list of steps, one after another: a check that may retry gets a loop node between its fail

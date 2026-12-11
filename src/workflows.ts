@@ -33,6 +33,8 @@ import {
     VERDICT,
     WAIT_MAX_MS,
     WAIT_MIN_MS,
+    WORKSPACES,
+    type Workspace,
 } from "./workflow-graph.ts";
 
 export type { Definition, GraphNode, NodeType } from "./workflow-graph.ts";
@@ -412,7 +414,17 @@ export function parseDefinition(value: unknown): Definition {
         return { from: e.from, to: e.to };
     });
     const layout = parseLayout(value.layout, new Set(nodes.map((n) => n.id)));
-    const definition: Definition = { nodes, edges, ...(layout && { layout }) };
+    const workspace = value.workspace ?? "worktree";
+    if (!WORKSPACES.includes(workspace as Workspace))
+        throw new DefinitionError("workflow.invalidWorkspace", {
+            workspaces: WORKSPACES.join(", "),
+        });
+    const definition: Definition = {
+        nodes,
+        edges,
+        ...(layout && { layout }),
+        ...(workspace === "scratch" && { workspace }),
+    };
     const [first] = graphIssues(definition);
     if (first) throw new DefinitionError(`workflow.${first.code}` as MessageKey, first.params);
     return definition;

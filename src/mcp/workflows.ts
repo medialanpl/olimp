@@ -11,7 +11,7 @@ import {
     WORKFLOW_DESCRIPTION_MAX,
 } from "../limits.ts";
 import { EVENT_RETENTION_DAYS } from "../trace.ts";
-import { NODE_ID } from "../workflow-graph.ts";
+import { NODE_ID, WORKSPACES } from "../workflow-graph.ts";
 import {
     type Call,
     changesNote,
@@ -81,6 +81,17 @@ const definition = z
                     "an earlier node's output as {{nodes.<id>.<output>}}.",
             ),
         layout: canvas.optional(),
+        workspace: z
+            .enum(WORKSPACES)
+            .optional()
+            .describe(
+                "Where its runs work: worktree (the default), a git worktree of the repository " +
+                    "on a branch of its own; or scratch, an empty folder under OLIMP_HOME for " +
+                    "a workflow that never touches the code (research, mail, reports): no branch, " +
+                    "no commit, no git.* or github.* nodes, the project's kept worktrees stay. " +
+                    "Agent steps get the project's integrations, secrets, skills and memory either " +
+                    "way, and the run's files show in its Files tab.",
+            ),
     })
     .describe("The workflow as a graph of nodes and edges");
 
@@ -102,8 +113,9 @@ export function registerWorkflowTools(
         {
             description:
                 "Create a workflow: a graph of agents, checks, conditions, loops, gates, " +
-                "subtasks and git/GitHub steps that runs in one worktree on one branch, each " +
-                "step seeing the changes of the steps before it.",
+                "subtasks and git/GitHub steps that runs in one worktree on one branch (or, " +
+                "with workspace scratch, in one scratch folder), each step seeing the changes " +
+                "of the steps before it.",
             inputSchema: {
                 name: workflowName,
                 description: workflowDescription,

@@ -53,7 +53,7 @@ export function checkCancelled(signal: AbortSignal): void {
 export const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // The job is tracked before it is claimed, so a cancel always finds it queued or tracked.
-export async function claim(store: Store, kind: JobKind, id: string, branch: string) {
+export async function claim(store: Store, kind: JobKind, id: string, branch: string | null) {
     const job = track(id);
     if (await store.startJob(kind, id, branch)) return job;
     job.done();
