@@ -61,14 +61,17 @@ export const changesNote = (job: string) =>
     `and the unified diff, cut at ${DIFF_MAX} characters and ${DIFF_FILES_MAX} files (the truncated ` +
     "flags say so). head is null while nothing was pushed.";
 export const folderListNote = (job: string) =>
-    `List the files of a ${job}'s working folder while it is there, also the ones git ignores ` +
+    `List the files of a ${job}'s working folder, also the ones git ignores ` +
     "(screenshots, reports, demos), without .git and node_modules: path from the folder's root, " +
     "size in bytes, when it changed and its kind (image, svg, markdown, html, pdf, text or file), " +
-    `at most ${FOLDER_FILES_MAX} (truncated says so). present is false once the folder is gone.`;
+    `at most ${FOLDER_FILES_MAX} (truncated says so). present is false once the folder is gone; ` +
+    "what the job left in .olimp-out/ is kept then and still listed (archived is true when the " +
+    "list holds such kept files).";
 export const folderFileNote = (job: string) =>
-    `Read one file of a ${job}'s working folder while it is there, also one git ignores, of up to ` +
+    `Read one file of a ${job}'s working folder, also one git ignores, of up to ` +
     `${FOLDER_FILE_MAX / 1024 / 1024} MB: an image as an image, text (Markdown, HTML, code) as ` +
-    "text, anything else as its media type with base64 data. folder.gone once the folder is gone.";
+    "text, anything else as its media type with base64 data. Once the folder is gone, files under " +
+    ".olimp-out/ are read from the copy OLIMP kept; folder.gone when there is neither.";
 export const folderPath = z
     .string()
     .min(1)

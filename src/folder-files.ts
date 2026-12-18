@@ -21,7 +21,7 @@ export interface FolderFiles {
 }
 
 // Never listed: git's own data and installed packages, which no agent leaves as a result.
-const SKIPPED = new Set([".git", "node_modules"]);
+export const SKIPPED = new Set([".git", "node_modules"]);
 
 const KINDS: Record<string, FileKind> = {
     ".png": "image",

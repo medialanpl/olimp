@@ -1,5 +1,5 @@
-import { CheckIcon, StarIcon } from "lucide-react";
-import { type ComponentProps, type MouseEvent, useMemo } from "react";
+import { CheckIcon, ImageOffIcon, StarIcon } from "lucide-react";
+import { type ComponentProps, type MouseEvent, useMemo, useState } from "react";
 import type { Components } from "streamdown";
 import { useTranslations } from "use-intl";
 import { useOpenPreview } from "@/components/job-files";
@@ -14,6 +14,56 @@ import { cn } from "@/lib/utils";
 const plainClick = (event: MouseEvent) =>
     event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
+// An image of an answer as a thumbnail of its top that opens it; one whose file is gone (neither in
+// the job's folder nor among the files OLIMP kept) is its alt text with a note instead.
+function Shot({
+    src,
+    alt,
+    inFolder,
+    onOpen,
+}: {
+    src: string;
+    alt: string;
+    // A file of the job's folder, which the API says is gone; any other image is left as it is.
+    inFolder: boolean;
+    onOpen: (href: string, event: MouseEvent) => void;
+}) {
+    const t = useTranslations("web");
+    const [missing, setMissing] = useState<string | null>(null);
+    if (missing === src)
+        return (
+            <span className="mr-2 mb-2 inline-flex w-72 max-w-full items-start gap-2 rounded-xl border border-info/30 bg-info/10 px-3 py-2.5 align-top text-xs">
+                <ImageOffIcon className="mt-0.5 size-4 shrink-0 text-info" />
+                <span className="min-w-0 space-y-0.5">
+                    {alt && <span className="block wrap-anywhere">{alt}</span>}
+                    <span className="block text-muted-foreground">{t("folder.missingFile")}</span>
+                </span>
+            </span>
+        );
+    return (
+        <a
+            href={src}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(event) => onOpen(src, event)}
+            className="mr-2 mb-2 inline-flex w-72 max-w-full flex-col overflow-hidden rounded-xl border bg-background align-top no-underline transition-colors hover:border-ring"
+        >
+            <img
+                src={src}
+                alt={alt}
+                loading="lazy"
+                onError={inFolder ? () => setMissing(src) : undefined}
+                className="max-h-56 w-full object-cover object-top"
+            />
+            {alt ? (
+                <span className="border-t px-3 py-1.5 text-xs wrap-anywhere text-muted-foreground">
+                    {alt}
+                </span>
+            ) : null}
+        </a>
+    );
+}
+
 // Images and links of a job's Markdown: a file of the job's folder opens in its preview, an image
 // shows as a thumbnail of its top.
 function useFolderComponents(base: string): Components {
@@ -25,28 +75,15 @@ function useFolderComponents(base: string): Components {
             event.preventDefault();
             open({ path });
         };
-        function Shot({ src, alt }: ComponentProps<"img">) {
+        function Image({ src, alt }: ComponentProps<"img">) {
             if (typeof src !== "string" || !src) return null;
             return (
-                <a
-                    href={src}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(event) => preview(src, event)}
-                    className="mr-2 mb-2 inline-flex w-72 max-w-full flex-col overflow-hidden rounded-xl border bg-background align-top no-underline transition-colors hover:border-ring"
-                >
-                    <img
-                        src={src}
-                        alt={alt ?? ""}
-                        loading="lazy"
-                        className="max-h-56 w-full object-cover object-top"
-                    />
-                    {alt ? (
-                        <span className="border-t px-3 py-1.5 text-xs wrap-anywhere text-muted-foreground">
-                            {alt}
-                        </span>
-                    ) : null}
-                </a>
+                <Shot
+                    src={src}
+                    alt={alt ?? ""}
+                    inFolder={folderPathOf(base, src) !== null}
+                    onOpen={preview}
+                />
             );
         }
         function FileLink({ href, children, title }: ComponentProps<"a">) {
@@ -64,7 +101,7 @@ function useFolderComponents(base: string): Components {
                 </a>
             );
         }
-        return { img: Shot, a: FileLink };
+        return { img: Image, a: FileLink };
     }, [base, open]);
 }
 

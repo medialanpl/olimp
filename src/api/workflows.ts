@@ -1,5 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { basename } from "node:path";
+import { repoDir } from "../clones.ts";
 import type { Config } from "../config.ts";
 import { FileBody, HttpError, readJson, requireAdmin, text } from "../http.ts";
 import {
@@ -9,6 +10,7 @@ import {
     TASK_BODY_MAX,
     WORKFLOW_DESCRIPTION_MAX,
 } from "../limits.ts";
+import { archivedFolder } from "../outputs.ts";
 import { listSkills } from "../skills.ts";
 import type { Store, User, WorkflowInput } from "../store.ts";
 import { buildWorkflow } from "../workflow-builder.ts";
@@ -166,7 +168,12 @@ export async function workflowsRoute(
             const file = filePath(url.searchParams.get("path") ?? "");
             const repo = await store.repo(found.repo);
             const folder = repo ? jobFolder(cfg, repo, runFolder(found)) : null;
-            const image = folder ? await folderImage(folder, file) : null;
+            const kept = repo ? archivedFolder(cfg.home, repo.id, runFolder(found)) : null;
+            // The project's folder is shared with later jobs: there the run's kept copy wins.
+            const shared = repo !== undefined && folder === repoDir(cfg, repo);
+            let image = null;
+            for (const dir of shared ? [kept, folder] : [folder, kept])
+                if (dir && !image) image = await folderImage(dir, file);
             if (!image)
                 throw new HttpError(404, "run.imageNotFound", {
                     run: id,

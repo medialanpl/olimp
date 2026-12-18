@@ -7,6 +7,7 @@ import { folderFile } from "./folder-files.ts";
 import { HttpError } from "./http.ts";
 import { isActive } from "./jobs.ts";
 import { RUN_IMAGE_MAX, SCRIPT_TIMEOUT_DEFAULT_S } from "./limits.ts";
+import { archiveOutputs, SHOWN_DIR } from "./outputs.ts";
 import { must, run } from "./proc.ts";
 import type { WorktreeScript } from "./project.ts";
 import { isOlimpVariable } from "./sandbox.ts";
@@ -28,7 +29,7 @@ export interface Worktree {
     reused?: boolean;
 }
 
-export { branchOf };
+export { branchOf, SHOWN_DIR };
 
 export const OLIMP_DIR = ".olimp";
 
@@ -151,7 +152,7 @@ async function addWorktree(
             const forward = ["-C", w.tree, "merge", "--ff-only", "-q", start];
             if (continued && same && kept.path === w.tree && (await run("git", forward)).code === 0)
                 return { ...w, reused: true };
-            const failed = await retireTree(repo, w.clone, kept);
+            const failed = await retireTree(cfg.home, repo, w.clone, kept);
             if (failed && kept.path === w.tree)
                 throw new Error(`the worktree ${w.tree} could not be made anew: ${failed}`);
         }
@@ -224,7 +225,7 @@ export async function removeProjectWorktree(cfg: Config, repo: Repo, id: string)
         const found = (await projectWorktrees(cfg, repo)).find((tree) => tree.id === id);
         if (!found) throw new HttpError(404, "worktree.notFound", { repo: repo.id, id });
         if (found.active) throw new HttpError(409, "worktree.busy", { id });
-        const kept = await retireTree(repo, clone, found);
+        const kept = await retireTree(cfg.home, repo, clone, found);
         if (kept) throw new HttpError(409, "worktree.cleanupFailed", { reason: kept });
         await run("git", ["-C", clone, "worktree", "prune"]);
         return found;
@@ -238,7 +239,7 @@ export async function reclaimProjectWorktrees(cfg: Config, repo: Repo): Promise<
     return inClone(clone, async () => {
         const finished = (await projectWorktrees(cfg, repo)).filter((tree) => !tree.active);
         const gone = finished.slice(repo.settings.keepWorktrees);
-        for (const tree of gone) await retireTree(repo, clone, tree);
+        for (const tree of gone) await retireTree(cfg.home, repo, clone, tree);
         await run("git", ["-C", clone, "worktree", "prune"]);
         return gone;
     });
@@ -251,28 +252,36 @@ export async function treeSize(path: string): Promise<number | null> {
     return out.code === 0 && Number.isFinite(kib) ? kib * 1024 : null;
 }
 
-// A project may keep its last finished worktrees; the oldest beyond that go.
-export async function releaseWorktree(store: Store, w: Worktree) {
+// A project may keep its last finished worktrees; the oldest beyond that go, each with a copy of
+// its .olimp-out/ kept. A job in the project's folder leaves that folder, which the next job
+// shares: what it changed in .olimp-out/ since `job.since` (ms) is kept under `job.folder`, its
+// folder's name, at once.
+export async function releaseWorktree(
+    store: Store,
+    cfg: Pick<Config, "home">,
+    w: Worktree,
+    job: { folder: string; since: number },
+) {
     const repo = (await store.repo(w.repo.id)) ?? w.repo;
     const keep = repo.settings.keepWorktrees;
-    if (w.inPlace || !keep) return removeWorktree({ ...w, repo });
+    if (w.inPlace) {
+        await archiveOutputs(cfg.home, repo.id, job.folder, w.tree, job.since);
+        rmSync(join(w.tree, OLIMP_DIR), { recursive: true, force: true });
+        return;
+    }
+    if (!keep)
+        return inClone(w.clone, () =>
+            retireTree(cfg.home, repo, w.clone, { path: w.tree, branch: w.branch }),
+        );
     rmSync(join(w.tree, OLIMP_DIR), { recursive: true, force: true });
     await inClone(w.clone, async () => {
         const id = basename(w.tree);
         const finished = (await worktreesOf(w.clone, dirname(w.tree))).filter(
             (tree) => !tree.active || tree.id === id,
         );
-        for (const tree of finished.slice(keep)) await retireTree(repo, w.clone, tree);
+        for (const tree of finished.slice(keep)) await retireTree(cfg.home, repo, w.clone, tree);
     });
 }
-
-const removeWorktree = async (w: Worktree) => {
-    if (w.inPlace) rmSync(join(w.tree, OLIMP_DIR), { recursive: true, force: true });
-    else
-        await inClone(w.clone, () =>
-            retireTree(w.repo, w.clone, { path: w.tree, branch: w.branch }),
-        );
-};
 
 const SCRIPT_OUTPUT_MAX = 2000;
 
@@ -322,16 +331,18 @@ export async function setUp(w: Worktree): Promise<void> {
     if (failed) throw new Error(`worktree setup ${failed}`);
 }
 
-// Before removal the cleanup scripts run while the files are there; a failing one keeps the
-// folder for recovery and its reason comes back.
+// Before removal its .olimp-out/ is kept and the cleanup scripts run while the files are there; a
+// failing one keeps the folder for recovery and its reason comes back.
 // shortcut: they run under the clone's lock, so a slow one delays the project's next worktree; run them outside it if that bites.
 async function retireTree(
+    home: string,
     repo: Repo,
     clone: string,
     tree: { path: string; branch: string | null },
 ): Promise<string | null> {
     closeTerminalsIn(tree.path);
     if (existsSync(tree.path)) {
+        await archiveOutputs(home, repo.id, basename(tree.path), tree.path);
         const failed = await runScripts(repo.settings.worktreeScripts.beforeRemove, clone, tree);
         if (failed) {
             console.error(`worktree ${tree.path} kept: cleanup ${failed}`);
@@ -341,10 +352,6 @@ async function retireTree(
     await dropTree(clone, tree.path);
     return null;
 }
-
-// Where an agent leaves what only shows its work (screenshots, a report), kept out of commits;
-// unlike .olimp/ it stays after the step, so the panel shows it while the folder is there.
-export const SHOWN_DIR = ".olimp-out";
 
 // The clone's info/exclude is shared by its worktrees, so `git add -A` never picks .olimp/ or
 // .olimp-out/ up.
