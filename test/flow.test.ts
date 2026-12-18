@@ -653,8 +653,28 @@ test("with type labels the agent names the change, and its pull request gets it 
     assert.match(calls, /^label create fix --repo acme\/demo --color d73a4a$/m);
     assert.match(
         calls,
-        /^pr edit https:\/\/github.com\/acme\/demo\/pull\/7 --add-label olimp --add-label fix$/m,
+        /^api --method POST repos\/acme\/demo\/issues\/7\/labels -f labels\[\]=olimp -f labels\[\]=fix$/m,
     );
+});
+
+test("labels GitHub refuses leave the task done, with the reason in its log", async () => {
+    const { cfg, store } = await setup("echo x > UNLABELLED.md; echo fixed");
+    const repo = (await store.repo("demo")) as Repo;
+    await store.setRepoSettings("demo", { ...repo.settings, prLabels: ["risk:low"] });
+    writeFileSync(ghFiles(root).labelsRefused, "gh: Label does not exist (HTTP 422)");
+    try {
+        const task = await store.createTask({ repo: "demo", title: "Label it", body: "Please" });
+        await runTask(store, cfg, task);
+        const done = await store.task(task.id);
+        assert.equal(done?.status, "done", done?.error ?? "");
+        assert.equal(done?.prUrl, "https://github.com/acme/demo/pull/7");
+        assert.match(
+            done?.log ?? "",
+            /OLIMP: the pull request's labels were not added: .*Label does not exist \(HTTP 422\)$/,
+        );
+    } finally {
+        rmSync(ghFiles(root).labelsRefused, { force: true });
+    }
 });
 
 // The fake agent writes the pull request's file on its first step, rewrites it on the second and
@@ -689,9 +709,7 @@ test("the agent's .olimp-out/pr.md titles and describes the pull request, and a 
     const edits = () =>
         readFileSync(ghFiles(root).calls, "utf8")
             .split("\n")
-            .filter((line) =>
-                line.startsWith("pr edit https://github.com/acme/demo/pull/7 --title"),
-            );
+            .filter((line) => line.startsWith("api --method PATCH repos/acme/demo/pulls/7 "));
     const before = existsSync(ghFiles(root).calls) ? edits().length : 0;
     const second = await store.createTask({
         repo: "demo",
@@ -702,10 +720,10 @@ test("the agent's .olimp-out/pr.md titles and describes the pull request, and a 
     await runTask(store, cfg, second);
     assert.equal((await store.task(second.id))?.status, "done");
     assert.deepEqual(edits().slice(before), [
-        "pr edit https://github.com/acme/demo/pull/7 --title Second title --body Second body.",
+        "api --method PATCH repos/acme/demo/pulls/7 -f title=Second title -f body=Second body.",
     ]);
     const calls = readFileSync(ghFiles(root).calls, "utf8");
-    assert.match(calls, /--body Second body\.\n\n---\nOLIMP task `[^`]+`\n/);
+    assert.match(calls, /-f body=Second body\.\n\n---\nOLIMP task `[^`]+`\n/);
     // The file stays as the second step left it: the third pushes without editing the pull request.
     const third = await store.createTask({
         repo: "demo",
@@ -1504,6 +1522,66 @@ test("a workflow agent → agent → if → pull request ends with one pull requ
     const file = await run("git", ["-C", bare, "show", `olimp/${queued.id}:CHANGED.md`]);
     assert.equal(file.stdout, "change\nmore\n");
     assert.equal(existsSync(join(home, "worktrees", queued.id)), false);
+});
+
+test("a run's pull request gets the project's labels; ones GitHub refuses are noted in its step", async () => {
+    const { cfg, store, queued } = await setupRun({
+        nodes: withStart(step("edit", "Edit"), { id: "pr", type: "github.draft-pr" }),
+        edges: edges(["start.next", "edit"], ["edit.done", "pr"]),
+    });
+    const repo = (await store.repo("demo")) as Repo;
+    await store.setRepoSettings("demo", { ...repo.settings, prLabels: ["risk:low"] });
+    writeFileSync(ghFiles(root).labelsRefused, "gh: Label does not exist (HTTP 422)");
+    try {
+        await runWorkflow(store, cfg, queued);
+    } finally {
+        rmSync(ghFiles(root).labelsRefused, { force: true });
+    }
+    const done = await again(store, queued.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    const pr = done.steps.find((s) => s.node === "pr");
+    assert.deepEqual([pr?.status, pr?.port], ["done", "created"]);
+    assert.match(
+        pr?.log ?? "",
+        /^https:\/\/github.com\/acme\/demo\/pull\/7\nthe pull request's labels were not added: .*HTTP 422\)$/,
+    );
+});
+
+test("a pull request update adds labels and reviewers through the REST API, not gh pr edit", async () => {
+    const { cfg, store, queued } = await setupRun({
+        nodes: withStart(
+            step("edit", "Edit"),
+            { id: "pr", type: "github.draft-pr" },
+            {
+                id: "update",
+                type: "github.pr-update",
+                addLabels: ["risk:low", "ready"],
+                reviewers: ["octo", "acme/core"],
+            },
+        ),
+        edges: edges(["start.next", "edit"], ["edit.done", "pr"], ["pr.created", "update"]),
+    });
+    const before = existsSync(ghFiles(root).calls)
+        ? readFileSync(ghFiles(root).calls, "utf8").split("\n").length - 1
+        : 0;
+    await runWorkflow(store, cfg, queued);
+    const done = await again(store, queued.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    assert.deepEqual(done.steps.map((s) => [s.node, s.status, s.port]).at(-1), [
+        "update",
+        "done",
+        "done",
+    ]);
+    assert.deepEqual(
+        readFileSync(ghFiles(root).calls, "utf8")
+            .split("\n")
+            .slice(before)
+            .filter((line) => line.startsWith("api --method POST repos/acme/demo/")),
+        [
+            "api --method POST repos/acme/demo/issues/7/labels -f labels[]=risk:low -f labels[]=ready",
+            "api --method POST repos/acme/demo/pulls/7/requested_reviewers -f reviewers[]=octo -f team_reviewers[]=core",
+        ],
+    );
 });
 
 test("every agent step of a run gets its own copy of its skill, none reaches the commit", async () => {

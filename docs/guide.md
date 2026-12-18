@@ -938,7 +938,8 @@ whole file is the description and the task's title stays. OLIMP still adds its f
 <id>, requested by …`), keeps `Closes #<number>` for an issue and puts the type from `OLIMP:TYPE`
 before a title that has none. The file is in `.olimp-out/`, so it is never committed. Only a file
 the step wrote or changed counts: a continuation that changes it updates the thread's open pull
-request with `gh pr edit --title --body`, one that leaves it as it was changes neither. A failed
+request through GitHub's REST API (`PATCH repos/{owner}/{repo}/pulls/{number}`), one that leaves it
+as it was changes neither. A failed
 edit is noted in the task's log and does not fail the task. Workflow runs name their pull request
 in the `github.draft-pr` node instead.
 

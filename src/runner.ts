@@ -411,10 +411,14 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
                 log += `\n\n---\nOLIMP: the pull request's title and description from ${PR_FILE} were not updated: ${message(error)}`;
             }
         if (prUrl && prUrl !== existing && !subtask && !parentRun)
-            await labelPr(cfg, w.repo, prUrl, [
-                ...w.repo.settings.prLabels,
-                ...(answer.type ? [answer.type] : []),
-            ]);
+            try {
+                await labelPr(cfg, w.repo, prUrl, [
+                    ...w.repo.settings.prLabels,
+                    ...(answer.type ? [answer.type] : []),
+                ]);
+            } catch (error) {
+                log += `\n\n---\nOLIMP: the pull request's labels were not added: ${message(error)}`;
+            }
         await store.update(task.id, { status: "done", prUrl, log, ...lines });
         status = "done";
     } catch (error) {

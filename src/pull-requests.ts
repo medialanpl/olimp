@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parseNumstat } from "./changes.ts";
 import { inClone, prHead, pushRemote } from "./clones.ts";
 import type { Config } from "./config.ts";
+import { pullOf } from "./github.ts";
 import { SHOWN_DIR } from "./outputs.ts";
 import { must, run } from "./proc.ts";
 import { isPushRejected } from "./push-rejected.ts";
@@ -175,12 +176,24 @@ export function parsePrFile(text: string): PrText | null {
     return title || cut ? { title, body: cut } : null;
 }
 
-// Sets the title and description of a pull request OLIMP opened earlier.
+// Sets the title and description of a pull request OLIMP opened earlier, through the REST API
+// (see `labelPr` on why not `gh pr edit`).
 export async function editPullRequest(
     cfg: Config,
     url: string,
     title: string,
     body: string,
 ): Promise<void> {
-    await must(cfg.gh, ["pr", "edit", url, "--title", title, "--body", body]);
+    const pull = pullOf(url);
+    if (!pull) throw new Error(`${url} is not a pull request's address`);
+    await must(cfg.gh, [
+        "api",
+        "--method",
+        "PATCH",
+        `repos/${pull.github}/pulls/${pull.number}`,
+        "-f",
+        `title=${title}`,
+        "-f",
+        `body=${body}`,
+    ]);
 }

@@ -264,10 +264,21 @@ export async function mergePr(
     }
 }
 
-// Adds the labels to a pull request, making the ones the repository lacks. Best effort: a
-// failure is logged and the pull request stays as it is.
+// The repository and number of a pull request on GitHub, by its address.
+export function pullOf(url: string | null): { github: string; number: number } | null {
+    const m = url ? /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(url) : null;
+    return m ? { github: m[1] as string, number: Number(m[2]) } : null;
+}
+
+// Adds the labels to a pull request, making the ones the repository lacks. OLIMP changes a pull
+// request through the REST API and never with `gh pr edit`: older gh, such as 2.46, asks GraphQL
+// there for the classic project cards, which GitHub refuses since Projects (classic) was retired,
+// so every edit fails. A failure throws, with the reason, for the caller to note where a person
+// sees it.
 export async function labelPr(cfg: Config, repo: Repo, prUrl: string, labels: string[]) {
     if (!repo.github || !labels.length) return;
+    const pull = pullOf(prUrl);
+    if (!pull) throw new Error(`${prUrl} is not a pull request's address`);
     try {
         const have = new Set(
             (
@@ -293,11 +304,22 @@ export async function labelPr(cfg: Config, repo: Repo, prUrl: string, labels: st
                 "--color",
                 LABEL_COLOR[name] ?? "ededed",
             ]);
-        await must(cfg.gh, ["pr", "edit", prUrl, ...labels.flatMap((l) => ["--add-label", l])]);
+        await must(cfg.gh, [
+            "api",
+            "--method",
+            "POST",
+            `repos/${pull.github}/issues/${pull.number}/labels`,
+            ...labels.flatMap((l) => ["-f", `labels[]=${l}`]),
+        ]);
     } catch (error) {
-        console.error(
-            `labels of ${prUrl}: ${error instanceof HttpError ? error.params?.reason : error}`,
-        );
+        const reason =
+            error instanceof HttpError
+                ? String(error.params?.reason)
+                : error instanceof Error
+                  ? error.message
+                  : String(error);
+        console.error(`labels of ${prUrl}: ${reason}`);
+        throw new Error(reason);
     }
 }
 
