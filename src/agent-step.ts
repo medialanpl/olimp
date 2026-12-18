@@ -71,6 +71,9 @@ interface AgentStep {
     resume?: string | null;
     tools?: string[];
     commands?: string[];
+    // OLIMP's own requests about what it does with the change (its pull request's type and
+    // title), after the request itself, so an issue's quoted text never holds them.
+    notes?: string;
 }
 
 interface AgentResult {
@@ -185,6 +188,7 @@ const prompt = (
         ? REVIEW_REQUEST
         : "Make the change in this repository. Do not commit, push or open a pull request: OLIMP does that." +
           commandsRequest(commands) +
+          (step.notes ?? "") +
           ANSWER_NOTE);
 
 const cut = (text: string, max: number) =>

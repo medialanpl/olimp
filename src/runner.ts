@@ -25,11 +25,16 @@ import {
 import { HttpError } from "./http.ts";
 import { checkCancelled, claim, finalStatus, message, parked } from "./jobs.ts";
 import {
+    editPullRequest,
     fetchPushed,
     mergeQuietly,
     missingCommits,
     openPullRequest,
+    PR_FILE,
     PushRejected,
+    parsePrFile,
+    prFileRequest,
+    readPrFile,
     requestedBy,
     stagedLines,
 } from "./pull-requests.ts";
@@ -256,12 +261,18 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
         if (task.thread && !pull && !review && !w.inPlace) extra += await catchUp(w);
         const typed =
             !!w.repo.github && w.repo.settings.typeLabel && !subtask && !parentRun && !pull;
-        if (typed) extra += typeRequest();
+        let notes = typed ? typeRequest() : "";
+        // The step's own pull request may take its title and description from the agent's file;
+        // one left by an earlier step of the thread counts only once this step changes it.
+        const ownsPr = !!w.repo.github && w.commits && !subtask && !parentRun && !pull && !review;
+        if (ownsPr) notes += prFileRequest();
+        const prFileBefore = ownsPr ? await readPrFile(w.tree) : null;
         const step = {
             ...task,
             issue,
             review: pull,
             body: `${task.body}${extra}`,
+            notes,
             ...(token ? { servers: dispatchServers(cfg, token) } : {}),
         };
         const source = {
@@ -320,15 +331,23 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
             status = "done";
             return;
         }
+        const prFile = ownsPr ? await readPrFile(w.tree) : null;
+        const written = prFile !== null && prFile !== prFileBefore ? parsePrFile(prFile) : null;
+        const title = typedTitle(answer.type, written?.title ?? task.title);
         // The issue is already on GitHub, so its PR only links it.
+        const lead = written
+            ? `${written.body}${issue ? `\n\nCloses #${issue}` : ""}`.trim()
+            : issue
+              ? `Closes #${issue}`
+              : task.body;
         const body =
-            `${issue ? `Closes #${issue}` : task.body}\n\n---\n` +
+            `${lead}\n\n---\n` +
             (previous && !existing ? `Follows ${previous} in the same OLIMP thread.\n\n` : "") +
             `OLIMP task \`${task.id}\`${await requestedBy(store, task.author)}`;
         const lines = w.commits && !review ? await stagedLines(w.tree) : {};
         const tree = w;
         const publish = (committed: boolean) =>
-            openPullRequest(cfg, tree, typedTitle(answer.type, task.title), body, existing, {
+            openPullRequest(cfg, tree, title, body, existing, {
                 pr: !subtask && !parentRun,
                 committed: committed || merging,
             });
@@ -384,6 +403,12 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
                         `${PUSH_REJECTED_PREFIX} ${ref} is still ahead: ${retry.message}`,
                     );
                 }
+            }
+        if (written && existing && prUrl === existing)
+            try {
+                await editPullRequest(cfg, existing, title, body);
+            } catch (error) {
+                log += `\n\n---\nOLIMP: the pull request's title and description from ${PR_FILE} were not updated: ${message(error)}`;
             }
         if (prUrl && prUrl !== existing && !subtask && !parentRun)
             await labelPr(cfg, w.repo, prUrl, [

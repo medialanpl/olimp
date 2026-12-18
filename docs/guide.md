@@ -921,7 +921,20 @@ opens one. Once that pull request is merged or closed on GitHub, the next contin
 new branch, `olimp/<its own id>`, made from the current default branch, opens a new pull request
 that links the earlier one, and its agent is told the thread's earlier work is already in the
 default branch (or, after a close, stays on the old branch). When `gh` cannot tell the state, the
-continuation pushes to the thread's branch as before and says so in its log. Retries and
+continuation pushes to the thread's branch as before and says so in its log.
+
+A pull request takes the task's title and request unless the agent writes its own to
+`.olimp-out/pr.md`, as its prompt tells it to: the first line, `# <title>` (or `Title: <title>`,
+`Tytuł: <title>`), is the title, the rest the description in Markdown; without such a line the
+whole file is the description and the task's title stays. OLIMP still adds its footer (`OLIMP task
+<id>, requested by …`), keeps `Closes #<number>` for an issue and puts the type from `OLIMP:TYPE`
+before a title that has none. The file is in `.olimp-out/`, so it is never committed. Only a file
+the step wrote or changed counts: a continuation that changes it updates the thread's open pull
+request with `gh pr edit --title --body`, one that leaves it as it was changes neither. A failed
+edit is noted in the task's log and does not fail the task. Workflow runs name their pull request
+in the `github.draft-pr` node instead.
+
+Retries and
 continuations are made on behalf of the caller. `GET /api/tasks/:id/thread` lists the whole thread
 from any of its tasks, and `GET /api/tasks/:id/pull-request` the state of its newest pull request.
 

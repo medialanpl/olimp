@@ -657,6 +657,67 @@ test("with type labels the agent names the change, and its pull request gets it 
     );
 });
 
+// The fake agent writes the pull request's file on its first step, rewrites it on the second and
+// leaves it on the third.
+const writesPr = `case "$*" in *".olimp-out/pr.md"*) ;; *) exit 4 ;; esac
+echo change >> CHANGED.md; mkdir -p .olimp-out
+if [ ! -f .olimp-out/pr.md ]; then printf '# feat(runner): from the file\\n\\nWhat changed.\\n' > .olimp-out/pr.md
+elif ! grep -q second .olimp-out/pr.md; then printf 'Title: Second title\\n\\nSecond body.\\n' > .olimp-out/pr.md; fi
+echo done`;
+
+test("the agent's .olimp-out/pr.md titles and describes the pull request, and a continuation that changes it edits it", async () => {
+    const { cfg, store } = await setup(writesPr);
+    await store.setRepoSettings("demo", { ...removing(), keepWorktrees: 1 });
+    const first = await store.createTask({ repo: "demo", title: "Add a file", body: "Brief" });
+    await runTask(store, cfg, first);
+    const done = await store.task(first.id);
+    assert.equal(done?.status, "done", done?.error ?? "");
+    const args = readFileSync(ghFiles(root).prArgs, "utf8");
+    const lines = args.split("\n");
+    assert.equal(lines[lines.indexOf("--title") + 1], "feat(runner): from the file");
+    assert.match(args, /--body\nWhat changed\.\n\n---\nOLIMP task `[^`]+`\n/);
+    assert.doesNotMatch(args, /Brief/);
+    const files = await must("git", [
+        "-C",
+        bare,
+        "ls-tree",
+        "-r",
+        "--name-only",
+        `olimp/${first.id}`,
+    ]);
+    assert.deepEqual(files.split("\n").sort(), ["CHANGED.md", "README.md"]);
+    const edits = () =>
+        readFileSync(ghFiles(root).calls, "utf8")
+            .split("\n")
+            .filter((line) =>
+                line.startsWith("pr edit https://github.com/acme/demo/pull/7 --title"),
+            );
+    const before = existsSync(ghFiles(root).calls) ? edits().length : 0;
+    const second = await store.createTask({
+        repo: "demo",
+        title: "More",
+        body: "",
+        thread: first.id,
+    });
+    await runTask(store, cfg, second);
+    assert.equal((await store.task(second.id))?.status, "done");
+    assert.deepEqual(edits().slice(before), [
+        "pr edit https://github.com/acme/demo/pull/7 --title Second title --body Second body.",
+    ]);
+    const calls = readFileSync(ghFiles(root).calls, "utf8");
+    assert.match(calls, /--body Second body\.\n\n---\nOLIMP task `[^`]+`\n/);
+    // The file stays as the second step left it: the third pushes without editing the pull request.
+    const third = await store.createTask({
+        repo: "demo",
+        title: "Again",
+        body: "",
+        thread: first.id,
+    });
+    await runTask(store, cfg, third);
+    assert.equal((await store.task(third.id))?.status, "done");
+    assert.equal(edits().length, before + 1);
+});
+
 test("the worker runs tasks of one repository in parallel, up to the limit, each with its PR", async () => {
     // Each agent waits for the other to start, so the tasks pass only when both run at once.
     const { cfg, store } = await setup(
