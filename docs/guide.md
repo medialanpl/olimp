@@ -503,7 +503,9 @@ or to `http://127.0.0.1:<port>` without it.
 
 A skills repository follows the [skills.sh](https://skills.sh) layout: `<name>/SKILL.md` with
 `name` and `description` in the frontmatter, in a folder up to five levels deep (`skills/<name>`,
-`skills/<group>/<name>`, `plugins/<plugin>/skills/<name>`); the shallowest folder of a name wins.
+`skills/<group>/<name>`, `plugins/<plugin>/skills/<name>`, an agent's folder such as
+`.claude/skills/<name>` or `.agents/skills/<name>`; only `.git` and `node_modules` are skipped);
+the shallowest folder of a name wins.
 Register it as `owner/name` or a GitHub address, optionally with a branch (the default one
 otherwise); OLIMP clones it with your `gh` login and fetches it on every use. The panel's settings
 also search skills.sh (`GET /api/skill-search?q=`) and try a found skill in a new task.
