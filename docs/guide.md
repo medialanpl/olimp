@@ -144,6 +144,14 @@ start. The password stays in the variable or in `.env` (ignored by git); the sta
 and the API never show it, and agents do not inherit the variable. Data does not move between
 the two databases.
 
+A MySQL on another host needs `?ssl-mode=REQUIRED` (or `VERIFY_IDENTITY`) at the end of the URL
+when its user has MySQL 8's default `caching_sha2_password`: the first login after the server
+starts sends the password itself, and OLIMP sends it only over TLS, which MySQL 8 serves out of
+the box. On `127.0.0.1`, `localhost` or `::1` the plain connection works, since the password is
+then encrypted with the server's key and never leaves the machine. Without TLS a remote server
+fails the start with that advice. The same holds for a MariaDB user with its `caching_sha2_password`;
+MariaDB's default plugins need nothing.
+
 ### REST API
 
 The panel's *API reference* (`/docs/api`, also in the account menu and the command palette) is the
@@ -1109,7 +1117,7 @@ claude mcp add olimp -e OLIMP_TOKEN=olimp_… -- pnpm --dir /path/to/olimp mcp  
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OLIMP_DATABASE_URL` | none (SQLite) | `mysql://user:password@host:port/database` for MySQL or MariaDB; `?ssl-mode=REQUIRED` or `VERIFY_IDENTITY` encrypts |
+| `OLIMP_DATABASE_URL` | none (SQLite) | `mysql://user:password@host:port/database` for MySQL or MariaDB; `?ssl-mode=REQUIRED` or `VERIFY_IDENTITY` encrypts, needed for a `caching_sha2_password` user on a host that is not loopback |
 | `OLIMP_HOME` | `~/.olimp` | SQLite database, clones of skills repositories and of task repositories registered before folders, worktrees, accounts' agent logins (`users/<id>/home`) |
 | `OLIMP_PROJECTS` | `$OLIMP_HOME/projects` | where cloned and new repositories get their folders (`~/` allowed) |
 | `OLIMP_BROWSE_ROOT` | your home folder | where the panel's folder picker starts; nothing above it can be listed or registered (`~/` allowed) |
