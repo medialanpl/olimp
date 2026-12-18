@@ -32,7 +32,8 @@ const NODE_GUIDE = [
     "agent {prompt, skill?, agent?, model?, integrations?, allowedTools?, bashAllowlist?, verdicts?, " +
         "session.continue?, review?, budgetUsd?} → done, failed (with verdicts: one port per verdict " +
         "plus failed). Runs an agent in the run's worktree; outputs summary, verdict, costUsd, status",
-    "check {command, retryOn?} → pass, fail. A shell command in the worktree; outputs exitCode, output",
+    "check {command, retryOn?} → pass, fail. A shell command in the worktree with the project's " +
+        "secrets as variables; outputs exitCode, output (secret values masked as ***)",
     "if {condition} → true, false. condition is one of {kind: diff-lines|diff-files, op, value}, " +
         "{kind: paths-changed, glob}, {kind: output, ref: <node>.<output>, op, value}, " +
         "{kind: branch, op: equals|matches, value}",

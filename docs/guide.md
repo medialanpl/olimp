@@ -311,7 +311,8 @@ Instructions, Tasks, Agent config and Worktrees.
   encrypted with `OLIMP_HOME/auth.key` and never shown again. A secret wins over the OLIMP
   environment's variable of that name and reaches an agent only through an integration that
   refers to it, so names agents get anyway (`PATH`, `ANTHROPIC_API_KEY`, `OLIMP_*`) are refused.
-  The project's worktree scripts get every secret as a variable (see Worktrees below). A value
+  The project's worktree scripts and a workflow's `check` nodes get every secret as a variable;
+  what they print is stored with every secret value masked as `***` (see Worktrees below). A value
   may span lines, up to 4000 characters, e.g. a whole `.env.local` saved as `APP_ENV_LOCAL`; the
   panel's field takes a paste of the file and the script gets it byte for byte.
 - **Webhooks** (admin): when a task or workflow run of the project is done, fails or is
@@ -576,7 +577,7 @@ curl -s localhost:4850/api/workflow-runs/<run id>
 | `end` | `status` (`success`, `failed`) | |
 | `loop` | `max` (1 to 20) | `repeat` while visited at most `max` times, then `exhausted` |
 | `agent` | `prompt`, `skill?`, `agent?` (the project's by default), `model?`, `integrations?`, `allowedTools?`, `bashAllowlist?`, `verdicts?`, `session.continue?`, `review?` and `budgetUsd?` (fork branches) | `done`, `failed`, or one per verdict and `failed` |
-| `check` | `command` (a shell command), `retryOn?` | `pass` (exit 0), `fail` |
+| `check` | `command` (a shell command, with the project's secrets; its output is stored masked), `retryOn?` | `pass` (exit 0), `fail` |
 | `if` | `condition`: `diff-lines` or `diff-files` (`op`, `value`), `paths-changed` (`glob`), `output` (`ref` as `node.field`, `op`, `value`), `branch` (`equals` or `matches`) | `true`, `false` |
 | `gate.human` | `message`, `timeoutMs?` | `approve`, `reject` (`timeout`) |
 | `ask-user` | `question`, `options?` (up to 6: a label, or `{label, description?, recommended?}`, shown as cards, at most one recommended), `timeoutMs?` | `answered` (`timeout`) |

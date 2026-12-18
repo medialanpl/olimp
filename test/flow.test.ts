@@ -1732,6 +1732,41 @@ test("a check that fails loops back through a loop node until it passes or the l
     assert.equal(failed.state?.transitions.at(-1)?.to, "gave-up");
 });
 
+test("a check gets the project's secrets and stores what it prints with their values masked", async () => {
+    const graph = (command: string) => ({
+        nodes: withStart(
+            { id: "tests", type: "check", command },
+            { id: "done", type: "end", status: "success" },
+        ),
+        edges: edges(["start.next", "tests"], ["tests.pass", "done"]),
+    });
+    const envFile = 'DATABASE_URL="postgres://dev"\nAUTH_SECRET=s3cr3t-auth\n';
+    const leaks = ["tok-123456", "s3cr3t-auth", "postgres://dev"];
+    const run = async (command: string) => {
+        const { cfg, store, queued } = await setupRun(graph(command));
+        await setSecret(store, cfg, "demo", "API_TOKEN", "tok-123456");
+        await setSecret(store, cfg, "demo", "APP_ENV_LOCAL", envFile);
+        await runWorkflow(store, cfg, queued);
+        const finished = await again(store, queued.id);
+        const shown = JSON.stringify(finished);
+        for (const leak of leaks) assert.equal(shown.includes(leak), false, leak);
+        return finished;
+    };
+
+    const passed = await run('echo "token $API_TOKEN"; grep AUTH <<EOF >&2\n$APP_ENV_LOCAL\nEOF');
+    assert.equal(passed.status, "done", passed.error ?? "");
+    assert.equal(passed.steps[0]?.log, "token ***\n***");
+    assert.equal(passed.state?.outputs.tests?.output, "token ***\n***");
+
+    const failed = await run('echo "env: $APP_ENV_LOCAL" >&2; exit 3');
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.steps[0]?.log, "env: ***\n***");
+    assert.match(
+        failed.error ?? "",
+        /^step tests: `echo "env: \$APP_ENV_LOCAL" >&2; exit 3` exited 3/,
+    );
+});
+
 test("a failed run resumes at its failed step, in its kept worktree or one made again from its branch", async () => {
     const flag = join(root, `fixed-${n}`);
     const graph = {

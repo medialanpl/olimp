@@ -4,7 +4,7 @@ import type { Config } from "./config.ts";
 import { labelPr } from "./github.ts";
 import { cancelRunning, checkCancelled, claim, finalStatus, message, parked } from "./jobs.ts";
 import { must } from "./proc.ts";
-import { projectEnv } from "./project.ts";
+import { projectSecrets } from "./project.ts";
 import { openPullRequest, requestedBy } from "./pull-requests.ts";
 import type { Child, JobKind, RunState, RunWait, Step, Store, Task, WorkflowRun } from "./store.ts";
 import { totalUsage } from "./trace.ts";
@@ -597,6 +597,7 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
         const prUrl = earlier.findLast((r) => r.prUrl)?.prUrl;
         if (prUrl && !wr.prUrl) await store.updateRun(wr.id, { prUrl });
         state.checkOwned ??= {};
+        const secrets = await projectSecrets(store, cfg, wr.repo);
         const walk: Walk = {
             store,
             cfg,
@@ -612,7 +613,8 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
                 branch: w.branch,
                 git: w.commits,
                 signal: job.signal,
-                env: siteEnv(await projectEnv(store, cfg, wr.repo)),
+                env: siteEnv({ ...process.env, ...secrets }),
+                secrets: Object.values(secrets),
                 checkOwned: state.checkOwned,
             },
             signal: job.signal,
