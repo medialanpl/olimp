@@ -1298,8 +1298,10 @@ project's agents and commands, beside the routes of its issues, integrations and
   hand); settings saved with the older `setupCommands` read back as setup scripts; `defaultSkill`, made canonical when saved, which the composer preselects;
   `teamSkills: false`, which leaves the skill sources out of `GET /api/skills?repo=`; `draftPr`,
   which adds `--draft` to `gh pr create`; `prLabels` and `typeLabel`, added after the pull
-  request opens with `gh pr edit --add-label` (best effort: a failure is logged and the pull
-  request stays); `autoMergeLabel` (admin only), read by the poll every two minutes. A prompt goes to most agents as one argument, which
+  request opens through the REST API (`POST repos/{owner}/{repo}/issues/{number}/labels`; never
+  `gh pr edit`, which on older gh, such as 2.46, asks GraphQL for classic project cards and fails), best
+  effort: a failure is noted in the task's log or the `github.draft-pr` step's log and the pull
+  request stays; `autoMergeLabel` (admin only), read by the poll every two minutes. A prompt goes to most agents as one argument, which
   Linux caps at 128 KiB: a longer one goes to Claude (`-p` without it) and Codex (`exec -`) on
   stdin and fails any other agent's step by name before the spawn, which would only say `E2BIG`;
   the system prompts may be 100,000 characters each (on MySQL the `settings` value is
