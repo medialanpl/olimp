@@ -217,7 +217,7 @@ test("a worktree removed by hand keeps its .olimp-out/, and the live folder wins
         [true, false],
     );
     assert.equal(existsSync(outputsDir(home, "demo", task.id)), false);
-    await removeProjectWorktree(cfg, (await store.repo("demo")) as Repo, task.id);
+    await removeProjectWorktree(store, cfg, (await store.repo("demo")) as Repo, task.id);
     assert.equal(existsSync(tree), false);
     const png = await servedFile(store, cfg, `${base}/.olimp-out/a.png`);
     assert.deepEqual(png?.data, PNG);
@@ -1103,7 +1103,7 @@ test("a project keeps its last finished worktrees, and a continuation works in i
     assert.equal((await store.task(last.id))?.status, "done");
     assert.ok(existsSync(join(tree, "OTHER.md")));
     assert.equal(existsSync(join(tree, "node_modules")), false);
-    await removeProjectWorktree(cfg, repo, second.id);
+    await removeProjectWorktree(store, cfg, repo, second.id);
     assert.equal(existsSync(join(home, "worktrees", second.id)), false);
     assert.deepEqual(await projectWorktrees(cfg, repo), []);
     const pushed = await run("git", ["-C", bare, "rev-parse", "--verify", `olimp/${second.id}`]);
@@ -1186,6 +1186,55 @@ test("a project's worktree scripts run by Bash around a task: setup before the a
     await runTask(store, cfg, kept);
     assert.equal((await store.task(kept.id))?.status, "done");
     assert.equal(existsSync(join(home, "worktrees", kept.id)), true);
+});
+
+test("a project's worktree scripts get its secrets, and a failing one stores its output masked", async () => {
+    const { cfg, store, home } = await setup(
+        "stat -c %a .env.local; base64 -w0 < .env.local; echo change > CHANGED.md",
+    );
+    const script = (command: string, name = "") => ({ name, command, timeoutSeconds: null });
+    // Byte for byte: CRLF, trailing blanks and newlines stay.
+    const envFile = 'DATABASE_URL="postgres://dev"\r\nAUTH_SECRET=s3cr3t-auth  \n\n';
+    await setSecret(store, cfg, "demo", "APP_ENV_LOCAL", envFile);
+    await store.setRepoSettings("demo", {
+        ...removing(),
+        worktreeScripts: {
+            afterCreate: [
+                script(`printf '%s' "$APP_ENV_LOCAL" > .env.local && chmod 600 .env.local`),
+            ],
+            beforeRemove: [],
+        },
+    });
+    const task = await store.createTask({ repo: "demo", title: "Env", body: "" });
+    await runTask(store, cfg, task);
+    const done = await store.task(task.id);
+    assert.equal(done?.status, "done", `${done?.error}\n${done?.log}`);
+    assert.equal(done?.log.trim(), `600\n${Buffer.from(envFile).toString("base64")}`);
+
+    await store.setRepoSettings("demo", {
+        ...removing(),
+        worktreeScripts: {
+            afterCreate: [
+                script(
+                    'printf "%s" "$APP_ENV_LOCAL" > .env.local; echo "bad env: $APP_ENV_LOCAL" >&2; ' +
+                        "grep AUTH .env.local >&2; exit 2",
+                    "Env",
+                ),
+            ],
+            beforeRemove: [],
+        },
+    });
+    const broken = await store.createTask({ repo: "demo", title: "Leak", body: "" });
+    await runTask(store, cfg, broken);
+    const failed = await store.task(broken.id);
+    assert.equal(failed?.status, "failed");
+    const shown = JSON.stringify(failed);
+    for (const leak of ["s3cr3t-auth", "postgres://dev"]) assert.equal(shown.includes(leak), false);
+    assert.match(
+        failed?.error ?? "",
+        /^worktree setup script Env failed \(code 2\): bad env: \*\*\*\n\*\*\*$/,
+    );
+    assert.equal(existsSync(join(home, "worktrees", broken.id)), false);
 });
 
 test("a prompt longer than a command line goes to Claude on stdin, and fails another agent by name", async () => {

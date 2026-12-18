@@ -311,6 +311,9 @@ Instructions, Tasks, Agent config and Worktrees.
   encrypted with `OLIMP_HOME/auth.key` and never shown again. A secret wins over the OLIMP
   environment's variable of that name and reaches an agent only through an integration that
   refers to it, so names agents get anyway (`PATH`, `ANTHROPIC_API_KEY`, `OLIMP_*`) are refused.
+  The project's worktree scripts get every secret as a variable (see Worktrees below). A value
+  may span lines, up to 4000 characters, e.g. a whole `.env.local` saved as `APP_ENV_LOCAL`; the
+  panel's field takes a paste of the file and the script gets it byte for byte.
 - **Webhooks** (admin): when a task or workflow run of the project is done, fails or is
   cancelled (`done`, `failed`, `cancelled`), or a workflow run waits at a gate or a question
   (`waiting`, with its message or question), OLIMP posts its title, status and link to Slack,
@@ -332,8 +335,16 @@ Instructions, Tasks, Agent config and Worktrees.
   the agent, e.g. `pnpm install --frozen-lockfile` (a failure fails the job with its output),
   `beforeRemove` while its files still exist, before any removal (a failure keeps the folder).
   They run in order as the OLIMP user, without OLIMP's own variables but with
-  `OLIMP_PROJECT_PATH`, `OLIMP_WORKTREE_PATH`, `OLIMP_JOB_ID` and `OLIMP_BRANCH`, and `bash -n`
-  checks each one when saved. Also how many finished job worktrees stay on disk (`keepWorktrees`, the last 10 by default;
+  `OLIMP_PROJECT_PATH`, `OLIMP_WORKTREE_PATH`, `OLIMP_JOB_ID` and `OLIMP_BRANCH` and the project's
+  secrets by name, and `bash -n` checks each one when saved. The output a failing script leaves
+  in the job's error, the log and the API has every secret value masked as `***`, whole and, for
+  a multi-line one, line by line (lines shorter than 4 characters stay). That is how an app that
+  needs its git-ignored `.env.local` runs in the worktree: save the file as the secret
+  `APP_ENV_LOCAL` and add the `afterCreate` script
+  `printf '%s\n' "$APP_ENV_LOCAL" > .env.local && chmod 600 .env.local`. The file must be one
+  git ignores, or OLIMP commits and pushes it with the agent's changes; the agent can read it, and
+  what the agent prints is not masked.
+  Also how many finished job worktrees stay on disk (`keepWorktrees`, the last 10 by default;
   0 removes each when its job ends), and the ones there now with their size; removing one or "Reclaim now" keeps the branch.
 
 ```sh
@@ -341,6 +352,8 @@ curl -s -X PATCH localhost:4850/api/repos/name/settings -H 'content-type: applic
   -d '{"instructions":"Answer in Polish.","keepWorktrees":3}'
 curl -s -X PUT localhost:4850/api/repos/name/secrets/SENTRY_TOKEN -H 'content-type: application/json' \
   -d '{"value":"…"}'
+node -p 'JSON.stringify({ value: fs.readFileSync(".env.local", "utf8") })' | curl -s -X PUT \
+  localhost:4850/api/repos/name/secrets/APP_ENV_LOCAL -H 'content-type: application/json' -d @-
 curl -s -X POST localhost:4850/api/repos/name/webhooks -H 'content-type: application/json' \
   -d '{"name":"Team","url":"https://hooks.slack.com/services/…","format":"slack"}'
 curl -s -X POST localhost:4850/api/repos/name/webhooks -H 'content-type: application/json' \

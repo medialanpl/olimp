@@ -229,7 +229,7 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
         // The thread's worktree is this job's now; parked, nothing reclaims it meanwhile.
         if (task.thread) parked.add(task.thread);
         if (w.branch !== branch) await store.update(task.id, { branch: w.branch });
-        await setUp(w);
+        await setUp(store, cfg, w);
         const issue = await issueOf(store, task);
         let extra = "";
         if (subtask) extra = subtaskNote(parent);
