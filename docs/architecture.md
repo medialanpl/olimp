@@ -337,6 +337,16 @@ hosting such as MariaDB on seohost) and `VERIFY_IDENTITY` (certificate and host 
 other parameter is refused, so a misspelt `sslmode=require` cannot leave the connection plain.
 MariaDB is tested in CI next to MySQL.
 
+**`caching_sha2_password`.** MySQL 8's default plugin logs a user in from a server-side cache; the
+first login after a server start, a `FLUSH PRIVILEGES` or a new password needs the password
+itself, sent in clear over TLS or encrypted with the server's RSA key. `mysql2` fetches that key
+only when `allowPublicKeyRetrieval` is set, since over a plain connection a man in the middle could
+hand over another key and read the password. `connectionOptions` sets it only for `DISABLED` and a
+loopback host (`localhost`, `127.0.0.0/8`, `::1`), where there is no one in the middle; a remote
+host without TLS gets the driver's `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED` translated into advice to set
+`ssl-mode=REQUIRED`. `test/db.test.ts` logs in as a newly created user, which the server has not
+cached, plain and over TLS, on MySQL and on a MariaDB that has the plugin.
+
 ## Skills
 
 A skills repository has the skills.sh layout: a folder `<name>/SKILL.md` up to five levels deep
