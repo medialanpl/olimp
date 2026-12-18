@@ -164,9 +164,11 @@ function skillsIn(root: string, source: string): Skill[] {
 }
 
 const SOURCE_DEPTH = 5;
+const NOT_SKILLS = new Set([".git", "node_modules"]);
 
 // Skill repositories nest skills in many ways (skills/<name>, skills/<group>/<name>,
-// plugins/<plugin>/skills/<name>); the shallowest folder of a name wins.
+// plugins/<plugin>/skills/<name>, an agent's folder such as .claude/skills/<name> or
+// .agents/skills/<name>, as skills.sh finds them); the shallowest folder of a name wins.
 export function sourceSkillDirs(root: string): Map<string, string> {
     const found = new Map<string, string>();
     let level = isRealDir(root) ? [""] : [];
@@ -175,8 +177,7 @@ export function sourceSkillDirs(root: string): Map<string, string> {
         for (const parent of level)
             for (const name of readdirSync(join(root, parent)).sort()) {
                 const dir = join(parent, name);
-                if (name.startsWith(".") || name === "node_modules" || !isRealDir(join(root, dir)))
-                    continue;
+                if (NOT_SKILLS.has(name) || !isRealDir(join(root, dir))) continue;
                 if (!isRealFile(join(root, dir, "SKILL.md"))) next.push(dir);
                 else if (SKILL_NAME.test(name) && !found.has(name)) found.set(name, dir);
             }
