@@ -99,8 +99,9 @@ export function registerProjectSettingsTools(server: McpServer, call: Call): voi
                 "scripts run as the OLIMP user in a job's worktree, in order: afterCreate before " +
                 "its agent (a failure fails the job), beforeRemove before the worktree goes (a " +
                 "failure keeps the folder); they get OLIMP_PROJECT_PATH, OLIMP_WORKTREE_PATH, " +
-                "OLIMP_JOB_ID and OLIMP_BRANCH; checked with bash -n when saved; replaces both " +
-                "lists. " +
+                "OLIMP_JOB_ID, OLIMP_BRANCH and the project's secrets by name (a failing script's " +
+                "output is stored with secret values masked as ***); checked with bash -n when " +
+                "saved; replaces both lists. " +
                 "defaultSkill: the skill the panel's composer preselects (olimp_list_skills). " +
                 "teamSkills: false offers only the project's and HOME's own skills there. " +
                 "draftPr: open pull requests as drafts. prLabels: labels on every pull request " +
@@ -179,7 +180,9 @@ export function registerProjectSettingsTools(server: McpServer, call: Call): voi
         {
             description:
                 "Add a project secret or replace its value (admin only). It is stored encrypted " +
-                "and reaches an agent step only through an integration that refers to it. Names " +
+                "and reaches an agent step only through an integration that refers to it; worktree " +
+                "scripts get every secret as a variable. The value may span lines (a whole " +
+                ".env file). Names " +
                 "of OLIMP_ and of variables agents get anyway (PATH, ANTHROPIC_API_KEY) are refused.",
             inputSchema: {
                 repo,

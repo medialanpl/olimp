@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "@/lib/format";
 import { useIntegrations, useRepoWrite, useSecrets } from "@/lib/queries";
 import type { Repo } from "@/lib/types";
@@ -52,13 +53,21 @@ function AddSecret({ repo, names, initial }: { repo: string; names: string[]; in
                 </div>
                 <div className="space-y-2">
                     <Label htmlFor="secret-value">{t("repo.secretValue")}</Label>
-                    <Input
+                    {/* A textarea: a value may be a whole .env file, which a password input
+                        would flatten to one line. */}
+                    <Textarea
                         id="secret-value"
                         autoFocus={initial !== ""}
-                        type="password"
                         value={value}
                         maxLength={4000}
-                        autoComplete="new-password"
+                        rows={1}
+                        spellCheck={false}
+                        autoCapitalize="off"
+                        autoCorrect="off"
+                        autoComplete="off"
+                        data-1p-ignore
+                        data-lpignore="true"
+                        className="max-h-80 min-h-9 font-mono"
                         onChange={(e) => setValue(e.target.value)}
                     />
                 </div>

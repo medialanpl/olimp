@@ -9,11 +9,11 @@ import { isActive } from "./jobs.ts";
 import { RUN_IMAGE_MAX, SCRIPT_TIMEOUT_DEFAULT_S } from "./limits.ts";
 import { archiveOutputs, SHOWN_DIR } from "./outputs.ts";
 import { must, run } from "./proc.ts";
-import type { WorktreeScript } from "./project.ts";
-import { isOlimpVariable } from "./sandbox.ts";
+import { maskSecrets, projectSecrets, type WorktreeScript } from "./project.ts";
 import type { Repo, Store, WorkflowRun } from "./store.ts";
 import { closeTerminalsIn } from "./terminals.ts";
 import { branchOf } from "./thread-branch.ts";
+import { siteEnv } from "./workflow-nodes.ts";
 
 export interface Worktree {
     repo: Repo;
@@ -50,7 +50,7 @@ export async function openWorktree(
     const repo = await store.repo(repoId);
     if (!repo) throw new Error(`repository ${repoId} is not registered`);
     return inClone(repoDir(cfg, repo), () =>
-        addWorktree(cfg, repo, id, branch, continued, base, localBase),
+        addWorktree(store, cfg, repo, id, branch, continued, base, localBase),
     );
 }
 
@@ -88,6 +88,7 @@ export async function openCheckout(
 // clone, `localBase`, which holds commits never pushed; so does a run's continuation, and a task's
 // after a failed job of its thread.
 async function addWorktree(
+    store: Store,
     cfg: Config,
     repo: Repo,
     id: string,
@@ -152,7 +153,7 @@ async function addWorktree(
             const forward = ["-C", w.tree, "merge", "--ff-only", "-q", start];
             if (continued && same && kept.path === w.tree && (await run("git", forward)).code === 0)
                 return { ...w, reused: true };
-            const failed = await retireTree(cfg.home, repo, w.clone, kept);
+            const failed = await retireTree(store, cfg, repo, w.clone, kept);
             if (failed && kept.path === w.tree)
                 throw new Error(`the worktree ${w.tree} could not be made anew: ${failed}`);
         }
@@ -219,13 +220,13 @@ export async function projectWorktrees(cfg: Config, repo: Repo): Promise<KeptWor
 }
 
 // A worktree of a job that is not running; its branch stays, so the work can be recovered.
-export async function removeProjectWorktree(cfg: Config, repo: Repo, id: string) {
+export async function removeProjectWorktree(store: Store, cfg: Config, repo: Repo, id: string) {
     const clone = repoDir(cfg, repo);
     return inClone(clone, async () => {
         const found = (await projectWorktrees(cfg, repo)).find((tree) => tree.id === id);
         if (!found) throw new HttpError(404, "worktree.notFound", { repo: repo.id, id });
         if (found.active) throw new HttpError(409, "worktree.busy", { id });
-        const kept = await retireTree(cfg.home, repo, clone, found);
+        const kept = await retireTree(store, cfg, repo, clone, found);
         if (kept) throw new HttpError(409, "worktree.cleanupFailed", { reason: kept });
         await run("git", ["-C", clone, "worktree", "prune"]);
         return found;
@@ -233,13 +234,17 @@ export async function removeProjectWorktree(cfg: Config, repo: Repo, id: string)
 }
 
 // "Reclaim now": the finished worktrees beyond the ones the project keeps.
-export async function reclaimProjectWorktrees(cfg: Config, repo: Repo): Promise<KeptWorktree[]> {
+export async function reclaimProjectWorktrees(
+    store: Store,
+    cfg: Config,
+    repo: Repo,
+): Promise<KeptWorktree[]> {
     const clone = repoDir(cfg, repo);
     if (!isGitFolder(clone)) return [];
     return inClone(clone, async () => {
         const finished = (await projectWorktrees(cfg, repo)).filter((tree) => !tree.active);
         const gone = finished.slice(repo.settings.keepWorktrees);
-        for (const tree of gone) await retireTree(cfg.home, repo, clone, tree);
+        for (const tree of gone) await retireTree(store, cfg, repo, clone, tree);
         await run("git", ["-C", clone, "worktree", "prune"]);
         return gone;
     });
@@ -271,7 +276,7 @@ export async function releaseWorktree(
     }
     if (!keep)
         return inClone(w.clone, () =>
-            retireTree(cfg.home, repo, w.clone, { path: w.tree, branch: w.branch }),
+            retireTree(store, cfg, repo, w.clone, { path: w.tree, branch: w.branch }),
         );
     rmSync(join(w.tree, OLIMP_DIR), { recursive: true, force: true });
     await inClone(w.clone, async () => {
@@ -279,26 +284,28 @@ export async function releaseWorktree(
         const finished = (await worktreesOf(w.clone, dirname(w.tree))).filter(
             (tree) => !tree.active || tree.id === id,
         );
-        for (const tree of finished.slice(keep)) await retireTree(cfg.home, repo, w.clone, tree);
+        for (const tree of finished.slice(keep)) await retireTree(store, cfg, repo, w.clone, tree);
     });
 }
 
 const SCRIPT_OUTPUT_MAX = 2000;
 
 // One phase of the project's worktree scripts, in order, by Bash in the worktree, with the
-// worktree's facts as variables and without OLIMP's own; the first failure stops it.
+// project's secrets and the worktree's facts as variables and without OLIMP's own; the first
+// failure stops it. Its output comes back with every secret value masked, as it goes to the log,
+// the job's error and the API.
 async function runScripts(
+    store: Store,
+    cfg: Pick<Config, "home">,
+    repo: Repo,
     scripts: WorktreeScript[],
     root: string,
     tree: { path: string; branch: string | null },
 ): Promise<string | null> {
+    if (!scripts.length) return null;
+    const secrets = await projectSecrets(store, cfg, repo.id);
     const env: Record<string, string> = {
-        ...Object.fromEntries(
-            Object.entries(process.env).filter(
-                (entry): entry is [string, string] =>
-                    entry[1] !== undefined && !isOlimpVariable(entry[0]),
-            ),
-        ),
+        ...siteEnv({ ...process.env, ...secrets }),
         OLIMP_PROJECT_PATH: root,
         OLIMP_WORKTREE_PATH: tree.path,
         OLIMP_JOB_ID: basename(tree.path),
@@ -313,18 +320,21 @@ async function runScripts(
         if (done.code !== 0)
             return (
                 `script ${script.name || index + 1} failed (code ${done.code}): ` +
-                (done.stderr || done.stdout).trim().slice(-SCRIPT_OUTPUT_MAX)
+                maskSecrets((done.stderr || done.stdout).trim(), Object.values(secrets)).slice(
+                    -SCRIPT_OUTPUT_MAX,
+                )
             );
     }
     return null;
 }
 
 // The worktree lifecycle, after creation: what a fresh checkout needs before the agent.
-export async function setUp(w: Worktree): Promise<void> {
+export async function setUp(store: Store, cfg: Pick<Config, "home">, w: Worktree): Promise<void> {
     if (w.inPlace) return;
     await seedLocalLayer(w.clone, w.tree);
     if (w.reused) return;
-    const failed = await runScripts(w.repo.settings.worktreeScripts.afterCreate, w.clone, {
+    const scripts = w.repo.settings.worktreeScripts.afterCreate;
+    const failed = await runScripts(store, cfg, w.repo, scripts, w.clone, {
         path: w.tree,
         branch: w.branch,
     });
@@ -335,15 +345,17 @@ export async function setUp(w: Worktree): Promise<void> {
 // failing one keeps the folder for recovery and its reason comes back.
 // shortcut: they run under the clone's lock, so a slow one delays the project's next worktree; run them outside it if that bites.
 async function retireTree(
-    home: string,
+    store: Store,
+    cfg: Pick<Config, "home">,
     repo: Repo,
     clone: string,
     tree: { path: string; branch: string | null },
 ): Promise<string | null> {
     closeTerminalsIn(tree.path);
     if (existsSync(tree.path)) {
-        await archiveOutputs(home, repo.id, basename(tree.path), tree.path);
-        const failed = await runScripts(repo.settings.worktreeScripts.beforeRemove, clone, tree);
+        await archiveOutputs(cfg.home, repo.id, basename(tree.path), tree.path);
+        const scripts = repo.settings.worktreeScripts.beforeRemove;
+        const failed = await runScripts(store, cfg, repo, scripts, clone, tree);
         if (failed) {
             console.error(`worktree ${tree.path} kept: cleanup ${failed}`);
             return `cleanup ${failed}`;

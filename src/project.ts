@@ -309,6 +309,15 @@ export async function projectEnv(
     repo: string,
     env: NodeJS.ProcessEnv = process.env,
 ): Promise<NodeJS.ProcessEnv> {
+    return { ...env, ...(await projectSecrets(store, cfg, repo)) };
+}
+
+// The project's secrets by name, unsealed.
+export async function projectSecrets(
+    store: Store,
+    cfg: Pick<Config, "home">,
+    repo: string,
+): Promise<Record<string, string>> {
     const values: Record<string, string> = {};
     for (const [name, secret] of Object.entries(await store.secrets(repo)))
         try {
@@ -316,5 +325,30 @@ export async function projectEnv(
         } catch {
             console.warn(`secret ${name} of ${repo}: no longer unseals, left out`);
         }
-    return { ...env, ...values };
+    return values;
+}
+
+// A line of a multi-line secret shorter than this is left in the text: masking every `#` or `}`
+// of an output would hide it without hiding anything secret.
+const MASKED_LINE_MIN = 4;
+
+// `text` with every secret value replaced by ***: each whole value, then each line of a
+// multi-line one (an output may print a single line of a whole .env file), longest first so a
+// shorter value never splits a longer one.
+export function maskSecrets(text: string, values: Iterable<string>): string {
+    const parts = new Set<string>();
+    for (const value of values) {
+        if (!value) continue;
+        parts.add(value);
+        const lines = value.split(/\r?\n/);
+        if (lines.length > 1)
+            for (const line of lines) {
+                const trimmed = line.trim();
+                if (trimmed.length >= MASKED_LINE_MIN) parts.add(trimmed);
+            }
+    }
+    let masked = text;
+    for (const part of [...parts].sort((a, b) => b.length - a.length))
+        masked = masked.replaceAll(part, "***");
+    return masked;
 }

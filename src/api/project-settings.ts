@@ -176,11 +176,11 @@ export async function projectSettingsRoute(
             }
             if (name === "reclaim" && method === "POST") {
                 requireAdmin(actor);
-                return [200, await reclaimProjectWorktrees(cfg, repo)];
+                return [200, await reclaimProjectWorktrees(store, cfg, repo)];
             }
             if (name && method === "DELETE") {
                 requireAdmin(actor);
-                return [200, await removeProjectWorktree(cfg, repo, name)];
+                return [200, await removeProjectWorktree(store, cfg, repo, name)];
             }
             break;
     }

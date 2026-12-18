@@ -569,7 +569,7 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
         if (resumed) w = await reopenWorktree(store, cfg, wr);
         else if (state.resumeAt) {
             w = await reopenWorktree(store, cfg, wr, true);
-            await setUp(w);
+            await setUp(store, cfg, w);
         } else {
             // A sub-workflow of another repository starts from that repository's default branch.
             const found = wr.parentRun ? await store.run(wr.parentRun) : undefined;
@@ -584,7 +584,7 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
                 parent ? (parent.branch ?? branchOf(parent.id)) : null,
                 Boolean(parent) || wr.thread !== null,
             );
-            await setUp(w);
+            await setUp(store, cfg, w);
         }
         // The thread's worktree is this run's now; parked, nothing reclaims it meanwhile.
         parked.add(folder);
