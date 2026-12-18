@@ -555,6 +555,9 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
     if (!job) return;
     const def = wr.definition;
     const state = wr.state ?? newState();
+    // What the run leaves in a shared project folder's .olimp-out/ is what changed after this: a
+    // run that waited began before.
+    const started = state.wait ? Date.parse(wr.createdAt) : Date.now();
     const steps = [...wr.steps];
     let w: Worktree | null = null;
     let waiting = false;
@@ -718,7 +721,7 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
                     { tree: w.tree, git: w.commits, checkOwned: state.checkOwned ?? {} },
                     `olimp: ${wr.name}, end of run`,
                 ).catch((error) => console.error(`run ${wr.id}: autosave ${error}`));
-            await releaseWorktree(store, w);
+            await releaseWorktree(store, cfg, w, { folder, since: started });
         }
         job.done();
         if (!waiting) {
@@ -829,7 +832,10 @@ export async function cancelWaitingRun(
     for (const child of run.state?.wait?.children ?? []) await cancelJob(store, cfg, child, reason);
     parked.delete(runFolder(run));
     try {
-        await releaseWorktree(store, await reopenWorktree(store, cfg, run));
+        await releaseWorktree(store, cfg, await reopenWorktree(store, cfg, run), {
+            folder: runFolder(run),
+            since: Date.parse(run.createdAt),
+        });
     } catch (error) {
         console.error(`worktree of run ${run.id}: ${message(error)}`);
     }

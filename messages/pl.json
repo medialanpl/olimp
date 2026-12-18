@@ -72,7 +72,7 @@
     },
     "folder": {
         "outsideRoot": "path: oczekiwano folderu wewnątrz {root}.",
-        "gone": "Folderu {job} już nie ma: jego pliki są widoczne tylko, dopóki istnieje.",
+        "gone": "Folderu {job} już nie ma i nie zostawił w .olimp-out/ nic do zachowania.",
         "fileNotFound": "W folderze {job} nie ma pliku {path} do {max} MB."
     },
     "task": {
@@ -2524,7 +2524,9 @@
             "emptyTitle": "Na razie brak plików",
             "empty": "Tu pojawi się to, co agent zostawi w swoim folderze, także pliki pomijane przez gita.",
             "goneTitle": "Folderu już nie ma",
-            "gone": "Pliki są widoczne, dopóki istnieje folder roboczy, a ten został usunięty po zakończeniu pracy. To, co zatwierdzono, jest w zakładce Zmiany.",
+            "gone": "Folder roboczy został usunięty po zakończeniu pracy, a w .olimp-out/, którego pliki OLIMP zachowuje, nic nie zostało. To, co zatwierdzono, jest w zakładce Zmiany.",
+            "archived": "Folder roboczy został usunięty po zakończeniu pracy. To pliki, które agent zostawił w .olimp-out/ i które OLIMP zachowuje.",
+            "missingFile": "Plik nie jest już dostępny",
             "truncated": "W folderze jest więcej plików, niż pokazuje lista.",
             "download": "Pobierz",
             "openTab": "Otwórz w nowej karcie",

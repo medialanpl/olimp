@@ -9,15 +9,19 @@ import {
     symlinkSync,
     writeFileSync,
 } from "node:fs";
+import type { IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, mock, test } from "node:test";
 import { LOGIN_FILES } from "../src/agents.ts";
+import { folderRoute } from "../src/api/folder.ts";
 import { registerRepo, repoDir } from "../src/clones.ts";
 import { type Config, loadConfig, resolveBin } from "../src/config.ts";
+import { FileBody } from "../src/http.ts";
 import { pollIssues } from "../src/issues.ts";
 import { cancelRunning, isActive } from "../src/jobs.ts";
 import { stepOf } from "../src/memory.ts";
+import { outputsDir } from "../src/outputs.ts";
 import { must, run } from "../src/proc.ts";
 import { noSettings, setSecret } from "../src/project.ts";
 import { isPushRejected } from "../src/push-rejected.ts";
@@ -107,6 +111,27 @@ async function setup(agent: string, codex = "true") {
 // The pipeline tests check what goes when a job ends, so their project keeps no worktree.
 const removing = () => ({ ...noSettings(), keepWorktrees: 0 });
 
+const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+// The fake agent leaves a screenshot in .olimp-out/, a link out of it and a link to it inside.
+const shoots = `mkdir -p .olimp-out/deep; printf '\\x89PNG\\r\\n\\x1a\\n\\0\\0\\0\\rIHDR' > .olimp-out/a.png
+echo report > .olimp-out/deep/report.md; ln -s /etc/hostname .olimp-out/host.txt
+ln -s a.png .olimp-out/same.png; echo shot`;
+
+// GET /api/{tasks,workflow-runs}/:id/folder[/path], as the API answers it.
+const folderGet = (store: Store, cfg: Config, path: string) =>
+    folderRoute(store, cfg, { method: "GET" } as IncomingMessage, path) as Promise<
+        [number, unknown]
+    >;
+
+async function servedFile(store: Store, cfg: Config, path: string): Promise<FileBody | null> {
+    try {
+        const [, body] = await folderGet(store, cfg, path);
+        return body instanceof FileBody ? body : null;
+    } catch {
+        return null;
+    }
+}
+
 test("a task with changes ends with a pushed branch and a pull request", async () => {
     const { cfg, store, home } = await setup('echo change > CHANGED.md; echo "edited"');
     const task = await store.createTask({ repo: "demo", title: "Add a file", body: "Please" });
@@ -119,6 +144,83 @@ test("a task with changes ends with a pushed branch and a pull request", async (
     const pushed = await run("git", ["-C", bare, "rev-parse", "--verify", `olimp/${task.id}`]);
     assert.equal(pushed.code, 0);
     assert.equal(existsSync(join(home, "worktrees", task.id)), false);
+});
+
+test("what a task leaves in .olimp-out/ is served from the kept copy after its worktree is removed", async () => {
+    const { cfg, store, home } = await setup(shoots);
+    const task = await store.createTask({ repo: "demo", title: "Shots", body: "" });
+    await runTask(store, cfg, task);
+    const done = await store.task(task.id);
+    assert.equal(done?.status, "done", done?.error ?? "");
+    assert.equal(existsSync(join(home, "worktrees", task.id)), false);
+    const base = `/api/tasks/${task.id}/folder`;
+    const [, list] = await folderGet(store, cfg, base);
+    assert.deepEqual(
+        {
+            ...(list as { files: { path: string }[] }),
+            files: (list as { files: { path: string }[] }).files.map((f) => f.path),
+        },
+        {
+            task: task.id,
+            present: false,
+            archived: true,
+            files: [".olimp-out/a.png", ".olimp-out/deep/report.md"],
+            truncated: false,
+        },
+    );
+    const png = await servedFile(store, cfg, `${base}/.olimp-out/a.png`);
+    assert.deepEqual([png?.type, png?.data], ["image/png", PNG]);
+    assert.match(png?.headers["content-security-policy"] ?? "", /^sandbox; default-src 'none'/);
+    // Links, also one that stays inside, are never copied.
+    const kept = join(outputsDir(home, "demo", task.id), ".olimp-out");
+    assert.equal(existsSync(join(kept, "host.txt")), false);
+    assert.equal(existsSync(join(kept, "same.png")), false);
+    assert.equal(await servedFile(store, cfg, `${base}/.olimp-out/host.txt`), null);
+    // Only .olimp-out/ is kept, not the rest of the worktree.
+    assert.equal(await servedFile(store, cfg, `${base}/README.md`), null);
+
+    // A continuation's new worktree lacks the file: it still comes from the kept copy, and a file
+    // written again under the same path replaces it.
+    const rewrite = script(
+        root,
+        `claude-again-${n}`,
+        "mkdir -p .olimp-out/deep; echo again > .olimp-out/deep/report.md; echo ok",
+    );
+    const next = await store.createTask({
+        repo: "demo",
+        title: "Again",
+        body: "",
+        thread: task.id,
+    });
+    await runTask(store, { ...cfg, claude: rewrite }, next);
+    assert.equal((await store.task(next.id))?.status, "done");
+    const again = await servedFile(
+        store,
+        cfg,
+        `/api/tasks/${next.id}/folder/.olimp-out/deep/report.md`,
+    );
+    assert.equal(again?.data.toString(), "again\n");
+    assert.deepEqual((await servedFile(store, cfg, `${base}/.olimp-out/a.png`))?.data, PNG);
+});
+
+test("a worktree removed by hand keeps its .olimp-out/, and the live folder wins while it is there", async () => {
+    const { cfg, store, home } = await setup(shoots);
+    await store.setRepoSettings("demo", { ...noSettings(), keepWorktrees: 3 });
+    const task = await store.createTask({ repo: "demo", title: "Shots", body: "" });
+    await runTask(store, cfg, task);
+    const tree = join(home, "worktrees", task.id);
+    assert.ok(existsSync(tree));
+    const base = `/api/tasks/${task.id}/folder`;
+    const [, live] = await folderGet(store, cfg, base);
+    assert.deepEqual(
+        [(live as { present: boolean }).present, (live as { archived: boolean }).archived],
+        [true, false],
+    );
+    assert.equal(existsSync(outputsDir(home, "demo", task.id)), false);
+    await removeProjectWorktree(cfg, (await store.repo("demo")) as Repo, task.id);
+    assert.equal(existsSync(tree), false);
+    const png = await servedFile(store, cfg, `${base}/.olimp-out/a.png`);
+    assert.deepEqual(png?.data, PNG);
 });
 
 test("a clone with a fork as remote.pushDefault pushes there and opens the pull request from it", async () => {
@@ -701,6 +803,27 @@ test("a folder without git is worked on in place, without a branch or a commit",
     assert.equal(existsSync(join(folder, ".git")), false);
 });
 
+test("in a project folder every job shares, a task's .olimp-out/ files are its own kept copy", async () => {
+    const { cfg, store } = await setup(
+        'mkdir -p .olimp-out; case "$*" in *First*) echo one ;; *) echo two ;; esac > .olimp-out/a.md; echo ok',
+    );
+    const folder = join(root, `shared-${n}`);
+    mkdirSync(folder);
+    writeFileSync(join(folder, "README.md"), "shared\n");
+    await registerRepo(store, cfg, "shared", folder, null);
+    const first = await store.createTask({ repo: "shared", title: "First", body: "" });
+    await runTask(store, cfg, first);
+    const second = await store.createTask({ repo: "shared", title: "Second", body: "" });
+    await runTask(store, cfg, second);
+    assert.equal(readFileSync(join(folder, ".olimp-out", "a.md"), "utf8"), "two\n");
+    const read = async (id: string, path: string) =>
+        (await servedFile(store, cfg, `/api/tasks/${id}/folder/${path}`))?.data.toString();
+    assert.equal(await read(first.id, ".olimp-out/a.md"), "one\n");
+    assert.equal(await read(second.id, ".olimp-out/a.md"), "two\n");
+    // The rest of the folder is read where it is.
+    assert.equal(await read(first.id, "README.md"), "shared\n");
+});
+
 test("a task without changes is done without a pull request", async () => {
     const { cfg, store } = await setup('echo "nothing to do"');
     const task = await store.createTask({ repo: "demo", title: "Check", body: "" });
@@ -1198,6 +1321,36 @@ const branchOnRemote = async (id: string) =>
     (await run("git", ["-C", bare, "rev-parse", "--verify", `olimp/${id}`])).code === 0;
 
 const again = async (store: Store, id: string) => (await store.run(id)) as WorkflowRun;
+
+test("what a workflow run leaves in .olimp-out/ is served from the kept copy after its worktree is removed", async () => {
+    const s = await setup(shoots);
+    const workflow = await s.store.createWorkflow({
+        name: "Shots",
+        repo: "demo",
+        definition: parseDefinition({
+            nodes: withStart(step("shot", "Shot")),
+            edges: edges(["start.next", "shot"]),
+        }),
+    });
+    const queued = await s.store.createRun(workflow);
+    await runWorkflow(s.store, s.cfg, queued);
+    const done = await again(s.store, queued.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    assert.equal(existsSync(join(s.home, "worktrees", queued.id)), false);
+    const base = `/api/workflow-runs/${queued.id}/folder`;
+    const [, list] = await folderGet(s.store, s.cfg, base);
+    assert.deepEqual(
+        [
+            (list as { present: boolean }).present,
+            (list as { archived: boolean }).archived,
+            (list as { files: { path: string }[] }).files.map((f) => f.path),
+        ],
+        [false, true, [".olimp-out/a.png", ".olimp-out/deep/report.md"]],
+    );
+    const png = await servedFile(s.store, s.cfg, `${base}/.olimp-out/a.png`);
+    assert.deepEqual([png?.type, png?.data], ["image/png", PNG]);
+    assert.equal(await servedFile(s.store, s.cfg, `${base}/.olimp-out/host.txt`), null);
+});
 
 test("a workflow agent → agent → if → pull request ends with one pull request of both steps", async () => {
     const { cfg, store, home, queued } = await setupRun({

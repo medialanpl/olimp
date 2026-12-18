@@ -1328,6 +1328,14 @@ project's agents and commands, beside the routes of its issues, integrations and
   other job that needs the branch, that worktree is removed first. Removing one keeps its branch; `POST
   …/worktrees/reclaim` removes the finished ones beyond `keepWorktrees` at once. The list carries
   each worktree's size from `du`.
+- **Kept outputs** (`src/outputs.ts`): `retireTree` first copies the worktree's `.olimp-out/` to
+  `OLIMP_HOME/outputs/<repo>/<folder>/.olimp-out/` (`<folder>` the worktree's name, the thread's
+  first task or run); a job in the project's folder copies there what it changed in `.olimp-out/`
+  since it began, when it ends. Only regular files by their real path, each up to
+  `FOLDER_FILE_MAX` and `OUTPUTS_MAX` in one copy; a later copy replaces a file of the same path. The
+  folder route (`src/api/folder.ts`) and a run's question image read a file from the worktree
+  first and from the copy after (in the project's shared folder the copy first, for `.olimp-out/`);
+  with the live folder gone the list is the copy's (`archived: true`). Tasks and runs are never deleted, so nothing removes a copy.
 
 ## Version and update
 

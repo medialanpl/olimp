@@ -153,6 +153,8 @@ const movedRequest = (
 // a second one.
 export async function runTask(store: Store, cfg: Config, task: Task): Promise<void> {
     let w: Worktree | null = null;
+    // What the job leaves in a shared project folder's .olimp-out/ is what changed after this.
+    const started = Date.now();
     // The thread's branch is settled before the claim, so the step is stored on it from the start:
     // a step cancelled or failed before its worktree must not point the thread elsewhere.
     let thread: Task[] = [];
@@ -396,7 +398,11 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
         await store.update(task.id, final);
     } finally {
         if (token) revokeToken(task.id);
-        if (w) await releaseWorktree(store, w);
+        if (w)
+            await releaseWorktree(store, cfg, w, {
+                folder: task.thread ?? task.id,
+                since: started,
+            });
         if (task.thread) parked.delete(task.thread);
         job.done();
         void notifyJob(store, cfg, "task", task.id);

@@ -159,9 +159,11 @@ export interface Unwoven {
     notes: Note[];
 }
 
-// The files of a task's or a run's working folder; `present` is false once the folder is gone.
+// The files of a task's or a run's working folder; `present` is false once the folder is gone,
+// and `archived` true when files come from the copy of .olimp-out/ OLIMP kept.
 export interface JobFolder {
     present: boolean;
+    archived: boolean;
     files: FolderEntry[];
     truncated: boolean;
 }

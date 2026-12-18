@@ -988,8 +988,25 @@ that open large, Markdown as a document, HTML in a frame, a PDF in the browser's
 JSON as code, anything else to download. `GET /api/{tasks,workflow-runs}/:id/folder` lists them
 (`olimp_list_task_folder`, `olimp_list_workflow_run_folder`) and `…/folder/<path>` reads one
 (`olimp_get_task_folder_file`, `olimp_get_workflow_run_folder_file`). The folder is the job's
-worktree, or the project's folder for a job that works there; its files are there while it is:
-once the worktree is removed the list says `present: false` and the panel says so.
+worktree, or the project's folder for a job that works there; its files are there while it is.
+
+What a job leaves in `.olimp-out/` outlives its worktree, so the images and files its answers link
+stay viewable for as long as the task or run exists. Before OLIMP removes a worktree (after the
+job when the project keeps none, beyond `keepWorktrees`, by Reclaim now, by hand in the project's
+settings, or when a thread's folder is made anew) it copies the regular files of its
+`.olimp-out/` to `OLIMP_HOME/outputs/<project>/<folder>/.olimp-out/`, where `<folder>` is the
+thread's first task or run. A job in the project's own folder copies what it changed there in
+`.olimp-out/` when it ends (by when a file last changed, so one copied with its old time is left
+out), since the next job shares that folder, and there its kept copy wins over the folder. A later job of the thread that
+writes a file under the same path replaces the kept copy; the rest stays. Only regular files are
+copied, by their real path inside `.olimp-out/` (no links, no pipes, nothing under `.git` or
+`node_modules`), each of up to 25 MB and up to 100 MB in one copy; what is skipped goes to OLIMP's log
+and never fails the job or keeps the worktree. While a worktree is there it wins, and a file
+it lacks under `.olimp-out/` comes from the kept copy; once it is gone the list says
+`present: false, archived: true` with the kept files, which are served with the same headers. With
+neither the list says `present: false, archived: false` and a file is `folder.gone`. Tasks and runs
+are never deleted, and removing a project keeps its history, so the kept copies stay; delete
+`OLIMP_HOME/outputs/<project>/` by hand to free the space.
 
 Agents write that folder, so a file is read by its real path inside it (a link that leads out of
 it reads nothing; a pipe is not opened; nothing under `.git` or `node_modules`), an image is one by

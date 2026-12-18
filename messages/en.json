@@ -72,7 +72,7 @@
     },
     "folder": {
         "outsideRoot": "path: expected a folder inside {root}.",
-        "gone": "The folder of {job} is gone: its files are shown only while it is there.",
+        "gone": "The folder of {job} is gone, and it left nothing in .olimp-out/ to keep.",
         "fileNotFound": "The folder of {job} has no file {path} of up to {max} MB."
     },
     "task": {
@@ -2524,7 +2524,9 @@
             "emptyTitle": "No files yet",
             "empty": "What the agent leaves in its folder shows here, also files git ignores.",
             "goneTitle": "The folder is gone",
-            "gone": "Files are shown while the working folder is there, and this one was removed after the work ended. What was committed is under Changes.",
+            "gone": "The working folder was removed after the work ended, and it left nothing in .olimp-out/, the place whose files OLIMP keeps. What was committed is under Changes.",
+            "archived": "The working folder was removed after the work ended. These are the files the agent left in .olimp-out/, which OLIMP keeps.",
+            "missingFile": "The file is no longer available",
             "truncated": "The folder holds more files than the list shows.",
             "download": "Download",
             "openTab": "Open in a new tab",
