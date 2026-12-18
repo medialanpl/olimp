@@ -1,6 +1,9 @@
+import { lstat, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { parseNumstat } from "./changes.ts";
 import { inClone, prHead, pushRemote } from "./clones.ts";
 import type { Config } from "./config.ts";
+import { SHOWN_DIR } from "./outputs.ts";
 import { must, run } from "./proc.ts";
 import { isPushRejected } from "./push-rejected.ts";
 import type { Store } from "./store.ts";
@@ -121,4 +124,63 @@ export async function mergeQuietly(tree: string, ref: string): Promise<boolean> 
 export async function requestedBy(store: Store, author: string | null): Promise<string> {
     if (!author) return "";
     return `, requested by ${(await store.user(author))?.name ?? `deleted account ${author}`}`;
+}
+
+// The agent may write the pull request's title and description to this file: its first line,
+// `# <title>` or `Title: <title>`, is the title, the rest the description. It sits in .olimp-out/,
+// which git leaves out, so it never reaches the commit.
+export const PR_FILE = `${SHOWN_DIR}/pr.md`;
+
+export const prFileRequest = () =>
+    `\n\nOLIMP opens the pull request with this task's title and request. To give it a better ` +
+    `title and description, write them to \`${PR_FILE}\`: the first line \`# <title>\`, then the ` +
+    "description in Markdown. On a later step of this thread, change the file and OLIMP updates " +
+    "the open pull request to match.";
+
+// GitHub keeps a title up to 256 characters and a description up to 65,536; OLIMP adds its footer.
+const TITLE_MAX = 256;
+const BODY_MAX = 60_000;
+const TITLE_LINE = /^(?:#[ \t]+|(?:title|tytuł)[ \t]*:[ \t]*)(.+)$/iu;
+
+export interface PrText {
+    // null when the file has no title line: the task's title stays.
+    title: string | null;
+    body: string;
+}
+
+// The file as the agent left it, or null when there is none or it is not a regular file (a link
+// may lead out of the worktree).
+export async function readPrFile(tree: string): Promise<string | null> {
+    const path = join(tree, PR_FILE);
+    try {
+        if (!(await lstat(path)).isFile()) return null;
+        return await readFile(path, "utf8");
+    } catch {
+        return null;
+    }
+}
+
+// The title and description the file holds; null for an empty file.
+export function parsePrFile(text: string): PrText | null {
+    const lines = text
+        .replace(/^\uFEFF/, "")
+        .replace(/\r\n?/g, "\n")
+        .split("\n");
+    const first = lines.findIndex((line) => line.trim() !== "");
+    if (first < 0) return null;
+    const m = TITLE_LINE.exec((lines[first] as string).trim());
+    const title = m ? (m[1] as string).trim().slice(0, TITLE_MAX) : null;
+    const body = (m ? lines.slice(first + 1) : lines).join("\n").trim();
+    const cut = body.length > BODY_MAX ? `${body.slice(0, BODY_MAX)}\n\n[… cut]` : body;
+    return title || cut ? { title, body: cut } : null;
+}
+
+// Sets the title and description of a pull request OLIMP opened earlier.
+export async function editPullRequest(
+    cfg: Config,
+    url: string,
+    title: string,
+    body: string,
+): Promise<void> {
+    await must(cfg.gh, ["pr", "edit", url, "--title", title, "--body", body]);
 }
