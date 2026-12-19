@@ -192,7 +192,6 @@ async function upkept() {
     return { store, queued, none: { task: null, run: null, node: null } };
 }
 
-// One scenario a test: a shared MySQL database is emptied only between tests.
 test("memory weaving runs at its hour only once the oldest note is a week old", async () => {
     const { store, queued, none } = await upkept();
     assert.deepEqual(await queued(upcoming(3, null)), []);

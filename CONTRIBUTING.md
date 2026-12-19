@@ -21,8 +21,7 @@ pnpm mcp              # MCP server on stdio, talks to the running API
 pnpm dev:web          # panel with hot reload on http://127.0.0.1:5175, API proxied to 4851
 ```
 
-`pnpm start` and `pnpm mcp` read `.env` when it exists (copy [`.env.example`](.env.example));
-`OLIMP_DATABASE_URL` there switches to MySQL, e.g. the one from `docker compose up -d`.
+`pnpm start` and `pnpm mcp` read `.env` when it exists (copy [`.env.example`](.env.example)).
 
 ### The web panel
 
@@ -50,25 +49,12 @@ pnpm run test
 pnpm build            # when the panel changed
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same four on every pull request and push to `main`, and
-the tests again on MySQL 8.4 and on MariaDB 11.4. Every test sets up its own state, so one test also runs alone:
+CI (`.github/workflows/ci.yml`) runs the same four on every pull request and push to `main`.
+Every test sets up its own state, so one test also runs alone:
 `node --test --test-name-pattern="<name>" test/<file>.test.ts`.
 
-### Tests on MySQL
-
-`pnpm run test` uses SQLite. `pnpm test:mysql` runs the whole suite on MySQL or MariaDB from
-`OLIMP_TEST_MYSQL_URL` (in `.env` or the environment), one file at a time, and the MySQL-only tests
-in `test/db.test.ts` stop being skipped:
-
-- Without a database in the URL, a user who may create databases: every test gets its own
-  `olimp_test_<random>`, dropped after it. Against `compose.yaml`: `docker compose up -d` and
-  `OLIMP_TEST_MYSQL_URL=mysql://root:olimp-root@127.0.0.1:3306`.
-- With a database in the URL, e.g. on a hosting account that may not create databases: all tests
-  share it and drop its tables before and after each test, so it must hold nothing else. Add
-  `?ssl-mode=REQUIRED` over a network. The two tests that create databases and users are skipped.
-
-A change to the schema is a new entry in `MIGRATIONS` (`src/db/migrations.ts`) with SQL for both
-databases; run the tests on both before you open a pull request.
+A change to the schema is a new entry in `MIGRATIONS` (`src/db/migrations.ts`), applied in one
+transaction with its row in `schema_migrations`; an applied migration is never rewritten.
 
 ## Release
 

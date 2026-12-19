@@ -55,7 +55,7 @@ after(() => {
 const json = { "content-type": "application/json" };
 
 // Databases from before numbered migrations only exist in SQLite.
-const sqlite = (home: string) => Store.open({ home, databaseUrl: null });
+const sqlite = (home: string) => Store.open(home);
 
 function client(port: number) {
     return (

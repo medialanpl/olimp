@@ -1,10 +1,7 @@
-import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer as createNetServer } from "node:net";
 import { dirname, join } from "node:path";
-import { afterEach, before } from "node:test";
-import { createConnection, type RowDataPacket } from "mysql2/promise";
-import { connectionOptions, parseDatabaseUrl } from "../src/db/mysql.ts";
+import { afterEach } from "node:test";
 import { must } from "../src/proc.ts";
 import { Store } from "../src/store.ts";
 import { webhooksSent } from "../src/webhooks.ts";
@@ -12,77 +9,19 @@ import { webhooksSent } from "../src/webhooks.ts";
 process.env.GIT_AUTHOR_NAME = process.env.GIT_COMMITTER_NAME = "OLIMP test";
 process.env.GIT_AUTHOR_EMAIL = process.env.GIT_COMMITTER_EMAIL = "test@olimp.invalid";
 
-// With OLIMP_TEST_MYSQL_URL every test runs on MySQL. Without a database in the URL (a user who
-// may create databases, as in CI) each test gets its own; with one (a hosting account that may
-// not) all tests share it, start from no tables and must run one at a time (`pnpm test:mysql`).
-export const mysqlUrl = process.env.OLIMP_TEST_MYSQL_URL || null;
-export const sharedDatabase = mysqlUrl !== null && new URL(mysqlUrl).pathname.length > 1;
-if (process.env.npm_lifecycle_event === "test:mysql" && !mysqlUrl)
-    throw new Error("pnpm test:mysql needs OLIMP_TEST_MYSQL_URL, in .env or the environment");
-
-const databases = new Map<string, string>();
 const opened: Store[] = [];
 
-// A fresh MySQL database URL, dropped after the current test.
-export function testDatabaseUrl(base: string): string {
-    const url = new URL(base);
-    url.pathname = `/olimp_test_${randomBytes(6).toString("hex")}`;
-    return url.toString();
-}
-
-const forHome = (home: string, base: string) => {
-    const url = databases.get(home) ?? testDatabaseUrl(base);
-    databases.set(home, url);
-    return url;
-};
-
-// The store of a test's OLIMP_HOME: SQLite there, or with OLIMP_TEST_MYSQL_URL a MySQL database of
-// its own, the same one again when the test reopens that home (a restart).
+// The store of a test's OLIMP_HOME, closed after the test.
 export async function openStore(home: string): Promise<Store> {
-    const databaseUrl = mysqlUrl && (sharedDatabase ? mysqlUrl : forHome(home, mysqlUrl));
-    const store = await Store.open({ home, databaseUrl });
+    const store = await Store.open(home);
     opened.push(store);
     return store;
 }
 
-// A connection as OLIMP makes it (ssl-mode included), without selecting a database.
-export const connect = (url: string) => createConnection(connectionOptions(parseDatabaseUrl(url)));
-
-export async function dropDatabase(url: string): Promise<void> {
-    const connection = await connect(url);
-    try {
-        await connection.query(`DROP DATABASE IF EXISTS \`${parseDatabaseUrl(url).database}\``);
-    } finally {
-        await connection.end();
-    }
-}
-
-async function dropTables(url: string): Promise<void> {
-    const connection = await connect(url);
-    try {
-        const { database } = parseDatabaseUrl(url);
-        await connection.query("SET FOREIGN_KEY_CHECKS = 0");
-        const [tables] = await connection.query<RowDataPacket[]>(
-            "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = ?",
-            [database],
-        );
-        for (const { name } of tables)
-            await connection.query(`DROP TABLE IF EXISTS \`${database}\`.\`${name}\``);
-    } finally {
-        await connection.end();
-    }
-}
-
-// Every test starts with its own databases, or with an empty shared one, so the suite still passes
-// alone and in any order. The shared one is also emptied first, after a run that was cut short.
-if (sharedDatabase) before(() => dropTables(mysqlUrl as string));
 afterEach(async () => {
     // A job's last step sends its webhooks without waiting, and they read the store.
     await webhooksSent();
     for (const store of opened.splice(0)) await store.close();
-    if (sharedDatabase) await dropTables(mysqlUrl as string);
-    for (const url of databases.values()) await dropDatabase(url);
-    databases.clear();
 });
 
 export function script(root: string, name: string, body: string): string {

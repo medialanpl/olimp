@@ -12,11 +12,9 @@ export interface Result {
     stderr: string;
 }
 
-// The database URLs hold their passwords: git and gh get the rest of OLIMP's environment. No git
-// prompt: nobody would answer it.
+// git and gh get OLIMP's environment. No git prompt: nobody would answer it.
 export function ownEnv(): NodeJS.ProcessEnv {
-    const { OLIMP_DATABASE_URL: _, OLIMP_TEST_MYSQL_URL: __, ...env } = process.env;
-    return { ...env, GIT_TERMINAL_PROMPT: "0" };
+    return { ...process.env, GIT_TERMINAL_PROMPT: "0" };
 }
 
 // A git fetch hung on its credential helper for hours: nothing OLIMP runs goes without a limit.

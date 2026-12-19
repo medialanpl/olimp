@@ -15,7 +15,6 @@ import type {
     CostGroup,
     CostRow,
     Credentials,
-    Database,
     EventSource,
     Job,
     JobKind,
@@ -110,9 +109,12 @@ export function transaction<T>(
     }
 }
 
-// SQLite through the built-in node:sqlite, one file in OLIMP_HOME. Atomic operations are whole
-// methods that go from BEGIN to COMMIT without yielding.
-export class SqliteDatabase implements Database {
+// The database behind OLIMP: SQLite through the built-in node:sqlite, one file in OLIMP_HOME.
+// Every operation that must be atomic is one method that goes from BEGIN to COMMIT without
+// yielding; there is no transaction API outside this class. The methods are async though
+// node:sqlite is not: callers await them, and an await between two calls lets other requests run.
+export class SqliteDatabase {
+    // Which database this is, for the start-up log; never contains a password.
     readonly description: string;
     private readonly db: DatabaseSync;
 
@@ -153,7 +155,7 @@ export class SqliteDatabase implements Database {
             this.transaction(() => {
                 // A database from before numbered migrations has tables but no version yet.
                 if (migration.version === 1 && this.columns("repos").length) this.adoptLegacy();
-                this.db.exec(migration.sql.sqlite);
+                this.db.exec(migration.sql);
                 this.db
                     .prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)")
                     .run(migration.version, new Date().toISOString());
@@ -167,7 +169,7 @@ export class SqliteDatabase implements Database {
     }
 
     // Brings the existing tables of a database from stages 0 to 5 to the stage 5 schema; the
-    // tables it lacks are then created by migration 1. MySQL always starts with migrations.
+    // tables it lacks are then created by migration 1.
     private adoptLegacy(): void {
         const tasks = this.columns("tasks");
         const addTo = (table: string, have: string[], column: string, type: string) => {
@@ -218,6 +220,8 @@ export class SqliteDatabase implements Database {
         return this.readUser(id);
     }
 
+    // The account with its first token, in one transaction. Undefined when the name is taken or,
+    // with `first`, when any account exists already.
     async createUser(
         input: UserInput,
         tokenHash: string | null,
@@ -259,6 +263,7 @@ export class SqliteDatabase implements Database {
         return row && toCredentials(row);
     }
 
+    // "taken" when another account has the name or e-mail; the last admin stays an admin.
     async updateUser(
         id: string,
         patch: UserPatch,
@@ -284,6 +289,7 @@ export class SqliteDatabase implements Database {
         });
     }
 
+    // Uses up one backup code; false when the account does not have it (any more).
     async spendBackupCode(id: string, hash: string): Promise<boolean> {
         return this.transaction(() => {
             const row = this.db.prepare("SELECT * FROM users WHERE id = ?").get(id) as
@@ -330,6 +336,7 @@ export class SqliteDatabase implements Database {
         if (sql) this.db.prepare(`UPDATE sessions SET ${sql} WHERE id = ?`).run(...values, id);
     }
 
+    // Newest first.
     async sessions(user: string): Promise<Session[]> {
         const rows = this.db
             .prepare("SELECT * FROM sessions WHERE user_id = ? ORDER BY seen_at DESC, id")
@@ -341,10 +348,12 @@ export class SqliteDatabase implements Database {
         this.db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
     }
 
+    // Every session of the account but `keep`.
     async deleteSessions(user: string, keep = ""): Promise<void> {
         this.db.prepare("DELETE FROM sessions WHERE user_id = ? AND id <> ?").run(user, keep);
     }
 
+    // Sessions idle since `idleBefore` or started before `startedBefore`; returns how many.
     async purgeSessions(idleBefore: string, startedBefore: string): Promise<number> {
         return Number(
             this.db
@@ -353,6 +362,7 @@ export class SqliteDatabase implements Database {
         );
     }
 
+    // Replaces the account's earlier link of the same kind.
     async createLink(link: AuthLink): Promise<void> {
         this.transaction(() => {
             this.db
@@ -373,6 +383,7 @@ export class SqliteDatabase implements Database {
         return row && toLink(row);
     }
 
+    // The link, deleted so it works once; undefined when it is gone.
     async takeLink(id: string): Promise<AuthLink | undefined> {
         return this.transaction(() => {
             const row = this.db.prepare("SELECT * FROM auth_links WHERE id = ?").get(id) as
@@ -384,6 +395,7 @@ export class SqliteDatabase implements Database {
         });
     }
 
+    // Deletes the account with its tokens, sessions and links; the last admin stays.
     async deleteUser(id: string): Promise<"deleted" | "missing" | "lastAdmin"> {
         return this.transaction(() => {
             const user = this.readUser(id);
@@ -438,6 +450,7 @@ export class SqliteDatabase implements Database {
         return row && toUser(row);
     }
 
+    // A repository registered again keeps its folder and GitHub repository unless given.
     async addRepo(
         id: string,
         defaultBranch: string,
@@ -490,6 +503,7 @@ export class SqliteDatabase implements Database {
         return this.readRepo(id);
     }
 
+    // The branch new tasks start from and their pull requests target.
     async setDefaultBranch(id: string, branch: string): Promise<Repo | undefined> {
         this.db.prepare("UPDATE repos SET default_branch = ? WHERE id = ?").run(branch, id);
         return this.readRepo(id);
@@ -514,6 +528,7 @@ export class SqliteDatabase implements Database {
         return row?.[column] ?? null;
     }
 
+    // Kept out of Repo, so no listing of projects carries them, sealed as they are.
     async secrets(repo: string): Promise<Record<string, StoredSecret>> {
         return JSON.parse(this.repoColumn(repo, "secrets") ?? "{}");
     }
@@ -534,11 +549,14 @@ export class SqliteDatabase implements Database {
             .run(JSON.stringify(webhooks), repo);
     }
 
+    // Only the registration, marked removed: the repository's tasks, runs, notes, memory and
+    // integrations stay, and registering it again (addRepo) finds them.
     async deleteRepo(id: string): Promise<boolean> {
         const sql = "UPDATE repos SET removed_at = ? WHERE id = ? AND removed_at IS NULL";
         return Number(this.db.prepare(sql).run(new Date().toISOString(), id).changes) > 0;
     }
 
+    // Its tasks and workflow runs that are queued or running.
     async activeJobs(repo: string): Promise<number> {
         const sql =
             "SELECT (SELECT COUNT(*) FROM tasks WHERE repo = ? AND status IN ('queued', 'running')) + " +
@@ -564,6 +582,7 @@ export class SqliteDatabase implements Database {
         return this.readIntegration(repo, name);
     }
 
+    // Undefined when the repository already has an integration of that name.
     async addIntegration(
         repo: string,
         name: string,
@@ -634,10 +653,13 @@ export class SqliteDatabase implements Database {
         return this.insertTask(input) as Task;
     }
 
+    // Undefined when the issue already has a task in its repository: the INSERT and the unique
+    // index decide in one statement, so concurrent polls cannot both queue it.
     async createIssueTask(input: TaskInput & { issue: number }): Promise<Task | undefined> {
         return this.insertTask(input);
     }
 
+    // Undefined when a review of that head was queued already.
     async createReviewTask(
         input: TaskInput & { reviewPr: number; reviewSha: string },
     ): Promise<Task | undefined> {
@@ -704,6 +726,7 @@ export class SqliteDatabase implements Database {
         return rows.map(toTask);
     }
 
+    // The first task of a thread and its continuations, oldest first.
     async threadTasks(thread: string): Promise<Task[]> {
         const rows = this.db
             .prepare("SELECT * FROM tasks WHERE id = ? OR thread = ? ORDER BY created_at, id")
@@ -711,6 +734,7 @@ export class SqliteDatabase implements Database {
         return rows.map(toTask);
     }
 
+    // The variants of one prompt, A first.
     async variantTasks(group: string): Promise<Task[]> {
         const rows = this.db
             .prepare("SELECT * FROM tasks WHERE variant_group = ? ORDER BY variant")
@@ -718,6 +742,7 @@ export class SqliteDatabase implements Database {
         return rows.map(toTask);
     }
 
+    // A dispatched task's subtasks, oldest first.
     async subtasks(parent: string): Promise<Task[]> {
         const rows = this.db
             .prepare(
@@ -727,6 +752,7 @@ export class SqliteDatabase implements Database {
         return rows.map(toTask);
     }
 
+    // True for exactly one caller: the one that queues the merge step.
     async claimDispatchMerge(parent: string): Promise<boolean> {
         const claimed = this.db
             .prepare("UPDATE tasks SET dispatch_merge = '' WHERE id = ? AND dispatch_merge IS NULL")
@@ -738,6 +764,7 @@ export class SqliteDatabase implements Database {
         this.db.prepare("UPDATE tasks SET dispatch_merge = ? WHERE id = ?").run(merge, parent);
     }
 
+    // Marks a queued job running on `branch`; false when it is no longer queued (cancelled).
     async startJob(kind: JobKind, id: string, branch: string | null): Promise<boolean> {
         const started = this.db
             .prepare(
@@ -748,6 +775,7 @@ export class SqliteDatabase implements Database {
         return Number(started.changes) > 0;
     }
 
+    // Cancels a job that is still queued; false when it is not.
     async cancelQueued(kind: JobKind, id: string, error: string): Promise<boolean> {
         const cancelled = this.db
             .prepare(
@@ -758,6 +786,8 @@ export class SqliteDatabase implements Database {
         return Number(cancelled.changes) > 0;
     }
 
+    // Tasks and workflow runs share one queue, oldest first.
+    // `skip` leaves out jobs already taken and jobs of projects that are busy.
     async nextJob(skip = NO_SKIP): Promise<Job | undefined> {
         const { sql, values } = queuedJobs(skip);
         const row = this.db.prepare(sql).get(...values) as Row | undefined;
@@ -776,6 +806,7 @@ export class SqliteDatabase implements Database {
             .run(...values, new Date().toISOString(), id);
     }
 
+    // Archives or restores a task; undefined when there is no such task.
     async archiveTask(id: string, archived: boolean): Promise<Task | undefined> {
         const now = new Date().toISOString();
         this.db
@@ -784,6 +815,8 @@ export class SqliteDatabase implements Database {
         return this.task(id);
     }
 
+    // The tasks an account pinned, in the order it pinned them (within one millisecond by task id);
+    // "" is the installation without accounts.
     async pins(user: string): Promise<string[]> {
         const rows = this.db
             .prepare("SELECT task FROM task_pins WHERE user_id = ? ORDER BY created_at, task")
@@ -800,6 +833,7 @@ export class SqliteDatabase implements Database {
             this.db.prepare("DELETE FROM task_pins WHERE user_id = ? AND task = ?").run(user, task);
     }
 
+    // The tasks and runs an account has read; one without a read is unread once it finishes.
     async reads(user: string): Promise<Reads> {
         const rows = this.db
             .prepare("SELECT kind, job FROM job_reads WHERE user_id = ? ORDER BY job")
@@ -818,6 +852,7 @@ export class SqliteDatabase implements Database {
                 .run(user, kind, id);
     }
 
+    // Saved settings by name; null deletes one.
     async settings(): Promise<Record<string, string>> {
         const rows = this.db.prepare("SELECT name, value FROM settings").all() as Row[];
         return Object.fromEntries(rows.map((r) => [r.name as string, r.value as string]));
@@ -840,6 +875,8 @@ export class SqliteDatabase implements Database {
         });
     }
 
+    // A task or run left running by a crashed process would never finish; it fails on the next
+    // start, and so does the step it was in.
     async failInterrupted(): Promise<number> {
         const now = new Date().toISOString();
         const error = "interrupted by restart";
@@ -937,6 +974,7 @@ export class SqliteDatabase implements Database {
         return this.readAutomation(id);
     }
 
+    // Gives an automation without an author one; one with an author keeps it.
     async adoptAutomation(id: string, author: string): Promise<boolean> {
         const sql = "UPDATE automations SET author = ? WHERE id = ? AND author IS NULL";
         return Number(this.db.prepare(sql).run(author, id).changes) > 0;
@@ -951,6 +989,9 @@ export class SqliteDatabase implements Database {
         return (rows as Row[]).map(toAutomation);
     }
 
+    // Queues the automation's task or workflow run. With a slot (the scheduled minute) only an
+    // enabled automation runs and only once per slot; the slot is stored in the same transaction
+    // as the job, so a restart within that minute cannot queue it again.
     async runAutomation(id: string, slot?: string): Promise<Task | WorkflowRun | undefined> {
         const now = new Date().toISOString();
         return this.transaction(() => {
@@ -1100,6 +1141,7 @@ export class SqliteDatabase implements Database {
         return this.readRun(id);
     }
 
+    // The first run of a thread and its continuations, oldest first.
     async threadRuns(thread: string): Promise<WorkflowRun[]> {
         const rows = this.db
             .prepare(
@@ -1120,6 +1162,9 @@ export class SqliteDatabase implements Database {
         this.patchRun(id, patch);
     }
 
+    // A waiting run back in the queue with what ended its wait, or a failed one to go on from its
+    // failed step; false when it was not in that status, so a second answer or a timeout after an
+    // answer changes nothing.
     async resumeRun(id: string, state: RunState, from = "waiting"): Promise<boolean> {
         const resumed = this.db
             .prepare(
@@ -1130,6 +1175,7 @@ export class SqliteDatabase implements Database {
         return Number(resumed.changes) > 0;
     }
 
+    // A waiting run cancelled in one step; false when it was not waiting.
     async cancelWaiting(id: string, error: string): Promise<boolean> {
         const cancelled = this.db
             .prepare(
@@ -1147,6 +1193,7 @@ export class SqliteDatabase implements Database {
         return rows.map(toRun);
     }
 
+    // The folders (thread, else id) of the runs that have not ended: queued, running or waiting.
     async openRunFolders(): Promise<string[]> {
         const sql =
             "SELECT DISTINCT COALESCE(thread, id) AS folder FROM workflow_runs " +
@@ -1174,16 +1221,19 @@ export class SqliteDatabase implements Database {
         };
     }
 
+    // The trace of a task, or of every agent step of a run, in order.
     async agentEvents(of: { task: string } | { run: string }): Promise<AgentEvent[]> {
         const { sql, value } = eventsSql(of);
         return (this.db.prepare(sql).all(value) as Row[]).map(toAgentEvent);
     }
 
+    // Deletes events older than `before` (an ISO time); returns how many.
     async purgeAgentEvents(before: string): Promise<number> {
         const sql = "DELETE FROM agent_events WHERE created_at < ?";
         return Number(this.db.prepare(sql).run(before).changes);
     }
 
+    // Usage of the tasks and runs queued since `since` (an ISO time) that ran an agent, by group.
     async costs(group: CostGroup, since: string): Promise<CostRow[]> {
         if (group === "model") {
             const rows = (sql: string) => this.db.prepare(sql).all(since) as Row[];
@@ -1217,6 +1267,7 @@ export class SqliteDatabase implements Database {
         return this.readNote(id);
     }
 
+    // Newest first; the notes of one step share a timestamp, so insertion order breaks the tie.
     async notes(repo: string | null, limit = 500): Promise<Note[]> {
         const order = "ORDER BY created_at DESC, seq DESC LIMIT ?";
         const rows = repo
@@ -1236,6 +1287,7 @@ export class SqliteDatabase implements Database {
         return toMemoryPages(rows(sql.pages), rows(sql.sections), rows(sql.sources));
     }
 
+    // Every page of the repository with its sections in order, pages by slug.
     async memoryPages(repo: string): Promise<MemoryPage[]> {
         return this.readPages(repo);
     }
@@ -1244,6 +1296,7 @@ export class SqliteDatabase implements Database {
         return this.readPages(repo, slug)[0];
     }
 
+    // Notes of the repository that no section cites, newest first (or oldest), and how many there are.
     async unwovenNotes(
         repo: string,
         limit = 500,
@@ -1256,6 +1309,7 @@ export class SqliteDatabase implements Database {
         return { total: Number(count.total), notes: rows.map(toNote) };
     }
 
+    // Undefined when the repository already has a page with that slug.
     async createMemoryPage(
         repo: string,
         input: MemoryPageInput,
@@ -1284,6 +1338,8 @@ export class SqliteDatabase implements Database {
         return Number(added.changes) ? this.readPages(repo, input.slug)[0] : undefined;
     }
 
+    // The writes below change a record only while it still has `version`; otherwise, and when it
+    // does not exist, they return undefined and change nothing.
     async updateMemoryPage(
         repo: string,
         input: MemoryPageInput,
@@ -1334,6 +1390,7 @@ export class SqliteDatabase implements Database {
         for (const [i, note] of sources.entries()) insert.run(section, note, i);
     }
 
+    // Appends a section; undefined when the page is missing or already has the heading.
     async addMemorySection(
         repo: string,
         slug: string,

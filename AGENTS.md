@@ -27,9 +27,10 @@ use and configure it, with the REST API: [docs/guide.md](docs/guide.md); how it 
 ## Rules
 
 - Interfaces appear only with their second real implementation, as the agent runner
-  (`src/agents.ts`: Claude, Codex, Junie, OpenCode, Cursor, pi and Copilot) and the database
-  (`src/db/`, SQLite and MySQL) have. Code outside `src/db/` uses only the `Store` interface; a
-  schema change is a new numbered migration with SQL for both databases.
+  (`src/agents.ts`: Claude, Codex, Junie, OpenCode, Cursor, pi and Copilot) has. The database is
+  SQLite only (the maintainer's decision; MySQL and MariaDB were dropped), so `src/db/` has no
+  interface: `Store` is the SQLite class, and code outside `src/db/` names it only as `Store`
+  (`src/store.ts`). A schema change is a new numbered migration in `src/db/migrations.ts`.
 - Every capability exposed in the REST API is also an MCP tool in `src/mcp/`, and the other way
   round. The MCP server talks to the API; only the API process opens the database. The exception
   (the maintainer's decision): the panel's sign-in under `/api/auth/` and the caller's own

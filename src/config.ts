@@ -7,8 +7,6 @@ import { WEB_DIR } from "./web.ts";
 
 export interface Config {
     home: string;
-    // mysql://user:password@host:port/database; null keeps SQLite in `home`.
-    databaseUrl: string | null;
     port: number;
     // The agents' binaries: claude is required, the others are optional (null when not found).
     claude: string;
@@ -59,6 +57,18 @@ export interface Config {
 export const isHostName = (value: string) =>
     /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::\d{1,5})?$/.test(value);
 
+// OLIMP keeps its data only in SQLite, `olimp.db` in OLIMP_HOME. An installation that still sets
+// OLIMP_DATABASE_URL, from when MySQL and MariaDB were supported, must not start on an empty SQLite
+// database as if its data were gone. The URL holds a password, so the message never repeats it.
+export function databaseUrlProblem(env: NodeJS.ProcessEnv = process.env): string | null {
+    if (!env.OLIMP_DATABASE_URL) return null;
+    return (
+        "OLIMP_DATABASE_URL is set, but MySQL and MariaDB are no longer supported: OLIMP keeps its " +
+        "data only in SQLite (olimp.db in OLIMP_HOME). Remove OLIMP_DATABASE_URL from the " +
+        "environment or .env; data in a MySQL database is not moved to SQLite"
+    );
+}
+
 // Why OLIMP must not start with this public host, or null. Without accounts nothing asks for a
 // token, so the API must stay unreachable from outside.
 export function publicHostProblem(publicHost: string | null, accounts: boolean): string | null {
@@ -90,7 +100,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     const home = env.OLIMP_HOME ?? join(homedir(), ".olimp");
     const cfg = {
         home,
-        databaseUrl: env.OLIMP_DATABASE_URL || null,
         port: Number(env.OLIMP_PORT ?? 4850),
         claude: env.OLIMP_CLAUDE ?? "claude",
         codex: env.OLIMP_CODEX ?? "codex",

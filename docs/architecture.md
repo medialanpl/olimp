@@ -2,17 +2,14 @@
 
 ## Modules
 
-- `src/store.ts`: the entry point to the database: `Store` is the `Database` interface and
-  `Store.open({ home, databaseUrl })` picks the implementation, MySQL when `OLIMP_DATABASE_URL` is
-  set and SQLite otherwise. The rest of the code knows only the interface (see
+- `src/store.ts`: the entry point to the database: `Store` is the SQLite class and
+  `Store.open(home)` opens it. The rest of the code names it only as `Store` (see
   [Database](#database)).
-- `src/db/database.ts`: the `Database` interface and the types it stores and returns.
+- `src/db/database.ts`: the types the database stores and returns.
 - `src/db/sqlite.ts`: SQLite through the built-in `node:sqlite`, WAL mode, one file in
   `OLIMP_HOME`, with the adoption of databases from before numbered migrations.
-- `src/db/mysql.ts`: MySQL through a `mysql2` pool: parsing the URL, creating a missing database,
-  the migration lock and errors that never carry the password.
-- `src/db/migrations.ts`: the numbered migrations, each with its SQL for SQLite and for MySQL.
-- `src/db/rows.ts`: what both share: rows to objects (workflow definitions saved before stage 5
+- `src/db/migrations.ts`: the numbered migrations, each with its SQL script.
+- `src/db/rows.ts`: rows to objects (workflow definitions saved before stage 5
   get `integrations: []` on their agent nodes when read), ids and the SET clause of a patch.
 - `src/agents.ts`: the agent runner interface, one entry per coding agent (`claude`, `codex`): the
   binary, its arguments and extra environment for a prompt, a working directory and the step's
@@ -243,119 +240,68 @@ Skill files live only in the clones under `OLIMP_HOME/skills/`, never in the dat
 
 ## Database
 
-**One interface, two databases.** `Database` (`src/db/database.ts`) is everything the API, the
-runner, the scheduler and the issue poller ask of the database; every method returns a Promise.
-`Store.open({ home, databaseUrl })` opens SQLite in `OLIMP_HOME` without `OLIMP_DATABASE_URL`
-and MySQL with it, applies the migrations, and gives back the interface; `main.ts` logs its
-`description` (`SQLite <path>` or `MySQL <user>@<host>:<port>/<database>`, never a password).
-Both databases hold the same schema from the same numbered migrations; data does not move
-between them.
+**SQLite only.** OLIMP keeps its data in SQLite, `olimp.db` in `OLIMP_HOME`, through the built-in
+`node:sqlite` in WAL mode (the maintainer's decision: MySQL and MariaDB were dropped, since
+production runs on SQLite and a second database cost a second set of migrations and CI jobs).
+`SqliteDatabase` (`src/db/sqlite.ts`) is everything the API, the runner, the scheduler and the
+issue poller ask of the database; `src/store.ts` names it `Store`, and `Store.open(home)` opens
+the file, applies the migrations and gives it back. `main.ts` logs its `description` (`SQLite
+<path>`). Before anything else `main.ts` refuses to start while `OLIMP_DATABASE_URL` is set
+(`databaseUrlProblem` in `src/config.ts`), without repeating the URL: an installation that used
+MySQL must not come up on an empty SQLite database as if its data were gone.
 
-**Atomic operations are whole methods.** There is no transaction API outside the
-implementations. The methods that must be atomic are `runAutomation` (claim the slot and queue
-the job), `failInterrupted`, `addNotes`, `createIssueTask`, `addMemorySection` and
-`updateMemorySection` (the section with its citations), `createUser` (the account with its first
-token; with `first`, only while there is no account: in MySQL the locking read of the empty
-`users` table makes a concurrent first account deadlock, and its retry finds this one),
-`deleteUser` (with its tokens, never the last admin) and each migration. Memory writes check
-the version in the same statement (`UPDATE … WHERE version = ?`, in MySQL `SELECT … FOR UPDATE`
-first), so of two writes from one version only one succeeds; `addMemorySection` locks the page row
-in MySQL, so concurrent additions get distinct positions. MySQL reads a whole memory in one
-transaction, so its pages, sections and citations come from the same moment.
+There is no `Database` interface: by the rule in AGENTS.md an interface appears only with a second
+implementation. What stayed from the two databases, and why:
 
-- SQLite: `node:sqlite` is synchronous and all requests share one connection, so a transaction
-  must never span an `await`, or another request would run inside it (and be rolled back with
-  it). Each atomic method goes from `BEGIN IMMEDIATE` to `COMMIT` without yielding; the type of
-  `transaction()` refuses a callback that returns a Promise, which would commit before its work
-  ended. A task from an issue is a single `INSERT … ON CONFLICT DO NOTHING`.
-- MySQL: each atomic method takes its own connection from the `mysql2` pool and runs in a
-  transaction there, so concurrent requests never share it. Row locks order them: the `UPDATE`
-  that claims an automation's slot, `SELECT … FOR UPDATE` on running workflow runs, and the unique
-  index for issue tasks. A transaction InnoDB picks as a deadlock victim is retried, at most three
-  times. Connections are opened without `FOUND_ROWS`, so an `INSERT … ON DUPLICATE KEY UPDATE`
-  that changes nothing reports 0 rows, which is how a skipped insert is told from a new row.
+- The methods return Promises though `node:sqlite` is synchronous. Making them synchronous would
+  change every caller, and an `await` between two calls is where other requests may run, which
+  the callers already account for.
+- The record types (`Task`, `Repo`, `User`…) stay in `src/db/database.ts`, apart from the class:
+  the panel imports them with `import type`, and `src/db/rows.ts` turns rows into them (numeric
+  columns through `Number()`), with ids and the SET clause of a patch.
+- `creationTime()` in `src/db/rows.ts`: SQLite promises no order for two jobs with the same
+  `created_at` either, so each job gets a millisecond after the previous one's and the queue keeps
+  the order they were added in.
+
+**Atomic operations are whole methods.** There is no transaction API outside the class. The
+methods that must be atomic are `runAutomation` (claim the slot and queue the job),
+`failInterrupted`, `addNotes`, `createIssueTask`, `addMemorySection` and `updateMemorySection`
+(the section with its citations), `createUser` (the account with its first token; with `first`,
+only while there is no account), `deleteUser` (with its tokens, never the last admin) and each
+migration. Memory writes check the version in the same statement (`UPDATE … WHERE version = ?`),
+so of two writes from one version only one succeeds.
+
+`node:sqlite` is synchronous and all requests share one connection, so a transaction must never
+span an `await`, or another request would run inside it (and be rolled back with it). Each atomic
+method goes from `BEGIN IMMEDIATE` to `COMMIT` without yielding; the type of `transaction()`
+refuses a callback that returns a Promise, which would commit before its work ended. A task from
+an issue is a single `INSERT … ON CONFLICT DO NOTHING`.
 
 **Numbered migrations.** `MIGRATIONS` in `src/db/migrations.ts` is an ordered list that is never
-reordered or rewritten; each entry has a `version` and its SQL per database: `sql.sqlite` (one
-script) and `sql.mysql` (statements run one by one). On open the store creates
-`schema_migrations` if needed and applies, in order, every migration whose version is missing,
-together with its row; a restart applies nothing. In SQLite each migration runs in one
-transaction. In MySQL DDL commits implicitly, so a migration is not atomic with its row and every
-statement is safe to repeat (`CREATE TABLE IF NOT EXISTS` with the indexes inside it); a named
-lock (`GET_LOCK`) keeps two processes starting at once from migrating together.
+reordered or rewritten; each entry has a `version` and its SQL script. On open the store creates
+`schema_migrations` if needed and applies, in order, every migration whose version is missing, in
+one transaction together with its row; a restart applies nothing.
 
-1. The stage 5 schema (every table and index, `IF NOT EXISTS`). In MySQL `notes` has `seq` from
-   the start.
-2. `notes` rebuilt with the explicit `seq` column, copied from SQLite's `rowid`, so the order of
-   notes no longer depends on `rowid`, which MySQL does not have. Nothing to do in MySQL.
+1. The stage 5 schema (every table and index, `IF NOT EXISTS`).
+2. `notes` rebuilt with the explicit `seq` column, copied from `rowid`, so the order of notes no
+   longer depends on `rowid`.
 3. Repository memory: `memory_pages`, `memory_sections` (unique index on `repo`, `page`,
    `heading`) and `memory_sources` (index on `note`). Existing notes stay as they are and are all
    unwoven until a section cites them.
 4. `repos.commands`.
 5. Accounts: `users`, `tokens`, `author` on the tables above and `repos.issue_author`. Existing
    rows keep a null author and the database has no account, so OLIMP goes on working as before
-   until someone creates the first one. Like migration 4 in MySQL, its `ALTER TABLE` statements
-   are not safe to repeat after a failure halfway.
+   until someone creates the first one.
 6. Trace and threads: usage columns and `retry_of` on `tasks` and `workflow_runs`, `tasks.thread`
    with its index, and `agent_events`. Existing tasks and runs keep null usage and each task is a
-   thread of its own. In MySQL each table gets one `ALTER TABLE`, which InnoDB applies whole.
+   thread of its own.
 
 A database from before numbered migrations (stages 0 to 5) has tables but no
 `schema_migrations`. Inside migration 1 the store first brings its existing tables up to the
 stage 5 schema, the way the old start-up checks did (`PRAGMA table_info`, `ALTER TABLE ADD
 COLUMN`, and the one-time rebuild of the stage 2 `automations` table whose template columns were
 `NOT NULL`), then migration 1 creates whatever tables and indexes are missing and records version
-1; migration 2 follows. No row is lost. This step is SQLite-only: a MySQL database always starts
-from migration 1.
-
-**How the databases differ.** The queries are the same where it costs nothing; the rest:
-
-- Text compares the same way: SQLite compares bytes, and the default MySQL collation ignores
-  case, which would make `Acme/Demo` and `acme/demo` one repository. Every MySQL table is
-  `InnoDB`, `utf8mb4` with `utf8mb4_bin`, the database OLIMP creates too, and connections use
-  `utf8mb4_bin`, so ids, names and labels compare and sort byte by byte in both.
-- `VARCHAR` for primary keys, foreign keys and indexed or short columns (`VARCHAR(64)` for ids,
-  states and node names, `VARCHAR(255)` for repositories, branches, names, titles, skills, cron
-  and labels; MySQL cannot index `TEXT` without a prefix length); `LONGTEXT` for bodies, logs,
-  errors, notes, definitions and every JSON column. Times are the same ISO strings as in SQLite
-  (`VARCHAR(32)`), so ordering by them is ordering text.
-- The same foreign keys to `repos (id)`: `node:sqlite` enforces `REFERENCES`, so MySQL has them too.
-- `INSERT … ON DUPLICATE KEY UPDATE` instead of `ON CONFLICT`: with `AS new … default_branch =
-  new.default_branch` for repositories and skill sources, and an update that changes nothing
-  (`id = id`, `name = name`, `slug = slug`) where SQLite does nothing (integrations, tasks, memory
-  pages and sections). Not `INSERT IGNORE`, which would also swallow other errors (a too long
-  value, a missing repository).
-- A changed memory section is found with `UPDATE … RETURNING id` in SQLite and with `SELECT …
-  FOR UPDATE` before the `UPDATE` in MySQL, which has no `RETURNING` on `UPDATE` (nor has MariaDB).
-- A plain unique index on `tasks (repo, issue)` instead of the partial one with `WHERE issue IS
-  NOT NULL`: MySQL allows many NULLs in a unique index, so the meaning is the same.
-- `notes.seq` as `BIGINT AUTO_INCREMENT PRIMARY KEY`.
-- No `PRAGMA` and no `BEGIN IMMEDIATE` in MySQL, and no legacy adoption: a MySQL database always
-  starts from migration 1.
-
-**Connecting to MySQL.** `OLIMP_DATABASE_URL` is `mysql://user:password@host:port/database`
-(port 3306 and database `olimp` by default; the name may hold letters, digits, `_` and `$`). On
-open OLIMP connects without a database, and when the database is missing it runs `CREATE DATABASE
-IF NOT EXISTS … CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`; a user without that right gets an
-error naming the database, host, port and user. A server that cannot be reached or refuses the
-login fails the start with host, port and user. No message quotes the URL or the password, and
-the driver's own message has the password replaced in case a server echoes it.
-
-**Encryption.** The only URL parameter is `ssl-mode`, with the MySQL client's values: `DISABLED`
-(default), `REQUIRED` (TLS without checking the certificate, for the self-signed one of shared
-hosting such as MariaDB on seohost) and `VERIFY_IDENTITY` (certificate and host name checked). Any
-other parameter is refused, so a misspelt `sslmode=require` cannot leave the connection plain.
-MariaDB is tested in CI next to MySQL.
-
-**`caching_sha2_password`.** MySQL 8's default plugin logs a user in from a server-side cache; the
-first login after a server start, a `FLUSH PRIVILEGES` or a new password needs the password
-itself, sent in clear over TLS or encrypted with the server's RSA key. `mysql2` fetches that key
-only when `allowPublicKeyRetrieval` is set, since over a plain connection a man in the middle could
-hand over another key and read the password. `connectionOptions` sets it only for `DISABLED` and a
-loopback host (`localhost`, `127.0.0.0/8`, `::1`), where there is no one in the middle; a remote
-host without TLS gets the driver's `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED` translated into advice to set
-`ssl-mode=REQUIRED`. `test/db.test.ts` logs in as a newly created user, which the server has not
-cached, plain and over TLS, on MySQL and on a MariaDB that has the plugin.
+1; migration 2 follows. No row is lost.
 
 ## Skills
 
@@ -558,7 +504,7 @@ variable missing from the OLIMP process environment and the project's secrets fa
 "integration …: environment variable … is not set in the OLIMP process nor a secret of the
 project", and a reference to an `OLIMP_*` variable with
 "… belongs to OLIMP and is never passed to agents" (otherwise an integration could carry
-`OLIMP_DATABASE_URL` into a Codex step). The errors name things, never values, and the agent does
+`OLIMP_SMTP_URL` into a Codex step). The errors name things, never values, and the agent does
 not start.
 
 Validation on save: `command`, `args` and `url` are plain text without `${`; `url` is `http` or
@@ -726,7 +672,7 @@ environment built from the OLIMP process, never with OLIMP's environment plus ex
   including `OLIMP_MCP_<server>_<header>`).
 
 No `OLIMP_*` variable passes the filter, whatever lists it. `git` and `gh` are OLIMP's own tools
-and keep its environment without `OLIMP_DATABASE_URL` and `OLIMP_TEST_MYSQL_URL`: they need the
+and keep its environment: they need the
 user's GitHub login, the agent does not, because OLIMP commits, pushes and opens the PR itself.
 
 **Commands.** `PUT /api/repos/:repo/commands` with `{"commands":[…]}` replaces the list,
@@ -755,8 +701,7 @@ the prompt; it does not limit any agent's shell (the maintainer's decision):
 `startIssuePoller` runs in the API process: on start and then 5 minutes after the end of each
 poll it calls `gh issue list --repo <id> --state open --label <label> --limit 30 --json
 number,title,body` with the user's `gh` for every repository with `issue_label` set. Each issue
-becomes a task through `Store.createIssueTask`, an `INSERT … ON CONFLICT DO NOTHING` (in MySQL
-`ON DUPLICATE KEY UPDATE id = id`) against the unique index on `repo` and `issue`, so a second
+becomes a task through `Store.createIssueTask`, an `INSERT … ON CONFLICT DO NOTHING` against the unique index on `repo` and `issue`, so a second
 poll, a restart or a reopened issue never queues it again. The title is cut to 200 characters, the body to 20,000. A repository whose `gh` call
 fails or prints something else than a JSON list is logged and skipped.
 
@@ -1193,7 +1138,7 @@ its push carries the merge commits even when the agent changed nothing more.
 The base branch is the repository's `default_branch`, now changeable to any branch its folder or
 clone has (`for-each-ref` over `refs/heads` and `refs/remotes/origin`, without `olimp/*`): the
 worktree, the pull request's `--base` and the changes view all follow it. Prompt templates are one
-`settings` row (`promptTemplates`), capped at 60,000 bytes for MySQL's TEXT column.
+`settings` row (`promptTemplates`), capped at 60,000 bytes.
 
 ## Branch changes
 
@@ -1361,8 +1306,7 @@ project's agents and commands, beside the routes of its issues, integrations and
   request stays; `autoMergeLabel` (admin only), read by the poll every two minutes. A prompt goes to most agents as one argument, which
   Linux caps at 128 KiB: a longer one goes to Claude (`-p` without it) and Codex (`exec -`) on
   stdin and fails any other agent's step by name before the spawn, which would only say `E2BIG`;
-  the system prompts may be 100,000 characters each (on MySQL the `settings` value is
-  MEDIUMTEXT from migration 17).
+  the system prompts may be 100,000 characters each.
 - **Secrets** (admin): values for the `${NAME}` references of the project's integrations. A step
   resolves its references in the OLIMP environment with the project's secrets over it
   (`projectEnv`), so a secret reaches the agent process only through an integration that refers to
@@ -1455,7 +1399,6 @@ running jobs interrupted.
 | An API token | Treated as a password: 256 random bits, shown once, only its SHA-256 in the database, sent only in `Authorization`, never logged, never passed to agents (`OLIMP_TOKEN` is an `OLIMP_*` variable). Revoked at once by deleting it; an account's deletion revokes all of its tokens. No expiry and no rate limit: guessing 256 bits is not a practical attack | expiry, last use, scopes |
 | An account acting beyond its role | Two roles: only an `admin` creates or deletes accounts and creates tokens; the last admin cannot be deleted. Repositories and everything in them are shared by design, so a member may change any automation, workflow or memory; `author` shows who created what | per-repository access |
 | Everything else in OLIMP's environment (`.env` holds the database URLs, tokens and the secrets of every integration) | An agent process gets a whole environment built from an allow-list: system variables, its own agent's login and configuration, the variables of the integrations its step chose and the names in `OLIMP_AGENT_ENV`. No `OLIMP_*` variable reaches it, also not through `OLIMP_AGENT_ENV` or an integration reference (which fails the step). The start-up log names, never prints, values | |
-| The MySQL password | Only in `OLIMP_DATABASE_URL`, set in the environment or in `.env` (ignored by git; only `.env.example` with the development login of `compose.yaml` is committed). The start-up log shows user, host, port and database; errors name the same and never the URL, and a driver message has the password replaced. The API never returns configuration. No child process (git, gh, the agents, which run prompts with untrusted content) inherits it or `OLIMP_TEST_MYSQL_URL`. Readable by the same OS user, like any variable of the process | a secret store |
 | Secrets of MCP integrations | Never in the database, logs or repository: `env` and header values hold `${NAME}` references to the OLIMP process environment, an `Authorization` header without one is refused, references are not allowed in `command`, `args` or `url`. A missing variable fails the step by name. Claude expands the references itself; for Codex the values go only into the child process environment (readable by the same OS user, like the variables themselves), never into arguments or files. A step sees only the variables of the integrations it chose, not those of the repository's other integrations | a secret store |
 | MCP tools that write (an issue tracker, a database, chat) in a step whose prompt carries repository content, notes or an issue: prompt injection can make the agent use them | A step has no MCP server unless it names it: `--strict-mcp-config` on every Claude call (the user's own servers, e.g. a personal wiki or mail, never reach a step) and one `mcp_servers` override for Codex; the user chooses integrations per step and should choose write-capable ones only where the step's input is trusted. All tools of a chosen server are allowed | allow-lists of tools per integration, read-only defaults |
 | Issue text from third parties | Only labelled issues become tasks, and on GitHub only people with triage access can label: an outsider's issue in a public repository starts nothing until a maintainer decides. The prompt quotes the body as text from GitHub, not instructions beyond the change; an issue task gets no integrations; OLIMP writes nothing to GitHub but the PR, which a person reviews | per-repository rules for issue tasks (agent, skill, integrations) |

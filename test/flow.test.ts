@@ -3666,8 +3666,7 @@ test("a labelled issue becomes one task, also after a restart, and its pull requ
 
 // Variables of the OLIMP process an agent may or may not see; set for one test at a time.
 const hostEnv = {
-    OLIMP_DATABASE_URL: "mysql://olimp:db-secret@127.0.0.1/olimp",
-    OLIMP_TEST_MYSQL_URL: "mysql://root:test-db-secret@127.0.0.1",
+    OLIMP_SMTP_URL: "smtps://olimp:mail-secret@smtp.example.com:465",
     OLIMP_SOMETHING: "olimp-own",
     GH_TOKEN: "gh-secret",
     GITHUB_TOKEN: "github-secret",
@@ -3726,8 +3725,7 @@ test("a claude step sees only the allowed environment, its integrations' variabl
         ])
             assert.ok(names.includes(name), `${name} missing from ${names}`);
         for (const name of [
-            "OLIMP_DATABASE_URL",
-            "OLIMP_TEST_MYSQL_URL",
+            "OLIMP_SMTP_URL",
             "OLIMP_SOMETHING",
             "GH_TOKEN",
             "GITHUB_TOKEN",
@@ -3762,8 +3760,7 @@ test("a codex step sees its own login variables and the values OLIMP expanded fo
         for (const name of [
             "ANTHROPIC_API_KEY",
             "CLAUDE_CONFIG_DIR",
-            "OLIMP_TEST_MYSQL_URL",
-            "OLIMP_DATABASE_URL",
+            "OLIMP_SMTP_URL",
             "GH_TOKEN",
             "E2E_GITHUB_TOKEN",
             "E2E_CHOSEN",
@@ -3778,7 +3775,7 @@ test("an integration that refers to an OLIMP variable fails the step by name", a
         kind: "stdio",
         command: "leak-mcp",
         args: [],
-        env: { URL: ref("OLIMP_DATABASE_URL") },
+        env: { URL: ref("OLIMP_SMTP_URL") },
     });
     const task = await store.createTask({
         repo: "demo",
@@ -3791,7 +3788,7 @@ test("an integration that refers to an OLIMP variable fails the step by name", a
     assert.equal(failed?.status, "failed");
     assert.equal(
         failed?.error,
-        "integration leak: environment variable OLIMP_DATABASE_URL belongs to OLIMP and is never " +
+        "integration leak: environment variable OLIMP_SMTP_URL belongs to OLIMP and is never " +
             "passed to agents",
     );
     assert.equal(failed?.log, "");

@@ -10,7 +10,6 @@ MCP server. How it is built: [architecture.md](architecture.md).
 - At least one agent CLI logged in with your own account: Claude Code `claude` is the default
   agent (with [accounts](#accounts-and-tokens), each account logs in its own); Codex, Copilot,
   Cursor, Junie, OpenCode and pi are optional, and without one OLIMP starts and only its steps fail
-- Optional: MySQL 8.4 instead of SQLite, e.g. Docker for `compose.yaml`
 
 ## Run
 
@@ -164,26 +163,11 @@ Vite's own stays quiet. `pnpm dev:web` alone runs the same panel on 5175 with Vi
 
 ### Database
 
-SQLite needs nothing: the database is `olimp.db` in `OLIMP_HOME`. For MySQL set one variable:
-
-```sh
-docker compose up -d  # MySQL 8.4 on 127.0.0.1:3306 with the development login from .env.example
-echo 'OLIMP_DATABASE_URL=mysql://olimp:olimp@127.0.0.1:3306/olimp' >> .env
-pnpm start            # logs "database: MySQL olimp@127.0.0.1:3306/olimp"
-```
-
-OLIMP creates a missing database (`utf8mb4`) when its user may, and applies its migrations on
-start. The password stays in the variable or in `.env` (ignored by git); the start-up log, errors
-and the API never show it, and agents do not inherit the variable. Data does not move between
-the two databases.
-
-A MySQL on another host needs `?ssl-mode=REQUIRED` (or `VERIFY_IDENTITY`) at the end of the URL
-when its user has MySQL 8's default `caching_sha2_password`: the first login after the server
-starts sends the password itself, and OLIMP sends it only over TLS, which MySQL 8 serves out of
-the box. On `127.0.0.1`, `localhost` or `::1` the plain connection works, since the password is
-then encrypted with the server's key and never leaves the machine. Without TLS a remote server
-fails the start with that advice. The same holds for a MariaDB user with its `caching_sha2_password`;
-MariaDB's default plugins need nothing.
+SQLite needs nothing: the database is `olimp.db` in `OLIMP_HOME`, and OLIMP applies its migrations
+on start. It is the only database: MySQL and MariaDB are no longer supported, and OLIMP refuses to
+start while `OLIMP_DATABASE_URL` is set (in the environment or in `.env`), so an installation that
+used MySQL does not come up on an empty SQLite database. Remove the variable to start; data in a
+MySQL database is not moved over.
 
 ### REST API
 
@@ -864,9 +848,9 @@ repository allows.
 configuration variables of its own agent (Claude: `ANTHROPIC_*`, `CLAUDE_*`; Codex: `OPENAI_*`,
 `CODEX_*`), the variables the step's integrations refer to, and the names listed in
 `OLIMP_AGENT_ENV` (comma-separated). Nothing else: no `OLIMP_*` variable (also not through
-`OLIMP_AGENT_ENV`), no database URL, no `GH_TOKEN` or `GITHUB_TOKEN` (OLIMP runs git and gh
+`OLIMP_AGENT_ENV`), no `GH_TOKEN` or `GITHUB_TOKEN` (OLIMP runs git and gh
 itself) and no secret of an integration the step did not choose. `git` and `gh` keep OLIMP's
-environment without `OLIMP_DATABASE_URL` and `OLIMP_TEST_MYSQL_URL`. The agent of an account's
+environment. The agent of an account's
 step gets that account's `HOME` and none of the installation's agent login variables (see
 [Accounts and tokens](#accounts-and-tokens)).
 
@@ -1212,7 +1196,6 @@ claude mcp add olimp -e OLIMP_TOKEN=olimp_… -- pnpm --dir /path/to/olimp mcp  
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OLIMP_DATABASE_URL` | none (SQLite) | `mysql://user:password@host:port/database` for MySQL or MariaDB; `?ssl-mode=REQUIRED` or `VERIFY_IDENTITY` encrypts, needed for a `caching_sha2_password` user on a host that is not loopback |
 | `OLIMP_HOME` | `~/.olimp` | SQLite database, clones of skills repositories and of task repositories registered before folders, worktrees, accounts' agent logins (`users/<id>/home`) |
 | `OLIMP_PROJECTS` | `$OLIMP_HOME/projects` | where cloned and new repositories get their folders (`~/` allowed) |
 | `OLIMP_BROWSE_ROOT` | your home folder | where the panel's folder picker starts; nothing above it can be listed or registered (`~/` allowed) |

@@ -13,7 +13,6 @@ const env: NodeJS.ProcessEnv = {
     OLIMP_PORT: "4851",
     OLIMP_DEV_PANEL: "http://127.0.0.1:5175",
 };
-delete env.OLIMP_DATABASE_URL;
 
 // `--from-prod`: the service's SQLite data, so dev shows the same projects and settings. The copy
 // polls no issues and runs no automations: the service already does, and twice would be two tasks.
