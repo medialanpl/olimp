@@ -27,6 +27,7 @@ import {
     useTerminalShortcut,
 } from "@/components/job-page";
 import { NotesView } from "@/components/notes-view";
+import { RefChip } from "@/components/ref-chip";
 import { RunGraph } from "@/components/run/graph";
 import { ResumeCard, RunChat, RunComposer } from "@/components/run/run-chat";
 import { StepList } from "@/components/run/steps";
@@ -81,7 +82,11 @@ export function RunView({ id }: { id: string }) {
                                 </MetaLink>
                                 {run.branch && <BranchChip branch={run.branch} />}
                                 <MetaLink to={`/project/${run.repo}`}>{run.repo}</MetaLink>
-                                {run.prUrl && <PrChip url={run.prUrl} />}
+                                {run.refs.pr ? (
+                                    <RefChip reference={run.refs.pr} label />
+                                ) : (
+                                    run.prUrl && <PrChip url={run.prUrl} />
+                                )}
                                 {run.retryOf && (
                                     <MetaLink to={`/tasks/${run.retryOf}`}>
                                         {t("task.retryOf", { id: shortId(run.retryOf) })}

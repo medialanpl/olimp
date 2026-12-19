@@ -144,8 +144,16 @@ test("a person may merge what GitHub allows; unattended merging needs every chec
 });
 
 test("a project's issues and pull requests list with their labels; an admin merges by head SHA", async () => {
-    const { call, put, calls, dir } = await setup();
-    put("issues.json", [{ ...pr(), number: 3, title: "Login fails", isDraft: undefined }]);
+    const { call, put, calls, dir, store } = await setup();
+    put("issues.json", [
+        {
+            ...pr(),
+            number: 3,
+            url: "https://github.com/acme/demo/issues/3",
+            title: "Login fails",
+            isDraft: undefined,
+        },
+    ]);
     put("prs.json", [pr()]);
     put(
         "pr-7.json",
@@ -155,7 +163,18 @@ test("a project's issues and pull requests list with their labels; an admin merg
     assert.equal(issues.status, 200, JSON.stringify(issues.json));
     const [issue] = issues.json as unknown as { number: number; labels: unknown[] }[];
     assert.deepEqual([issue?.number, issue?.labels], [3, [{ name: "fix", color: "d73a4a" }]]);
+    // What the Git page reads is stored too.
+    const stored = await store.reference("acme/demo", 3);
+    assert.deepEqual(
+        [stored?.kind, stored?.state, stored?.title],
+        ["issue", "open", "Login fails"],
+    );
     const one = await call("GET", "/api/repos/demo/github/prs/7");
+    const seven = await store.reference("acme/demo", 7);
+    assert.deepEqual(
+        [seven?.state, seven?.checks, seven?.review, seven?.merge],
+        ["open", "passing", "none", "clean"],
+    );
     const merge = one.json.merge as { ready: boolean; methods: string[]; headSha: string };
     assert.deepEqual([merge.ready, merge.methods, merge.headSha], [true, ["squash", "merge"], SHA]);
     assert.deepEqual(one.json.conversation, [{ author: "ada", body: "LGTM", createdAt: "x" }]);
@@ -226,6 +245,15 @@ test("auto-merge takes only OLIMP's own labelled pull requests whose checks all 
         pr({ number: 6, url: url(6), mergeStateStatus: "BLOCKED" }),
     ]);
     assert.deepEqual(await autoMerge(store, cfg), [url(1)]);
+    // What auto-merge read is stored, the one it merged as merged.
+    const state = async (n: number) => {
+        const ref = await store.reference("acme/demo", n);
+        return [ref?.state, ref?.checks, ref?.merge];
+    };
+    assert.deepEqual(await state(1), ["merged", "passing", null]);
+    assert.deepEqual(await state(2), ["open", "pending", "clean"]);
+    assert.deepEqual(await state(5), ["draft", "passing", "clean"]);
+    assert.deepEqual(await state(6), ["open", "passing", "blocked"]);
     assert.ok(
         calls().some(
             (c) => c.startsWith("pr list --repo acme/demo") && c.includes("--label risk:low"),

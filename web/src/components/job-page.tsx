@@ -32,7 +32,7 @@ import { useFormat } from "@/lib/format";
 import { type JobKind, jobKey, jobPath, useMarkRead, useReads } from "@/lib/queries";
 import { FINISHED, prNumber } from "@/lib/reads";
 import { triggered } from "@/lib/shortcuts";
-import type { PullState, RunStatus, Usage } from "@/lib/types";
+import type { RunStatus, Usage } from "@/lib/types";
 
 type Job = {
     id: string;
@@ -246,14 +246,6 @@ export function PrChip({ url }: { url: string }) {
             <ArrowUpRightIcon className="size-3" />
         </a>
     );
-}
-
-const PR_STATE = { open: "info", merged: "progress", closed: "secondary" } as const;
-
-// A pull request's state on GitHub, as its own page colours it.
-export function PrStateBadge({ state }: { state: PullState }) {
-    const t = useTranslations("web");
-    return <Badge variant={PR_STATE[state]}>{t(`task.chat.prState.${state}`)}</Badge>;
 }
 
 export function Action({

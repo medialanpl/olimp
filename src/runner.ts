@@ -14,14 +14,7 @@ import {
     revokeToken,
     subtaskNote,
 } from "./dispatch.ts";
-import {
-    labelPr,
-    type PullState,
-    parseType,
-    pullState,
-    typedTitle,
-    typeRequest,
-} from "./github.ts";
+import { labelPr, type PullState, parseType, typedTitle, typeRequest } from "./github.ts";
 import { headroom } from "./headroom.ts";
 import { HttpError } from "./http.ts";
 import { checkCancelled, claim, finalStatus, message, parked } from "./jobs.ts";
@@ -40,6 +33,7 @@ import {
     stagedLines,
 } from "./pull-requests.ts";
 import { PUSH_REJECTED_PREFIX } from "./push-rejected.ts";
+import { readPull } from "./references.ts";
 import { type Pull, postReview, pullOf } from "./reviews.ts";
 import type { Store, Task, TaskStatus } from "./store.ts";
 import { threadBranch } from "./thread-branch.ts";
@@ -101,6 +95,7 @@ interface ThreadPr {
 // closed it, pushing there would reach nothing: the step starts a new branch from the default
 // branch instead and opens a new pull request. When GitHub cannot tell, it goes on as before.
 async function threadPr(
+    store: Store,
     cfg: Config,
     task: Task,
     earlier: Task[],
@@ -117,7 +112,7 @@ async function threadPr(
         return same;
     if (!existing) return same;
     try {
-        const { state } = await pullState(cfg, existing);
+        const { state } = await readPull(store, cfg, existing);
         if (state === "open") return same;
         return { existing: null, previous: existing, moved: { url: existing, state }, notice: "" };
     } catch (error) {
@@ -201,7 +196,14 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
             if (!github) throw new Error(`project ${task.repo} is not on GitHub`);
             pull = await pullOf(cfg, github, task.reviewPr);
         }
-        const thePr = await threadPr(cfg, task, earlier, branch, merging || parentRun !== null);
+        const thePr = await threadPr(
+            store,
+            cfg,
+            task,
+            earlier,
+            branch,
+            merging || parentRun !== null,
+        );
         const { existing, previous, moved } = thePr;
         let notice = thePr.notice;
         const workBranch = moved ? branchOf(task.id) : branch;

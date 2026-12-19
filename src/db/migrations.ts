@@ -466,4 +466,14 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
         version: 26,
         sql: "ALTER TABLE automations ADD COLUMN run_if TEXT;",
     },
+    // The last known state of the pull requests and issues of tasks and runs on GitHub, by
+    // `owner/name#number` in lower case (issues and pull requests share the numbers).
+    {
+        version: 27,
+        sql:
+            "CREATE TABLE github_refs (ref TEXT PRIMARY KEY, github TEXT NOT NULL, " +
+            "kind TEXT NOT NULL, number INTEGER NOT NULL, url TEXT NOT NULL, state TEXT NOT NULL, " +
+            "title TEXT NOT NULL, checks TEXT, review TEXT, merge_state TEXT, merged_at TEXT, " +
+            "checked_at TEXT NOT NULL);",
+    },
 ];

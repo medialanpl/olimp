@@ -1,5 +1,4 @@
 import {
-    ArrowUpRightIcon,
     BellIcon,
     BotIcon,
     CheckCircle2Icon,
@@ -19,9 +18,9 @@ import { AddRepoMenu } from "@/components/add-repo";
 import { CopyButton } from "@/components/copy-button";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState, Loading, PageHeader, Stat } from "@/components/page";
+import { JobRefChips } from "@/components/ref-chip";
 import { SkeletonText, StatSkeleton, TableSkeleton, times } from "@/components/skeletons";
 import { StatusBadge } from "@/components/status-badge";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -57,7 +56,7 @@ import {
     useWorkflows,
 } from "@/lib/queries";
 import { FINISHED, needsYou as jobNeedsYou, threadsOf, unreadOf } from "@/lib/reads";
-import type { Automation, CostRow, RunStatus } from "@/lib/types";
+import type { Automation, CostRow, JobRefs, RunStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const VIEWS = ["overview", "usage", "automations"] as const;
@@ -77,6 +76,7 @@ interface Job {
     automation: string | null;
     prUrl: string | null;
     issue: number | null;
+    refs: JobRefs;
     linesAdded: number | null;
     linesDeleted: number | null;
     error: string | null;
@@ -314,18 +314,13 @@ function JobLine({ job }: { job: Job }) {
                 >
                     {job.title}
                 </Link>
-                <p className="truncate text-xs text-muted-foreground">
-                    {job.repo} · {format.relative(job.updatedAt)}
-                </p>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                    <span className="min-w-0 wrap-anywhere">
+                        {job.repo} · {format.relative(job.updatedAt)}
+                    </span>
+                    <JobRefChips refs={job.refs} prUrl={job.prUrl} />
+                </div>
             </div>
-            {job.prUrl && (
-                <a href={job.prUrl} target="_blank" rel="noreferrer">
-                    <Badge variant="info">
-                        #{job.prUrl.split("/").pop()}
-                        <ArrowUpRightIcon />
-                    </Badge>
-                </a>
-            )}
             <StatusBadge status={job.status} />
         </li>
     );

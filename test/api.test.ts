@@ -20,7 +20,7 @@ import { loadConfig } from "../src/config.ts";
 import { issueStepToken, revokeStepToken } from "../src/memory.ts";
 import { must } from "../src/proc.ts";
 import { loadSettings } from "../src/settings.ts";
-import { type Automation, Store, type Workflow } from "../src/store.ts";
+import { type Automation, Store, type Task, type Workflow } from "../src/store.ts";
 import { bareRepo, commitFiles, fakeGh, ghFiles, openStore, ref, script } from "./fixtures.ts";
 
 const root = mkdtempSync(join(tmpdir(), "olimp-api-"));
@@ -120,20 +120,66 @@ test("a task's thread tells the state of its newest pull request on GitHub", asy
     const next = await store.createTask({ repo: "demo", title: "Two", body: "", thread: first.id });
     const open = await call("GET", `/api/tasks/${next.id}/pull-request`);
     assert.equal(open.status, 200, JSON.stringify(open.json));
-    assert.deepEqual(open.json, {
+    const { checkedAt, ...fresh } = open.json;
+    assert.ok(typeof checkedAt === "string" && checkedAt);
+    assert.deepEqual(fresh, {
         task: next.id,
+        github: "acme/demo",
+        kind: "pr",
+        number: 7,
         url: "https://github.com/acme/demo/pull/7",
         state: "open",
+        title: "",
+        checks: "none",
+        review: "none",
+        merge: "clean",
         mergedAt: null,
+        stale: false,
     });
+    // The read is stored: the task carries it in its own row and in the list.
+    const row = (await call("GET", `/api/tasks/${first.id}`)).json as unknown as Task;
+    assert.equal(row.refs.pr?.state, "open");
+    assert.equal(row.refs.issue, null);
     const view = ghFiles(root).prView;
-    writeFileSync(view, '{"state":"MERGED","mergedAt":"2026-12-10T10:00:00Z"}');
+    writeFileSync(
+        view,
+        JSON.stringify({
+            state: "OPEN",
+            isDraft: true,
+            title: "Fix it",
+            mergeStateStatus: "DIRTY",
+            reviewDecision: "CHANGES_REQUESTED",
+            statusCheckRollup: [{ name: "ci", status: "IN_PROGRESS", conclusion: null }],
+        }),
+    );
     try {
+        const draft = await call("GET", `/api/tasks/${first.id}/pull-request`);
+        assert.equal(draft.json.state, "draft");
+        assert.equal(draft.json.title, "Fix it");
+        assert.equal(draft.json.checks, "pending");
+        assert.equal(draft.json.review, "changes_requested");
+        assert.equal(draft.json.merge, "conflicting");
+        writeFileSync(view, '{"state":"MERGED","mergedAt":"2026-12-10T10:00:00Z"}');
         const merged = await call("GET", `/api/tasks/${first.id}/pull-request`);
         assert.equal(merged.json.state, "merged");
         assert.equal(merged.json.mergedAt, "2026-12-10T10:00:00Z");
+        assert.equal(merged.json.merge, null);
+        // GitHub cannot answer: the last state read stays, marked stale.
         writeFileSync(view, "{}");
-        const unknown = await call("GET", `/api/tasks/${first.id}/pull-request`);
+        const stale = await call("GET", `/api/tasks/${first.id}/pull-request`);
+        assert.equal(stale.status, 200, JSON.stringify(stale.json));
+        assert.equal(stale.json.state, "merged");
+        assert.equal(stale.json.stale, true);
+        assert.equal(
+            ((await call("GET", "/api/tasks")).json as unknown as Task[]).find(
+                (task) => task.id === first.id,
+            )?.refs.pr?.state,
+            "merged",
+        );
+        // A pull request never read has nothing to fall back on.
+        const other = await store.createTask({ repo: "demo", title: "Three", body: "" });
+        await store.update(other.id, { prUrl: "https://github.com/acme/demo/pull/8" });
+        const unknown = await call("GET", `/api/tasks/${other.id}/pull-request`);
         assert.equal(unknown.status, 502);
         assert.equal(unknown.json.code, "github.unavailable");
     } finally {
@@ -491,7 +537,7 @@ test("a database from before the agent column gets it with claude for old tasks"
             await migrated.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26,
+                24, 25, 26, 27,
             ],
         );
         const before = await migrated.task("0123456789ab");
@@ -1281,7 +1327,7 @@ test("a database from before workflows keeps its automations, which can then poi
             await migrated.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26,
+                24, 25, 26, 27,
             ],
         );
         assert.deepEqual(await migrated.automation("aaaaaaaaaaaa"), {
@@ -1693,7 +1739,7 @@ test("a database from stage 4 gets integrations and issues, its workflows keep w
             await migrated.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26,
+                24, 25, 26, 27,
             ],
         );
         assert.equal((await migrated.repo("demo"))?.issueLabel, null);
@@ -1746,7 +1792,7 @@ test("a new SQLite database gets every migration once, a restart changes nothing
             await store.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26,
+                24, 25, 26, 27,
             ],
         );
         const schema = tablesOf(home);
@@ -1759,7 +1805,7 @@ test("a new SQLite database gets every migration once, a restart changes nothing
             await again.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26,
+                24, 25, 26, 27,
             ],
         );
         assert.deepEqual(tablesOf(home), schema);
@@ -1796,7 +1842,7 @@ test("a database from stage 5 keeps its data and the order of its notes", async 
             await migrated.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26,
+                24, 25, 26, 27,
             ],
         );
         assert.equal((await migrated.repo("demo"))?.issueLabel, "olimp");

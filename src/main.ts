@@ -20,6 +20,7 @@ import { loadMail } from "./mail.ts";
 import { ensureUpkeep } from "./memory-upkeep.ts";
 import { closeAllPreviews } from "./preview.ts";
 import { killAgents, startJobs } from "./proc.ts";
+import { startReferences } from "./references.ts";
 import { startWorker } from "./runner.ts";
 import { parseAgentEnv } from "./sandbox.ts";
 import { startScheduler } from "./scheduler.ts";
@@ -189,6 +190,7 @@ export async function start(folder: string | null = null): Promise<void> {
     startScheduler(store, conditionGate(store, cfg));
     startGithubPoller(store, cfg);
     startAutoMerge(store, cfg);
+    startReferences(store, cfg);
     startEventPurge(store);
     startUpdateCheck();
     startLoadMonitor();

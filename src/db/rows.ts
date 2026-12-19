@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { type AgentName, noAgents } from "../agents.ts";
 import type { Integration } from "../integrations.ts";
 import { settingsFrom } from "../project.ts";
+import { NO_REFS } from "../refs.ts";
 import { totalUsage } from "../trace.ts";
 import { type Definition, fromLegacy, isLegacy } from "../workflow-graph.ts";
 import type {
@@ -21,6 +22,12 @@ import type {
     MemorySection,
     Note,
     Reads,
+    RefChecks,
+    Reference,
+    RefKind,
+    RefMerge,
+    RefReview,
+    RefState,
     Repo,
     Role,
     RunPatch,
@@ -188,7 +195,7 @@ export const toToken = (r: Row): Token => ({
 export const commandsColumn = (commands: string[]) =>
     commands.length ? JSON.stringify(commands) : null;
 
-const num = (value: string | number | null | undefined) =>
+export const num = (value: string | number | null | undefined) =>
     value === null || value === undefined ? null : Number(value);
 
 const toUsage = (r: Row): Usage => ({
@@ -250,6 +257,8 @@ export const toTask = (r: Row): Task => ({
     linesDeleted: num(r.lines_deleted),
     sessionId: r.session_id ?? null,
     usedModel: r.used_model ?? null,
+    // The store fills them in from github_refs.
+    refs: NO_REFS,
     ...toUsage(r),
     author: r.author ?? null,
     createdAt: r.created_at as string,
@@ -317,10 +326,25 @@ export const toSummary = (r: Row): RunSummary => ({
     branch: r.branch ?? null,
     prUrl: r.pr_url ?? null,
     error: r.error ?? null,
+    refs: NO_REFS,
     ...toUsage(r),
     author: r.author ?? null,
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
+});
+
+export const toRef = (r: Row): Reference => ({
+    github: r.github as string,
+    kind: r.kind as RefKind,
+    number: Number(r.number),
+    url: r.url as string,
+    state: r.state as RefState,
+    title: r.title as string,
+    checks: (r.checks ?? null) as RefChecks | null,
+    review: (r.review ?? null) as RefReview | null,
+    merge: (r.merge_state ?? null) as RefMerge | null,
+    mergedAt: r.merged_at ?? null,
+    checkedAt: r.checked_at as string,
 });
 
 export const toRun = (r: Row): WorkflowRun => ({

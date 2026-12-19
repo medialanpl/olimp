@@ -3,7 +3,15 @@ import { useEffect, useRef, useState } from "react";
 import { headers, reportUnauthorized } from "./api";
 import { notifyEnabled } from "./notify";
 import { keys, type Trace, taskSource } from "./queries";
-import type { BusEvent, RunSummary, Task, TaskSummary } from "./types";
+import type {
+    BusEvent,
+    JobRefs,
+    Reference,
+    RunSummary,
+    Task,
+    TaskSummary,
+    ThreadPr,
+} from "./types";
 
 export type LiveState = "connecting" | "live" | "offline";
 
@@ -18,6 +26,51 @@ function upsert<T extends { id: string }>(list: T[] | undefined, item: T): T[] |
     const at = list.findIndex((entry) => entry.id === item.id);
     if (at === -1) return [item, ...list];
     return list.map((entry, i) => (i === at ? { ...entry, ...item } : entry));
+}
+
+const sameRef = (a: Partial<Pick<Reference, "github" | "number">> | null, b: Reference) =>
+    !!a?.github && a.number === b.number && a.github.toLowerCase() === b.github.toLowerCase();
+
+// A job (or a list of jobs) with the new state of the reference wherever it names it; the same
+// object when it names it nowhere, so React Query keeps what did not change.
+function withRef<T>(data: T, ref: Reference): T {
+    if (Array.isArray(data)) {
+        let changed = false;
+        const next = data.map((item) => {
+            const after = withRef(item, ref);
+            if (after !== item) changed = true;
+            return after;
+        });
+        return (changed ? next : data) as T;
+    }
+    const refs = (data as { refs?: JobRefs } | null)?.refs;
+    if (!refs) return data;
+    const pr = sameRef(refs.pr, ref) ? ref : refs.pr;
+    const issue = sameRef(refs.issue, ref) ? ref : refs.issue;
+    return pr === refs.pr && issue === refs.issue ? data : { ...data, refs: { pr, issue } };
+}
+
+// The query caches that hold tasks or runs.
+const JOB_CACHES = new Set([
+    keys.tasks[0],
+    "task",
+    "thread",
+    "subtasks",
+    "variants",
+    keys.runs[0],
+    "run",
+    "run-thread",
+]);
+
+function applyRef(client: QueryClient, ref: Reference): void {
+    client.setQueriesData<unknown>(
+        { predicate: (query) => JOB_CACHES.has(String(query.queryKey[0])) },
+        (data: unknown) => (data === undefined ? data : withRef(data, ref)),
+    );
+    // What the task page read from GitHub itself, for the same pull request.
+    client.setQueriesData<ThreadPr>({ queryKey: ["thread-pr"] }, (old) =>
+        old && sameRef(old, ref) ? { ...old, ...ref, url: old.url } : old,
+    );
 }
 
 const terminalListeners = new Map<string, Set<() => void>>();
@@ -98,6 +151,8 @@ function apply(client: QueryClient, event: BusEvent, onFinished: (job: Finished)
             void client.invalidateQueries({ queryKey: keys.changes("run", run.id) });
     } else if (event.type === "terminal") {
         pokeTerminals(event.id);
+    } else if (event.type === "reference") {
+        applyRef(client, event.reference);
     } else {
         const { task, run } = event.event;
         const key = task ? keys.trace("task", task) : run ? keys.trace("run", run) : null;

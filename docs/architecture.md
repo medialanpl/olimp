@@ -74,6 +74,11 @@
   cleanup after it; also `askAgent`, one answer outside any worktree.
 - `src/pull-requests.ts`: the commit, push and pull request that end a task or a workflow's PR
   node, with the line counts of the change and the account that asked for it.
+- `src/references.ts`: the state of the pull requests and issues of tasks and runs on GitHub (see
+  [Pull request and issue states](#pull-request-and-issue-states)): one GraphQL query per
+  repository and its parser, the background read (`startReferences`) and `readPull`, a read of one
+  pull request that stores it. `src/refs.ts` holds what the store shares with it: the key and
+  address of a reference and when one is settled.
 - `src/workflow-runner.ts`: a workflow run walks its graph with a plain `switch` on the node type,
   parks while it waits and is woken by an answer, CI, its children or a timeout (`startWaits`); a
   task or run that ends wakes the run waiting for it.
@@ -235,6 +240,13 @@ The task `error` and `log` fields are raw output too.
 - `memory_sources`: `section`, `note`, `position`: the notes a section cites, in order. No foreign
   key to `notes`, so deleting a cited note leaves the id in the section. A note no section cites is
   unwoven.
+- `github_refs` (migration 27): the last known state of a pull request or issue, by `ref`
+  (`owner/name#number` in lower case: GitHub ignores the case of names, and issues and pull
+  requests share the numbers), `github`, `kind` (`pr` or `issue`), `number`, `url`, `state`
+  (`open`, `draft`, `merged`, `closed`), `title`, and for a pull request `checks`, `review`,
+  `merge_state` and `merged_at`; `checked_at` is the last read that succeeded. No foreign key: a
+  row is found from a task's `pr_url`, `review_pr` or `issue` (with its project's `github`) or a
+  run's `pr_url`, and the store adds it to each task and run it reads as `refs`.
 - `schema_migrations`: `version`, `applied_at`, one row per migration applied.
 
 Skill files live only in the clones under `OLIMP_HOME/skills/`, never in the database.
@@ -963,12 +975,13 @@ else from the model it passed.
 `publishing(store, bus)`, a proxy that, after `createTask`, `createIssueTask`, `runAutomation`,
 `createRun`, `update`, `updateRun`, `startJob`, `cancelQueued` and `addAgentEvent`, reads the task
 or run back and publishes it (a task without `log`, a run without `definition` and `steps`), or the
-agent event as stored. The API, the worker, the scheduler and the issue poller all get the wrapped
+agent event as stored; after `saveReferences` it publishes each pull request or issue whose state
+changed as a `reference` event. The API, the worker, the scheduler and the issue poller all get the wrapped
 store, so every change reaches the bus without the runner knowing about it; with no listener
 nothing is read back. The bus is in-process only, like the worker: one OLIMP, one bus.
 
 `GET /api/events` subscribes one Server-Sent Events stream per connection: `id` counts the events
-of that connection, `event` is `task`, `run` or `agent`, `data` the JSON. It passes the same host,
+of that connection, `event` is `task`, `run`, `agent`, `terminal` or `reference`, `data` the JSON. It passes the same host,
 origin and token checks as every path, with the token only in `Authorization` (never a query
 parameter, which would land in proxy and server logs). A comment line every 25 seconds keeps
 proxies from closing an idle stream. At most 10 streams are open; the 11th gets
@@ -977,6 +990,41 @@ passes 1 MB is disconnected, so a slow or gone reader holds no memory. There is 
 client that reconnects reads the current state through the REST API. The panel keeps one stream
 per tab and closes it 30 seconds after the tab is hidden, unless browser notifications are on
 (they come from the stream); a tab shown again reconnects and refetches lists and traces.
+
+## Pull request and issue states
+
+One table, `github_refs`, is where OLIMP keeps what it knows of the pull requests and issues of its
+tasks and runs; nothing else stores their state. `Store.saveReferences` takes reads of GitHub and
+returns the references whose state, title, checks, review or merge changed, and once in every
+10 minutes the others it read too, so a view's "checked" time does not fall far behind; a field a read did not
+ask for (a list of open pull requests tells no checks) keeps its stored value, and the time of the
+read is `checked_at`. A failed read writes nothing, so a state once known stays with the time it
+was read. The store adds `refs` (`{pr, issue}`) to every task and run it reads with one query of
+`github_refs` for the whole list: a job names a reference even before it was read, with `state`
+and `checkedAt` null.
+
+`startReferences` (`src/references.ts`) runs in the API process: every 60 seconds it takes
+`trackedReferences` (the references of the tasks not archived and of every run), leaves out the
+settled ones (merged, or closed and read in the last 30 minutes) and asks each repository once with
+`gh api graphql`, every reference an alias (`n<number>: pullRequest(number: N)` or `issue`) with
+its state, draft flag, title, `mergeable`, `mergeStateStatus`, `reviewDecision`, `mergedAt` and the
+head commit's `statusCheckRollup`, at most 100 per query, with the merge info preview's media type
+that `mergeStateStatus` needs (as `gh pr view` sends it). gh exits with an error when one of them
+is missing but still prints the rest, which is stored. A repository that fails is logged and keeps
+its states; a rate limit (gh's own message on stderr says so, never the data, which holds titles;
+or the answer's error type is `RATE_LIMITED`) ends the cycle and doubles the pause, up to 30
+minutes, until a cycle passes. The cycle reads only the columns that name a reference, never a
+task's log. A pull request at an address that is not github.com has no reference; the panel keeps a
+plain link to it.
+
+The other reads of GitHub store what they saw through the same `saveReferences`: `readPull` for
+`GET /api/tasks/:id/pull-request` (which answers with the stored state, `stale: true`, when gh
+fails) and for a continuation checking its thread's pull request, `autoMerge` for the labelled pull
+requests it lists (and the one it merged), and the project's Git page (`listItems`, `detailOf`).
+The `reference` event on the bus carries each change to the panel, whose `web/src/lib/events.ts`
+puts it into every cached task and run that names it, and to `olimp_watch_events`. The panel shows
+a reference with `RefChip` (`web/src/components/ref-chip.tsx`) in the task table, the dashboard,
+the sidebar, the task's header and chat and the run's header.
 
 ## Cancelling
 

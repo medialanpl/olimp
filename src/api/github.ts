@@ -63,9 +63,9 @@ export async function githubRoute(
     if (!repo) throw new HttpError(404, "repo.notRegistered", { repo: id });
     if (!repo.github) throw new HttpError(400, "github.localProject", { repo: id });
     if (!number && !merge && method === "GET")
-        return [200, await listItems(cfg, repo.github, kind)];
+        return [200, await listItems(cfg, repo.github, kind, store)];
     if (number && !merge && method === "GET")
-        return [200, await detailOf(cfg, repo.github, kind, Number(number))];
+        return [200, await detailOf(cfg, repo.github, kind, Number(number), store)];
     if (number && merge && kind === "prs" && method === "POST") {
         requireAdmin(actor);
         const body = await readJson(req);
@@ -74,7 +74,7 @@ export async function githubRoute(
         if (typeof body.sha !== "string" || !/^[0-9a-f]{40}$/.test(body.sha))
             throw new HttpError(400, "github.invalidSha");
         await mergePr(cfg, repo.github, Number(number), body.method as MergeMethod, body.sha);
-        return [200, await detailOf(cfg, repo.github, kind, Number(number))];
+        return [200, await detailOf(cfg, repo.github, kind, Number(number), store)];
     }
     throw new HttpError(404, "request.notFound");
 }

@@ -34,13 +34,13 @@ import {
     JobTab,
     MetaLink,
     PrChip,
-    PrStateBadge,
     useJobTab,
     useTerminalShortcut,
 } from "@/components/job-page";
 import { Markdown } from "@/components/markdown";
 import { NotesView } from "@/components/notes-view";
 import { Fact } from "@/components/page";
+import { RefChip } from "@/components/ref-chip";
 import { RunView } from "@/components/run/run-view";
 import { JobPageSkeleton, TerminalSkeleton } from "@/components/skeletons";
 import { StatusBadge } from "@/components/status-badge";
@@ -68,7 +68,7 @@ import {
     useThread,
     useThreadPr,
 } from "@/lib/queries";
-import type { ChangedFile, Task, TaskStatus } from "@/lib/types";
+import type { ChangedFile, Reference, Task, TaskStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -188,21 +188,40 @@ function Meta({ task, thread }: { task: Task; thread: Task[] }) {
     );
 }
 
-// The thread's pull requests, one more each time the one before was merged or closed, and the
-// newest one's state on GitHub.
+// The thread's pull requests, one more each time the one before was merged or closed, and its
+// issue, each with its last known state on GitHub. Opening the page reads the newest pull request
+// again; the event stream brings the change to every view.
 function ThreadPrs({ task, thread }: { task: Task; thread: Task[] }) {
+    const steps = thread.some((step) => step.id === task.id) ? thread : [...thread, task];
     const prs = [
-        ...new Set(
-            [...thread, task].map((step) => step.prUrl).filter((url): url is string => !!url),
-        ),
+        ...new Map(
+            steps.flatMap((step) => (step.refs.pr ? [[step.refs.pr.url, step.refs.pr]] : [])),
+        ).values(),
+    ] as Reference[];
+    // A pull request at an address OLIMP cannot read the state of keeps a plain link.
+    const unreadable = [
+        ...new Set(steps.flatMap((step) => (step.prUrl && !step.refs.pr ? [step.prUrl] : []))),
     ];
-    const pr = useThreadPr(task.id, prs.at(-1) ?? null);
+    const issue = steps.find((step) => step.refs.issue)?.refs.issue ?? null;
+    const newest = prs.at(-1);
+    const fresh = useThreadPr(task.id, steps.findLast((step) => step.prUrl)?.prUrl ?? null).data;
+    const read =
+        newest &&
+        fresh?.github &&
+        fresh.number === newest.number &&
+        fresh.checkedAt &&
+        fresh.checkedAt > (newest.checkedAt ?? "")
+            ? ({ ...newest, ...fresh, url: newest.url } as Reference)
+            : null;
     return (
         <>
-            {prs.map((url) => (
+            {prs.map((ref) => (
+                <RefChip key={ref.url} reference={ref === newest && read ? read : ref} label />
+            ))}
+            {unreadable.map((url) => (
                 <PrChip key={url} url={url} />
             ))}
-            {pr.data && <PrStateBadge state={pr.data.state} />}
+            {issue && <RefChip reference={issue} label />}
         </>
     );
 }

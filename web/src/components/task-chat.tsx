@@ -39,6 +39,7 @@ import { PrChip } from "@/components/job-page";
 import { Markdown } from "@/components/markdown";
 import { FormError } from "@/components/page";
 import { PromptBox } from "@/components/prompt-box";
+import { RefChip } from "@/components/ref-chip";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -325,16 +326,20 @@ function Footer({ task, onShowChanges }: { task: Task; onShowChanges: () => void
                     <Delta added={task.linesAdded} deleted={task.linesDeleted} />
                 </button>
             )}
-            {task.prUrl && (
-                <a
-                    href={task.prUrl}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className={cn(pill, "border-info/30 bg-info/10 text-info hover:bg-info/20")}
-                >
-                    {pr ? t("task.chat.pr", { number: pr }) : t("fields.pr")}
-                    <ArrowUpRightIcon className="size-3" />
-                </a>
+            {task.refs.pr && task.prUrl ? (
+                <RefChip reference={task.refs.pr} label className="ml-1" />
+            ) : (
+                task.prUrl && (
+                    <a
+                        href={task.prUrl}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className={cn(pill, "border-info/30 bg-info/10 text-info hover:bg-info/20")}
+                    >
+                        {pr ? t("task.chat.pr", { number: pr }) : t("fields.pr")}
+                        <ArrowUpRightIcon className="size-3" />
+                    </a>
+                )
             )}
         </div>
     );
@@ -433,9 +438,13 @@ function NewPr({ step, previous }: { step: Task; previous: Task | undefined }) {
                     next: `#${prNumber(step.prUrl) ?? step.prUrl}`,
                     previous: `#${prNumber(before) ?? before}`,
                 })}
-                <PrChip url={before} />
+                {previous.refs.pr ? (
+                    <RefChip reference={previous.refs.pr} />
+                ) : (
+                    <PrChip url={before} />
+                )}
                 <ArrowRightIcon className="size-3.5" />
-                <PrChip url={step.prUrl} />
+                {step.refs.pr ? <RefChip reference={step.refs.pr} /> : <PrChip url={step.prUrl} />}
             </AlertDescription>
         </Alert>
     );
@@ -683,7 +692,7 @@ export function Composer({
     // branch, whatever became of its last step (done, failed or cancelled).
     const current = last.workspace === "worktree" ? branchPr(last.thread ?? last.id, thread) : null;
     const state = useThreadPr(last.id, current).data?.state;
-    const moved = current && state && state !== "open" ? state : null;
+    const moved = current && (state === "merged" || state === "closed") ? state : null;
     const navigate = useNavigate();
     const client = useQueryClient();
     const [body, setBody] = useState("");

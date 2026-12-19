@@ -500,6 +500,9 @@ echo change >> CHANGED.md; echo edited`,
         const branch = `olimp/${second.id}`;
         assert.equal(done?.branch, branch);
         assert.equal(done?.prUrl, "https://github.com/acme/demo/pull/8");
+        // What the continuation read of the old pull request is stored, and the first task shows it.
+        assert.equal((await store.task(first.id))?.refs.pr?.state, "merged");
+        assert.equal((await store.task(first.id))?.refs.pr?.mergedAt, "2026-12-10T10:00:00Z");
         assert.match(
             done?.log ?? "",
             /^edited\n\n---\nOLIMP: https:\/\/github.com\/acme\/demo\/pull\/7 was merged on GitHub, so this step worked on a new branch, olimp\/\w+, made from origin\/main/,

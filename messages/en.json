@@ -362,6 +362,48 @@
         "olimp": "That address is OLIMP itself, which the preview does not show."
     },
     "web": {
+        "ref": {
+            "notChecked": "Not checked",
+            "neverChecked": "Not checked yet: OLIMP reads it within a minute",
+            "checked": "Checked {when}",
+            "kind": {
+                "pr": "Pull request #{number}",
+                "issue": "Issue #{number}"
+            },
+            "state": {
+                "pr": {
+                    "open": "Open",
+                    "draft": "Draft",
+                    "merged": "Merged",
+                    "closed": "Closed"
+                },
+                "issue": {
+                    "open": "Open",
+                    "draft": "Open",
+                    "merged": "Closed",
+                    "closed": "Closed"
+                }
+            },
+            "checks": {
+                "passing": "Checks passing",
+                "failing": "Checks failing",
+                "pending": "Checks running",
+                "none": "No checks"
+            },
+            "review": {
+                "approved": "Approved",
+                "changes_requested": "Changes requested",
+                "review_required": "Review required",
+                "none": "No review"
+            },
+            "merge": {
+                "clean": "Ready to merge",
+                "conflicting": "Conflicts with the base branch",
+                "blocked": "Merging blocked",
+                "behind": "Behind the base branch",
+                "unknown": "Mergeability unknown"
+            }
+        },
         "nav": {
             "tasks": "Tasks",
             "workflows": "Workflows",
@@ -623,11 +665,6 @@
                 "replyHint": "Continue: what should the agent do next?",
                 "busy": "The agent is working; you can reply once it finishes.",
                 "pr": "PR #{number}",
-                "prState": {
-                    "open": "Open",
-                    "merged": "Merged",
-                    "closed": "Closed"
-                },
                 "newPr": {
                     "mergedTitle": "Pull request #{number} was merged",
                     "closedTitle": "Pull request #{number} was closed",

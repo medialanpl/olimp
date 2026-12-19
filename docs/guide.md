@@ -252,7 +252,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/tasks/:id/subtasks` | the subtasks a dispatched task's agent added, oldest first; its `dispatchMerge` names the step that merges them |
 | `GET /api/task-groups/:group`, `POST …/pick` `{task}` | the variants of one prompt; keep one once all finished: the others are archived, their pull requests closed and branches deleted |
 | `GET`, `PUT /api/prompt-templates` `{templates}` | the composer's prompt templates; `null` while the panel's built-in ones apply |
-| `GET /api/tasks/:id` | status, branch, pull request, error, the agent's answer (`log`), `skill`, `integrations`, `automation`, `issue`, `reviewPr` and `reviewSha` (the pull request a review task reviews and the head it was queued for), `thread`, `retryOf`, `author`, the lines its commit adds and deletes (`linesAdded`, `linesDeleted`), the agent's session a continuation resumes (`sessionId`), and usage: `turns`, `costUsd`, `inputTokens`, `outputTokens`, `durationMs`; `task.notFound` if there is none |
+| `GET /api/tasks/:id` | status, branch, pull request, error, the agent's answer (`log`), `skill`, `integrations`, `automation`, `issue`, `reviewPr` and `reviewSha` (the pull request a review task reviews and the head it was queued for), `thread`, `retryOf`, `author`, the lines its commit adds and deletes (`linesAdded`, `linesDeleted`), the agent's session a continuation resumes (`sessionId`), `refs` (the last known state of its pull request and issue on GitHub, see [Pull request and issue states](#pull-request-and-issue-states)), and usage: `turns`, `costUsd`, `inputTokens`, `outputTokens`, `durationMs`; `task.notFound` if there is none |
 | `GET`, `POST /api/{tasks,workflow-runs}/:id/terminals`, `…/terminals/:sid/output?cursor=`, `POST …/input`, `POST …/resize`, `DELETE …/:sid`, `GET …/terminals/urls`, `GET …/terminals/commands` | the shells of a task's thread or a workflow run in its folder, REST only (see [Terminal](architecture.md#terminal)) |
 | `GET /api/tasks/:id/trace` | `{task, events}`: the agent's events in order (see [Trace, costs and live events](#trace-costs-and-live-events)) |
 | `GET /api/tasks/:id/changes` | `{task, branch, base, head, files, diff, …}`: what the task's branch changes against the default branch (see [Changes](#changes)) |
@@ -260,7 +260,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/tasks/:id/commits/:sha` | one of those commits with its `files` and `diff`; `task.commitNotFound` for any other commit |
 | `GET /api/tasks/:id/files` | `{task, branch, head, files, truncated}`: every path at the head of the task's branch; with `?path=` one file: `{path, size, binary, content, truncated, image}` (`task.fileNotFound`, `task.badPath`) |
 | `GET /api/tasks/:id/thread` | the task's whole thread, oldest first: its first task and every continuation |
-| `GET /api/tasks/:id/pull-request` | the newest pull request of the task's thread as GitHub has it now: `url`, `state` (`open`, `merged`, `closed`) and `mergedAt` |
+| `GET /api/tasks/:id/pull-request` | the newest pull request of the task's thread read from GitHub now and stored: `url`, `github`, `number`, `title`, `state` (`open`, `draft`, `merged`, `closed`), `mergedAt`, `checks`, `review`, `merge`, `checkedAt` and `stale` (true when GitHub could not answer and this is the last state read; with none, `github.unavailable`) |
 | `POST /api/tasks/:id/cancel` | cancel a queued or running task; replies once it is `cancelled` (`task.notCancellable` when it has finished) |
 | `POST /api/tasks/:id/retry` | queue a finished task again as a new one with the same template, `retryOf` the first, on your behalf (`task.notFinished` while queued or running) |
 | `POST /api/tasks/:id/continue` `{body, title?, model?, attachments?}` | queue the next task of the task's thread, on the thread's branch and pull request, on your behalf |
@@ -268,7 +268,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/pins`, `PUT /api/tasks/:id/pin`, `DELETE …/pin` | your pinned task ids in the order you pinned them (the installation's while there are no accounts); pin, unpin, each replying with the list |
 | `GET /api/reads`, `PUT /api/tasks/:id/read`, `DELETE …/read`, the same under `/api/workflow-runs/:id/read` | the tasks and runs you have read, `{ tasks, runs }` (the installation's while there are no accounts; a finished one missing is unread); mark read, mark unread, each replying with the lists |
 | `GET /api/costs?by=day\|repo\|agent\|author\|model&days=30` | usage of tasks and runs queued in the last `days` (1 to 366): `total` and `groups` |
-| `GET /api/events` | Server-Sent Events: changes of tasks and runs and agent events as they happen |
+| `GET /api/events` | Server-Sent Events: changes of tasks and runs, agent events and new states of their pull requests and issues as they happen |
 | `GET /api/skill-sources`, `POST /api/skill-sources` `{repo}` | list, register a skills repository |
 | `DELETE /api/skill-sources/:owner/:name` | unregister a skills repository and delete its clone |
 | `GET /api/skills?repo=` | skills of all sources: `id` (`owner/repo:name`), `name`, `description`, `source`; with `repo` the project's own skills first (`id` `./name`, `source` `.`) |
@@ -284,7 +284,7 @@ curl -s localhost:4850/api/tasks
 | `POST /api/workflows/build` `{repo, request}` | the project's agent plans a workflow from the request: `{name, description, definition}`, not saved; `workflow.buildFailed` when it could not |
 | `GET`, `PATCH`, `DELETE /api/workflows/:id` | read, change (any of the fields), delete (refused with `workflow.inUse` while an automation uses it) |
 | `POST /api/workflows/:id/run` `{input?, title?}` | queue a run now; `input` is the request every agent step reads after its own instructions, `title` names the run in lists and notifications instead of the workflow's name |
-| `GET /api/workflow-runs`, `GET /api/workflow-runs/:id` | recent runs; one run with its definition, the state of every step (an agent step also with its `agent` and usage) and the usage of all its steps; `run.notFound` if there is none |
+| `GET /api/workflow-runs`, `GET /api/workflow-runs/:id` | recent runs; one run with its definition, the state of every step (an agent step also with its `agent` and usage) and the usage of all its steps, and `refs.pr`, the last known state of its pull request; `run.notFound` if there is none |
 | `GET /api/workflow-runs/:id/trace`, `POST …/cancel`, `POST …/retry` | the events of every agent step with its `node`; cancel (a waiting run also cancels the subtasks it waits for); queue again with the definition it ran with |
 | `POST /api/workflow-runs/:id/resume` | a run whose last step failed is queued again in place and goes on from that step with the outputs, loop counters and sessions of the steps before it, in its kept worktree or one made again from its branch (files outside git are then gone); `run.notResumable` otherwise |
 | `GET /api/workflow-runs/:id/thread` | the run's whole thread, oldest first: the first run and every continuation |
@@ -999,7 +999,9 @@ keeps it as `usedModel`, an agent step of a run as `model`.
 
 `GET /api/events` is a stream of [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html):
 `event: task` with the task (without `log`) after every change, `event: run` with the run summary,
-and `event: agent` with each agent event as it is stored. With accounts it needs the token in the
+`event: agent` with each agent event as it is stored, and `event: reference` with the new state
+of a pull request or issue of a task or run (`{type, reference}`, see
+[Pull request and issue states](#pull-request-and-issue-states)). With accounts it needs the token in the
 `Authorization` header like every other path; a token in the URL is not accepted (URLs end up in
 logs), so a browser reads the stream with `fetch`, not `EventSource`. At most 10 streams are open
 at once (`events.tooMany`); a client that disconnects, or reads too slowly, is dropped.
@@ -1046,6 +1048,34 @@ in the `github.draft-pr` node instead.
 Retries and
 continuations are made on behalf of the caller. `GET /api/tasks/:id/thread` lists the whole thread
 from any of its tasks, and `GET /api/tasks/:id/pull-request` the state of its newest pull request.
+
+### Pull request and issue states
+
+OLIMP keeps the last known state of every pull request and issue its tasks and runs name: the
+pull request a task or run opened, the one a review task reviews, and the issue a task came from.
+Every task and run in the API (lists and one) carries it in `refs`: `refs.pr` and `refs.issue`
+(always null for a run), each `{github, kind, number, url, state, title, checks, review, merge,
+mergedAt, checkedAt}` or null when the job has none:
+
+- `state`: `open`, `draft`, `merged` or `closed` (an issue is `open` or `closed`); null, with
+  `checkedAt`, until OLIMP read it once.
+- `checks` (pull requests): `passing`, `failing`, `pending` or `none`, GitHub's rollup of the
+  head commit's checks.
+- `review`: `approved`, `changes_requested`, `review_required` or `none`.
+- `merge`: `clean`, `conflicting`, `blocked`, `behind` or `unknown`; null once merged or closed.
+
+About every 60 seconds OLIMP reads them again for the tasks not archived and the runs, one
+`gh api graphql` call per repository. A merged pull request is final and never read again, a
+closed one every 30 minutes (it may be opened again), and a repository with nothing open is not
+asked at all. When GitHub's rate limit is reached the pause doubles, up to 30 minutes. A
+failed read keeps the last state and the time it was read: a state once known never turns back
+into unknown. Every other read of GitHub stores what it saw too: the task page
+(`GET /api/tasks/:id/pull-request`), a continuation checking its thread's pull request, auto-merge
+and the project's Git page. A change of state is published on `GET /api/events` as
+`event: reference`, and the panel updates its lists and pages without reloading. In the panel the
+pull request and issue of a task show as a chip: its number, the state by icon and colour, a dot
+for the checks (green, red, pulsing while they run) and a sign for the review or a conflict, the
+rest on hover.
 
 ### Composer
 
