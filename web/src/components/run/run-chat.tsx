@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import { pickedOption } from "@/lib/choice";
+import { useComposerInbox } from "@/lib/drafts";
 import { labelOf, nodeById } from "@/lib/flow";
 import { elapsed, useFormat } from "@/lib/format";
 import type { ModelChoice } from "@/lib/model-choice";
@@ -380,6 +381,10 @@ export function RunComposer({ last }: { last: WorkflowRun }) {
     const navigate = useNavigate();
     const client = useQueryClient();
     const [input, setInput] = useState("");
+    // The Preview's picked elements go with the next request.
+    useComposerInbox(last.thread ?? last.id, (text) =>
+        setInput((current) => (current.trim() ? `${current}\n\n${text}` : text)),
+    );
     const project = useRepo(last.repo);
     const defaults = useAgentDefaults();
     const projectAgent = project.data?.agents.agent ?? defaults.data?.agent ?? "claude";

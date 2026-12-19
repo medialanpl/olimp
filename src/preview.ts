@@ -7,6 +7,7 @@ import {
     type ServerResponse,
 } from "node:http";
 import { type AddressInfo, connect, type Socket } from "node:net";
+import { PICK_LIMITS, PICK_STYLES } from "./design-pick.ts";
 
 // The panel's preview of an app a task runs (a dev server on this machine). Each app gets a proxy
 // on a port of its own, so its code runs in an origin apart from the panel's and never reaches
@@ -79,27 +80,45 @@ const proxies = new Map<string, Proxy>();
 let sweeper: ReturnType<typeof setInterval> | null = null;
 
 // The panel's origin and the app's real one, so addresses name the dev server, not the proxy.
+// The script reports where the page is; in Design Mode a click picks an element instead of acting
+// on the page, and the picked ones carry numbered marks that follow them as the page scrolls,
+// resizes or moves to another of its pages. Every field it posts is cut to PICK_LIMITS here, and
+// again where the panel takes it in.
 export function agentScript(parent: string, upstream: string, down: boolean): string {
     return `(function(){
-var parent=${JSON.stringify(parent)},upstream=${JSON.stringify(upstream)};
+var parent=${JSON.stringify(parent)},upstream=${JSON.stringify(upstream)},L=${JSON.stringify(PICK_LIMITS)},ST=${JSON.stringify(PICK_STYLES)};
 if(window.top===window||window.__olimpPreview)return;window.__olimpPreview=1;
 function post(m){m.source="olimp-preview";try{window.parent.postMessage(m,parent)}catch(e){}}
 ${down ? 'post({type:"unreachable"});return;' : ""}
+function cut(s,n){return String(s==null?"":s).slice(0,n)}
 function here(){return upstream+location.pathname+location.search+location.hash}
-function report(how){post({type:"location",url:here(),title:document.title,how:how})}
+function page(){var h=location.hash;return location.pathname+location.search+(/^#[!/]/.test(h)?h:"")}
+function report(how){post({type:"location",url:cut(here(),L.url),title:cut(document.title,200),how:how})}
 ["pushState","replaceState"].forEach(function(n){var o=history[n];history[n]=function(){var r=o.apply(this,arguments);report(n==="pushState"?"push":"replace");return r}});
 addEventListener("popstate",function(){report("pop")});addEventListener("hashchange",function(){report("pop")});
-if(document.readyState==="loading")addEventListener("DOMContentLoaded",function(){report("load")});else report("load");
-var picking=false,box=null;
+var picking=false,box=null,layer=null,marks=[],focus=null,last="",timer=0;
 function esc(s){return window.CSS&&CSS.escape?CSS.escape(s):s}
 function selector(el){var parts=[];while(el&&el.nodeType===1&&parts.length<6){if(el.id){parts.unshift("#"+esc(el.id));break}
 var part=el.tagName.toLowerCase()+[].slice.call(el.classList,0,2).map(function(c){return "."+esc(c)}).join("");var p=el.parentElement;
 if(p){var same=[].filter.call(p.children,function(c){return c.tagName===el.tagName});if(same.length>1)part+=":nth-of-type("+(same.indexOf(el)+1)+")"}
 parts.unshift(part);el=p}return parts.join(" > ")}
+function comp(name,file,line){return{name:cut(name,L.name),file:cut(file,L.file),line:+line||0}}
+function components(el){var out=[];try{
+var k=Object.keys(el).filter(function(k){return k.indexOf("__reactFiber$")===0||k.indexOf("__reactInternalInstance$")===0})[0];
+if(k){for(var f=el[k];f&&out.length<L.components;f=f.return){var t=f.type;if(!t||typeof t==="string")continue;var inner=t.render||t.type||t;
+var name=t.displayName||inner.displayName||inner.name;if(!name||typeof name!=="string")continue;var s=f._debugSource;
+if(out.length&&out[out.length-1].name===name)continue;out.push(comp(name,s&&s.fileName,s&&s.lineNumber))}return out}
+var v=el;while(v&&!v.__vueParentComponent&&!v.__vue__)v=v.parentElement;if(!v)return out;
+if(v.__vueParentComponent){for(var c=v.__vueParentComponent;c&&out.length<L.components;c=c.parent){var ty=c.type||{};if(ty.__name||ty.name)out.push(comp(ty.__name||ty.name,ty.__file,0))}}
+else{for(var i=v.__vue__;i&&out.length<L.components;i=i.$parent){var o=i.$options||{};if(o.name||o._componentTag)out.push(comp(o.name||o._componentTag,o.__file,0))}}
+}catch(e){}return out}
+function styles(el){var out={};try{var cs=getComputedStyle(el);ST.forEach(function(n){var v=cs.getPropertyValue(n);if(v)out[n]=cut(v,L.style)})}catch(e){}return out}
+function rect(el){var r=el.getBoundingClientRect();return{x:Math.round(r.left),y:Math.round(r.top),width:Math.round(r.width),height:Math.round(r.height),viewportWidth:innerWidth,viewportHeight:innerHeight}}
 function place(el){var r=el.getBoundingClientRect();box.style.left=r.left+"px";box.style.top=r.top+"px";box.style.width=r.width+"px";box.style.height=r.height+"px"}
 function move(e){if(e.target&&e.target.getBoundingClientRect)place(e.target)}
 function block(e){e.preventDefault();e.stopPropagation()}
-function pick(e){block(e);var el=e.target;post({type:"picked",selector:selector(el),html:(el.outerHTML||"").slice(0,1500),text:(el.innerText||"").trim().slice(0,200),url:here()})}
+function pick(e){block(e);var el=e.target;if(!el||el.nodeType!==1)return;post({type:"picked",pick:{selector:cut(selector(el),L.selector),html:cut(el.outerHTML,L.html),
+text:cut((el.innerText||"").trim(),L.text),url:cut(here(),L.url),page:cut(page(),L.page),components:components(el),box:rect(el),styles:styles(el)}})}
 function key(e){if(e.key==="Escape"){stop();post({type:"pickEnd"})}}
 var blocked=["mousedown","mouseup","pointerdown","pointerup"];
 function start(){if(picking)return;picking=true;box=document.createElement("div");
@@ -108,8 +127,23 @@ document.documentElement.appendChild(box);addEventListener("mousemove",move,true
 blocked.forEach(function(t){addEventListener(t,block,true)});document.documentElement.style.cursor="crosshair"}
 function stop(){if(!picking)return;picking=false;box&&box.remove();removeEventListener("mousemove",move,true);removeEventListener("click",pick,true);
 removeEventListener("keydown",key,true);blocked.forEach(function(t){removeEventListener(t,block,true)});document.documentElement.style.cursor=""}
+function find(m){if(m.el&&m.el.isConnected)return m.el;var now=Date.now();if(m.tried&&now-m.tried<500)return null;m.tried=now;m.el=null;
+try{m.el=document.querySelector(m.selector)}catch(e){}return m.el}
+function draw(){timer=0;if(!marks.length){layer&&layer.remove();layer=null;return}
+if(!layer){layer=document.createElement("div");layer.style.cssText="position:fixed;inset:0;pointer-events:none;z-index:2147483646"}
+if(!layer.isConnected)document.documentElement.appendChild(layer);
+var at=page(),seen=null;marks.forEach(function(m){if(!m.node){m.node=document.createElement("div");m.node.style.cssText="position:fixed;border:2px dashed #c9922e;border-radius:4px;box-sizing:border-box";
+var b=document.createElement("span");b.textContent=String(m.n);b.style.cssText="position:absolute;left:-2px;top:-20px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#c9922e;color:#fff;font:600 11px/18px system-ui,sans-serif;text-align:center;box-sizing:border-box";
+m.node.appendChild(b);layer.appendChild(m.node)}var el=m.page===at?find(m):null;
+if(!el){m.node.style.display="none";return}var r=el.getBoundingClientRect();var s=m.node.style;s.display="block";s.left=r.left+"px";s.top=r.top+"px";s.width=r.width+"px";s.height=r.height+"px";
+m.node.firstChild.style.top=r.top<20?"2px":"-20px";if(m.id===focus)seen=rect(el)});
+var now=JSON.stringify(seen);if(focus&&now!==last){last=now;post({type:"box",id:focus,box:seen})}timer=requestAnimationFrame(draw)}
+function setMarks(list,next){marks.forEach(function(m){m.node&&m.node.remove()});marks=[];last="";focus=typeof next==="string"?next:null;
+(Array.isArray(list)?list:[]).slice(0,100).forEach(function(m){if(m&&typeof m.selector==="string")marks.push({id:String(m.id),n:+m.n||0,selector:m.selector,page:String(m.page)})});
+if(!timer)draw()}
 addEventListener("message",function(e){var d=e.data;if(e.origin!==parent||!d||d.source!=="olimp-panel")return;
-if(d.type==="pick")d.on?start():stop();else if(d.type==="go")history.go(d.delta);else if(d.type==="reload")location.reload()});
+if(d.type==="pick")d.on?start():stop();else if(d.type==="marks")setMarks(d.marks,d.focus);else if(d.type==="go")history.go(d.delta);else if(d.type==="reload")location.reload()});
+if(document.readyState==="loading")addEventListener("DOMContentLoaded",function(){report("load")});else report("load");
 })();`;
 }
 

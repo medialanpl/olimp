@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
     ArrowLeftIcon,
     ArrowRightIcon,
+    CheckIcon,
     CircleIcon,
     ExternalLinkIcon,
     InfoIcon,
@@ -14,7 +15,7 @@ import {
     TabletIcon,
     XIcon,
 } from "lucide-react";
-import { type FormEvent, type ReactElement, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactElement, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { FormError, Loading } from "@/components/page";
 import { RunMenu } from "@/components/run-menu";
@@ -23,12 +24,22 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ApiError, api } from "@/lib/api";
 import { keys, useTerminalCommands, useTerminalUrls } from "@/lib/queries";
 import type { DetectedUrl, ProjectCommand, TerminalSession } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import {
+    PICK_LIMITS,
+    type Pick,
+    type PickBox,
+    type PickLabels,
+    parseBox,
+    parsePicked,
+    picksText,
+} from "../../../src/design-pick.ts";
 
 interface Opened {
     origin: string;
@@ -36,32 +47,28 @@ interface Opened {
     url: string;
 }
 
-export interface Pick {
-    selector: string;
-    html: string;
-    text: string;
-    url: string;
-    note: string;
+interface Picked extends Pick {
+    id: string;
 }
+
+// A page reached through OLIMP_PUBLIC_HOST cannot load the proxy: it listens on loopback only.
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 const WIDTHS = { desktop: null, tablet: 768, mobile: 390 } as const;
 const POLL_MS = 1000;
 const RETRY_MS = 3000;
 const INSTALL_LIMIT_MS = 10 * 60_000;
 const START_LIMIT_MS = 2 * 60_000;
+// How long after a page loads its script may still be heard from.
+const LOAD_GRACE_MS = 400;
+// The note's bubble: its height as laid out, and its distance from the element and the edges.
+const BUBBLE_HEIGHT = 150;
+const GAP = 8;
 type Device = keyof typeof WIDTHS;
 
-// The picked elements as the agent reads them: where, which element and what to do with it.
-export function picksText(heading: string, picks: Pick[]): string {
-    const lines = picks.map((pick, index) =>
-        [
-            `${index + 1}. \`${pick.selector}\`${pick.text ? ` "${pick.text.replace(/\s+/g, " ")}"` : ""} (${pick.url})`,
-            `   ${pick.html.replace(/\s+/g, " ")}`,
-            ...(pick.note.trim() ? [`   → ${pick.note.trim()}`] : []),
-        ].join("\n"),
-    );
-    return `${heading}\n${lines.join("\n")}`;
-}
+// Picks a page left unsent stay while the person looks at another tab of the same task or run.
+const kept = new Map<string, Picked[]>();
+let pickIds = 0;
 
 function Hint({ label, children }: { label: string; children: ReactElement }) {
     return (
@@ -227,19 +234,138 @@ function RunApp({ owner, onUp }: { owner: string; onUp: (url: string) => void })
     );
 }
 
+// The note of a picked element, beside it in the page: below it when there is room, else above.
+function NoteBubble({
+    n,
+    pick,
+    box,
+    onNote,
+    onClose,
+    onRemove,
+}: {
+    n: number;
+    pick: Picked;
+    box: PickBox;
+    onNote: (note: string) => void;
+    onClose: () => void;
+    onRemove: () => void;
+}) {
+    const t = useTranslations("web");
+    const field = useRef<HTMLTextAreaElement>(null);
+    // Keyed by the pick: a new one takes the focus.
+    useEffect(() => {
+        field.current?.focus({ preventScroll: true });
+    }, []);
+    // Gone from the page's view: the bubble waits until the element scrolls back.
+    if (box.y + box.height < 0 || box.y > box.viewportHeight || box.width + box.height === 0)
+        return null;
+    const below = box.y + box.height + GAP + BUBBLE_HEIGHT <= box.viewportHeight;
+    const top = Math.max(
+        GAP,
+        Math.min(
+            below ? box.y + box.height + GAP : box.y - GAP - BUBBLE_HEIGHT,
+            box.viewportHeight - BUBBLE_HEIGHT - GAP,
+        ),
+    );
+    return (
+        <section
+            aria-label={t("preview.noteFor", { n })}
+            className="absolute z-10 w-72 max-w-[calc(100%-1rem)] space-y-2 rounded-lg border bg-popover p-2.5 text-popover-foreground shadow-lg"
+            style={{ top, left: `clamp(0.5rem, ${box.x}px, calc(100% - 18.5rem))` }}
+            onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                    e.stopPropagation();
+                    onClose();
+                }
+            }}
+        >
+            <div className="flex items-start gap-2">
+                <PickNumber n={n} />
+                <code className="min-w-0 flex-1 break-all font-mono text-xs text-muted-foreground">
+                    {pick.selector}
+                </code>
+            </div>
+            <Textarea
+                ref={field}
+                value={pick.note}
+                maxLength={PICK_LIMITS.note}
+                onChange={(e) => onNote(e.target.value)}
+                placeholder={t("preview.note")}
+                aria-label={t("preview.note")}
+                rows={3}
+                className="min-h-16 text-xs"
+            />
+            <div className="flex items-center gap-2">
+                <Button size="xs" onClick={onClose}>
+                    <CheckIcon />
+                    {t("preview.noteDone")}
+                </Button>
+                <Button variant="ghost" size="xs" onClick={onRemove}>
+                    <XIcon />
+                    {t("preview.removePick")}
+                </Button>
+            </div>
+        </section>
+    );
+}
+
+function PickNumber({ n }: { n: number }) {
+    return (
+        <span className="inline-flex h-[1.125rem] min-w-[1.125rem] shrink-0 items-center justify-center rounded-full bg-primary px-1 font-semibold text-[0.6875rem] text-primary-foreground tabular-nums">
+            {n}
+        </span>
+    );
+}
+
+// Why Design Mode cannot work now, or null when it can.
+function designBlock(
+    t: ReturnType<typeof useTranslations<"web">>,
+    state: { remote: boolean; opened: boolean; down: boolean; agent: boolean | null },
+): string | null {
+    if (state.remote) return t("preview.designRemote");
+    if (!state.opened) return t("preview.designNoPage");
+    if (state.down) return t("preview.designDown");
+    if (state.agent === false) return t("preview.designNoScript");
+    return null;
+}
+
+function usePickLabels(): PickLabels {
+    const t = useTranslations("web");
+    return {
+        heading: t("preview.agent.heading"),
+        untrusted: t("preview.agent.untrusted"),
+        page: t("preview.agent.page"),
+        components: t("preview.agent.components"),
+        box: (box) => t("preview.agent.box", { ...box }),
+        styles: t("preview.agent.styles"),
+        html: t("preview.agent.html"),
+        note: t("preview.agent.note"),
+    };
+}
+
+// An address another view asks the Preview to open, e.g. one a terminal printed; `at` tells two
+// asks for the same address apart.
+export interface PreviewAsk {
+    url: string;
+    at: number;
+}
+
 // The app a task, run or project serves, framed through OLIMP's proxy on a port of its own: the
 // page tells where it is, and in Design Mode a click picks an element for the agent instead of
-// acting on the page.
+// acting on the page. Design Mode starts off each time the Preview opens.
 export default function PreviewPanel({
     owner,
     sendLabel,
     onSend,
+    ask,
 }: {
     owner: string;
     sendLabel: string;
     onSend: (text: string) => void;
+    ask?: PreviewAsk | null;
 }) {
     const t = useTranslations("web");
+    const labels = usePickLabels();
     const frame = useRef<HTMLIFrameElement>(null);
     const [typed, setTyped] = useState("");
     const [opened, setOpened] = useState<Opened | null>(null);
@@ -247,9 +373,28 @@ export default function PreviewPanel({
     const [reload, setReload] = useState(0);
     const [down, setDown] = useState(false);
     const [design, setDesign] = useState(false);
+    // Whether the page's script answered: null until the page has loaded.
+    const [agent, setAgent] = useState<boolean | null>(null);
+    const loaded = useRef(false);
     const [device, setDevice] = useState<Device>("desktop");
-    const [picks, setPicks] = useState<Pick[]>([]);
+    const [picks, setPicksState] = useState<Picked[]>(() => kept.get(owner) ?? []);
+    const [focus, setFocus] = useState<string | null>(null);
+    const [focusBox, setFocusBox] = useState<PickBox | null>(null);
+    const focusRef = useRef(focus);
+    focusRef.current = focus;
+    const designRef = useRef(design);
+    designRef.current = design;
+    const asked = useRef<number | null>(null);
     const urls = useTerminalUrls(owner).data?.urls ?? [];
+    const setPicks = useCallback(
+        (next: (list: Picked[]) => Picked[]) =>
+            setPicksState((list) => {
+                const updated = next(list);
+                kept.set(owner, updated);
+                return updated;
+            }),
+        [owner],
+    );
     const open = useMutation({
         mutationFn: (url: string) =>
             api<Opened>("/api/preview", {
@@ -262,6 +407,7 @@ export default function PreviewPanel({
             setTyped(next.url.replace(next.origin, next.target));
             setDown(false);
             setDesign(false);
+            setAgent(null);
             setReload((n) => n + 1);
         },
     });
@@ -271,33 +417,61 @@ export default function PreviewPanel({
             opened?.origin ?? "",
         );
 
+    // The marks the page draws: the same numbers as the list, and the one whose note is open.
+    const marks = JSON.stringify(
+        picks.map((pick, index) => ({
+            id: pick.id,
+            n: index + 1,
+            selector: pick.selector,
+            page: pick.page,
+        })),
+    );
+    const sendMarks = useRef(() => {});
+    sendMarks.current = () => send({ type: "marks", marks: JSON.parse(marks), focus });
+    // biome-ignore lint/correctness/useExhaustiveDependencies: the marks and focus are what changed.
+    useEffect(() => {
+        setFocusBox(null);
+        sendMarks.current();
+    }, [marks, focus]);
+
     useEffect(() => {
         if (!opened) return;
         const onMessage = (e: MessageEvent) => {
             const data = e.data as Record<string, unknown> | null;
             if (e.origin !== opened.origin || data?.source !== "olimp-preview") return;
             if (data.type === "location" && typeof data.url === "string") {
-                setShown(data.url);
+                // The page's word: only an http address becomes the link to open it.
+                if (/^https?:\/\//i.test(data.url)) setShown(data.url.slice(0, PICK_LIMITS.url));
                 setDown(false);
-                // A page loaded anew starts without the picker.
-                if (data.how === "load") setDesign(false);
+                setAgent(true);
+                // A page loaded anew starts without the picker and draws the marks again.
+                if (data.how === "load") {
+                    loaded.current = true;
+                    setDesign(false);
+                    sendMarks.current();
+                }
             } else if (data.type === "unreachable") setDown(true);
             else if (data.type === "pickEnd") setDesign(false);
-            else if (data.type === "picked")
-                setPicks((list) => [
-                    ...list,
-                    {
-                        selector: String(data.selector),
-                        html: String(data.html),
-                        text: String(data.text),
-                        url: String(data.url),
-                        note: "",
-                    },
-                ]);
+            else if (data.type === "box" && data.id === focusRef.current)
+                setFocusBox(parseBox(data.box));
+            else if (data.type === "picked") {
+                // A page cannot add picks of its own: only a click while Design Mode is on.
+                if (!designRef.current) return;
+                const picked = parsePicked(data.pick);
+                if (!picked) return;
+                const id = `p${++pickIds}`;
+                setPicks((list) => {
+                    const known = list.find(
+                        (p) => p.selector === picked.selector && p.page === picked.page,
+                    );
+                    setFocus(known ? known.id : id);
+                    return known ? list : [...list, { ...picked, id, note: "" }];
+                });
+            }
         };
         window.addEventListener("message", onMessage);
         return () => window.removeEventListener("message", onMessage);
-    }, [opened]);
+    }, [opened, setPicks]);
 
     // An app still starting answers later: the page is tried again until it does.
     useEffect(() => {
@@ -306,9 +480,15 @@ export default function PreviewPanel({
         return () => clearInterval(timer);
     }, [down]);
 
-    // The first address a terminal printed that answers opens by itself.
+    // An address another view asked for opens first; else the first one a terminal printed that
+    // answers opens by itself.
     const running = urls.find((url) => url.running)?.url;
     useEffect(() => {
+        if (ask && asked.current !== ask.at) {
+            asked.current = ask.at;
+            open.mutate(ask.url);
+            return;
+        }
         if (running && !opened && !open.isPending && !open.error) open.mutate(running);
     });
 
@@ -320,11 +500,24 @@ export default function PreviewPanel({
         send({ type: "pick", on: !design });
         setDesign(!design);
     };
-    const remote = open.error instanceof ApiError && open.error.code === "preview.remote";
+    const remove = (id: string) => {
+        setPicks((list) => list.filter((p) => p.id !== id));
+        if (focus === id) setFocus(null);
+    };
+    const setNote = (id: string, note: string) =>
+        setPicks((list) =>
+            list.map((p) => (p.id === id ? { ...p, note: note.slice(0, PICK_LIMITS.note) } : p)),
+        );
+    const remoteHost = !LOOPBACK.has(window.location.hostname);
+    const remote =
+        remoteHost || (open.error instanceof ApiError && open.error.code === "preview.remote");
+    const blocked = designBlock(t, { remote, opened: !!opened, down, agent });
     const width = WIDTHS[device];
+    const focused = picks.findIndex((p) => p.id === focus);
+    const focusedPick = picks[focused];
 
     return (
-        <div className="flex h-[calc(100dvh-13rem)] min-h-[24rem] flex-col overflow-hidden rounded-xl border bg-card">
+        <div className="flex h-[calc(100dvh-13rem-var(--terminal-dock,0px))] min-h-[24rem] flex-col overflow-hidden rounded-xl border bg-card">
             <div className="flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1.5">
                 <Hint label={t("preview.back")}>
                     <Button
@@ -386,17 +579,21 @@ export default function PreviewPanel({
                         <SmartphoneIcon />
                     </ToggleGroupItem>
                 </ToggleGroup>
-                <Hint label={t("preview.designHint")}>
-                    <Button
-                        variant={design ? "default" : "outline"}
-                        size="sm"
-                        aria-pressed={design}
-                        disabled={!opened || down}
-                        onClick={toggleDesign}
-                    >
-                        <MousePointerClickIcon />
-                        {t("preview.design")}
-                    </Button>
+                <Hint label={blocked ?? t("preview.designHint")}>
+                    {/* A disabled button gets no pointer events: the span keeps its hint. */}
+                    <span tabIndex={blocked ? 0 : undefined} className="inline-flex">
+                        <Button
+                            variant={design ? "default" : "outline"}
+                            size="sm"
+                            aria-pressed={design}
+                            aria-description={blocked ?? undefined}
+                            disabled={!!blocked}
+                            onClick={toggleDesign}
+                        >
+                            <MousePointerClickIcon />
+                            {t("preview.design")}
+                        </Button>
+                    </span>
                 </Hint>
                 {shown && (
                     <Hint label={t("preview.openBrowser")}>
@@ -444,43 +641,40 @@ export default function PreviewPanel({
                 <div className="shrink-0 space-y-2 border-b bg-muted/20 px-3 py-2">
                     <ul className="scroll-fade max-h-44 space-y-1.5 overflow-y-auto">
                         {picks.map((pick, index) => (
-                            <li
-                                // biome-ignore lint/suspicious/noArrayIndexKey: picks only grow or lose one by its place.
-                                key={index}
-                                className="flex items-center gap-2"
-                            >
-                                <span
-                                    className="min-w-0 max-w-[45%] truncate font-mono text-xs"
-                                    title={pick.html}
+                            <li key={pick.id} className="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setFocus(pick.id)}
+                                    aria-label={t("preview.noteFor", { n: index + 1 })}
+                                    className="flex min-w-0 basis-full items-start gap-2 rounded-md text-left sm:max-w-[45%] sm:basis-auto"
                                 >
-                                    {pick.selector}
-                                    {pick.text && (
-                                        <span className="text-muted-foreground">
-                                            {" "}
-                                            “{pick.text}”
-                                        </span>
-                                    )}
-                                </span>
+                                    <PickNumber n={index + 1} />
+                                    <span
+                                        className="min-w-0 break-all font-mono text-xs"
+                                        title={pick.html}
+                                    >
+                                        {pick.selector}
+                                        {pick.text && (
+                                            <span className="wrap-anywhere font-sans text-muted-foreground">
+                                                {" "}
+                                                “{pick.text}”
+                                            </span>
+                                        )}
+                                    </span>
+                                </button>
                                 <Input
                                     value={pick.note}
-                                    onChange={(e) =>
-                                        setPicks((list) =>
-                                            list.map((p, i) =>
-                                                i === index ? { ...p, note: e.target.value } : p,
-                                            ),
-                                        )
-                                    }
+                                    maxLength={PICK_LIMITS.note}
+                                    onChange={(e) => setNote(pick.id, e.target.value)}
                                     placeholder={t("preview.note")}
-                                    aria-label={t("preview.note")}
-                                    className="h-7 flex-1 text-xs"
+                                    aria-label={t("preview.noteFor", { n: index + 1 })}
+                                    className="h-7 min-w-40 flex-1 text-xs"
                                 />
                                 <Button
                                     variant="ghost"
                                     size="icon-xs"
                                     aria-label={t("preview.removePick")}
-                                    onClick={() =>
-                                        setPicks((list) => list.filter((_, i) => i !== index))
-                                    }
+                                    onClick={() => remove(pick.id)}
                                 >
                                     <XIcon />
                                 </Button>
@@ -491,14 +685,22 @@ export default function PreviewPanel({
                         <Button
                             size="sm"
                             onClick={() => {
-                                onSend(picksText(t("preview.picksHeading"), picks));
-                                setPicks([]);
+                                onSend(picksText(labels, picks));
+                                setPicks(() => []);
+                                setFocus(null);
                             }}
                         >
                             <SendIcon />
                             {sendLabel}
                         </Button>
-                        <Button variant="ghost" size="sm" onClick={() => setPicks([])}>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                                setPicks(() => []);
+                                setFocus(null);
+                            }}
+                        >
                             {t("preview.clearPicks")}
                         </Button>
                     </div>
@@ -523,21 +725,44 @@ export default function PreviewPanel({
                                 </AlertDescription>
                             </Alert>
                         )}
-                        <iframe
-                            key={`${opened.url} ${reload}`}
-                            ref={frame}
-                            src={opened.url}
-                            title={t("preview.frame")}
-                            // Same origin is the proxy's own; without top navigation the app
-                            // cannot take the panel's place.
-                            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
-                            className={cn(
-                                "mx-auto block h-full bg-white",
-                                width ? "border-x" : "w-full",
-                                down && "hidden",
-                            )}
+                        <div
+                            className={cn("relative mx-auto h-full", !width && "w-full")}
                             style={width ? { width } : undefined}
-                        />
+                        >
+                            <iframe
+                                key={`${opened.url} ${reload}`}
+                                ref={frame}
+                                src={opened.url}
+                                title={t("preview.frame")}
+                                // Same origin is the proxy's own; without top navigation the app
+                                // cannot take the panel's place.
+                                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
+                                onLoad={() => {
+                                    // A page without OLIMP's script never says where it is.
+                                    setTimeout(() => {
+                                        setAgent(loaded.current);
+                                        if (!loaded.current) setDesign(false);
+                                        loaded.current = false;
+                                    }, LOAD_GRACE_MS);
+                                }}
+                                className={cn(
+                                    "block h-full w-full bg-white",
+                                    width && "border-x",
+                                    down && "hidden",
+                                )}
+                            />
+                            {focusedPick && focusBox && !down && (
+                                <NoteBubble
+                                    key={focusedPick.id}
+                                    n={focused + 1}
+                                    pick={focusedPick}
+                                    box={focusBox}
+                                    onNote={(note) => setNote(focusedPick.id, note)}
+                                    onClose={() => setFocus(null)}
+                                    onRemove={() => remove(focusedPick.id)}
+                                />
+                            )}
+                        </div>
                     </>
                 )}
             </div>
