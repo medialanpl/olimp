@@ -228,7 +228,8 @@
         "memoryNotFound": "The goal's memory has no entry {key}.",
         "outsideSpace": "Project {repo} is not one of this workspace's.",
         "taskNotFiled": "Task {task} is not filed under this goal.",
-        "automationNotLinked": "Automation {automation} does not serve this goal."
+        "automationNotLinked": "Automation {automation} does not serve this goal.",
+        "automationElsewhere": "Automation {automation} already serves a goal of another workspace: unlink it there first."
     },
     "integration": {
         "invalidName": "name: use 1 to {max} letters, digits, _ or -.",
@@ -2827,7 +2828,8 @@
                 "failed": "The turn failed",
                 "stopped": "Stopped",
                 "interrupted": "OLIMP restarted during this turn: send your message again if it still matters",
-                "quiet": "Checked: nothing needs you right now"
+                "quiet": "Checked: nothing needs you right now",
+                "unanswered": "The goal is no longer open: the messages above stay unanswered"
             },
             "cardStatus": {
                 "pending": "Waiting for you",

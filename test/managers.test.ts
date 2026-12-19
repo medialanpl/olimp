@@ -519,8 +519,12 @@ test("a paused goal takes no answer and no automation; a deleted goal or automat
     );
     assert.deepEqual([answered.status, answered.body.code], [409, "goal.notOpen"]);
     assert.equal((await s.store.spaceQuestion(question.id))?.answer, null);
-    // An automation deleted takes its link along.
-    await s.store.linkGoalAutomation(space.id, goal.id, automation.id);
+    // An automation deleted takes its link along (linked while the goal is open; a paused goal
+    // takes none).
+    assert.equal(await s.store.linkGoalAutomation(space.id, goal.id, automation.id), false);
+    await s.api("PATCH", `/api/goals/${goal.id}`, { state: "open" });
+    assert.equal(await s.store.linkGoalAutomation(space.id, goal.id, automation.id), true);
+    assert.equal((await s.store.goalAutomations(space.id)).length, 1);
     assert.equal((await s.api("DELETE", `/api/automations/${automation.id}`)).status, 200);
     assert.deepEqual(await s.store.goalAutomations(space.id), []);
     // A task filed under a goal that is gone, or of another space, is filed under none.
@@ -1652,4 +1656,194 @@ test("migration 34 makes every manager a goal in a space of its owner for its pr
     } finally {
         await again.close();
     }
+});
+
+test("an automation serves one goal: another space's link, card or proposal is refused", async () => {
+    const s = await setup();
+    const automation = await nightly(s.store);
+    s.plan([
+        {
+            calls: [
+                {
+                    method: "POST",
+                    path: "/api/manager/proposals",
+                    body: { kind: "automation", automation: automation.id, reason: "Mine" },
+                },
+            ],
+        },
+    ]);
+    const { goal: a } = await s.create();
+    const { space: other, goal: b } = await s.create({ name: "Other" });
+    const link = (goal: string) =>
+        s.api("PUT", `/api/goals/${goal}/automations/${automation.id}`, {});
+    assert.equal((await link(a.id)).status, 200);
+    const refused = await link(b.id);
+    assert.deepEqual([refused.status, refused.body.code], [409, "goal.automationElsewhere"]);
+    assert.equal(await s.store.linkGoalAutomation(other.id, b.id, automation.id), false);
+    // Moving it between goals of one space is fine.
+    const second = await s.addGoal(a.space, { title: "Docs" });
+    assert.equal((await link(second.id)).status, 200);
+    assert.equal((await s.store.goalAutomation(automation.id))?.goal, second.id);
+    // A card of the other space cannot turn it on, and its agent cannot propose one.
+    const proposed = await s.store.proposeSpaceCard(other.id, b.id, {
+        kind: "automation",
+        repo: "demo",
+        target: `automation:${automation.id}`,
+        title: "Nightly",
+        reason: "Useful",
+        number: null,
+        url: null,
+        sha: null,
+        method: null,
+        automation: automation.id,
+        version: "x",
+    });
+    const card = "card" in proposed ? proposed.card.id : "";
+    const approved = await s.api("POST", `/api/spaces/${other.id}/cards/${card}/approve`, {});
+    assert.deepEqual([approved.status, approved.body.code], [409, "goal.automationElsewhere"]);
+    assert.equal((await s.store.spaceCard(card))?.status, "pending");
+    await send(s, b.id, "Propose the nightly");
+    await idle(other.id);
+    assert.deepEqual(
+        s.results()[0]?.map((r) => [r.status, r.body.code]),
+        [[409, "goal.automationElsewhere"]],
+    );
+    // Pausing the goal it serves turns it off; nothing else of the other space changes.
+    await turnOn(s.store, automation.id);
+    await s.api("PATCH", `/api/goals/${second.id}`, { state: "paused" });
+    assert.equal((await s.store.automation(automation.id))?.enabled, false);
+    assert.deepEqual(await s.store.goalAutomations(other.id), []);
+});
+
+test("a goal that leaves open ends the wait of its queued messages with a notice", async () => {
+    const s = await setup();
+    const { space, goal } = await s.create();
+    const other = await s.addGoal(space.id, { title: "Docs" });
+    const queue = (goal: string, role: "person" | "answer" | "event") =>
+        s.store.addSpaceMessage(space.id, goal, { role, text: role, queued: true });
+    await queue(goal.id, "person");
+    await queue(goal.id, "answer");
+    await queue(goal.id, "event");
+    await queue(other.id, "person");
+    const queued = async (id: string) =>
+        (await s.api("GET", `/api/goals/${id}`)).body.queued as number;
+    assert.equal(await queued(goal.id), 2);
+    await s.api("PATCH", `/api/goals/${goal.id}`, { state: "done" });
+    assert.equal(await queued(goal.id), 0);
+    const messages = await chat(s.store, space.id, goal.id);
+    assert.deepEqual(
+        messages.map((m) => [m.role, m.status, m.notice, m.text]),
+        [
+            ["person", "taken", null, "person"],
+            ["answer", "taken", null, "answer"],
+            // OLIMP's word on a card still reaches the agent in its next look.
+            ["event", "queued", null, "event"],
+            ["notice", null, "unanswered", "done"],
+        ],
+    );
+    // A message that slips in after the change waits without a turn, and counts nowhere.
+    await queue(goal.id, "person");
+    assert.equal(await queued(goal.id), 0);
+    assert.equal((await s.api("GET", `/api/spaces/${space.id}`)).body.queued, 1);
+    wakeSpace(s.store, s.cfg, space.id);
+    await idle(space.id);
+    assert.equal(s.calls().length, 1, "only the other goal's message gets a turn");
+    assert.match(prompt(s.calls()[0] as string[]), /chat of the goal "Docs"/);
+    // Leaving open again with nothing queued adds no notice.
+    await s.api("PATCH", `/api/goals/${other.id}`, { state: "paused" });
+    assert.ok((await chat(s.store, space.id, other.id)).every((m) => m.notice === null));
+});
+
+test("a goal that is not open takes no automation, linked or by a card", async () => {
+    const s = await setup();
+    const { space, goal } = await s.create();
+    const automation = await nightly(s.store);
+    await s.api("PATCH", `/api/goals/${goal.id}`, { state: "paused" });
+    const linked = await s.api("PUT", `/api/goals/${goal.id}/automations/${automation.id}`, {});
+    assert.deepEqual([linked.status, linked.body.code], [409, "goal.notOpen"]);
+    assert.deepEqual(await s.store.goalAutomations(space.id), []);
+    // A card of the space's own chat cannot turn on one that serves a paused goal either.
+    await s.api("PATCH", `/api/goals/${goal.id}`, { state: "open" });
+    await s.api("PUT", `/api/goals/${goal.id}/automations/${automation.id}`, {});
+    await s.api("PATCH", `/api/goals/${goal.id}`, { state: "paused" });
+    const proposed = await s.store.proposeSpaceCard(space.id, null, {
+        kind: "automation",
+        repo: "demo",
+        target: `automation:${automation.id}`,
+        title: "Nightly",
+        reason: "Useful",
+        number: null,
+        url: null,
+        sha: null,
+        method: null,
+        automation: automation.id,
+        version: "x",
+    });
+    const card = "card" in proposed ? proposed.card.id : "";
+    const approved = await s.api("POST", `/api/spaces/${space.id}/cards/${card}/approve`, {});
+    assert.deepEqual([approved.status, approved.body.code], [409, "goal.notOpen"]);
+    assert.equal((await s.store.automation(automation.id))?.enabled, false);
+});
+
+test("migration 35 keeps the oldest link of an automation linked in several spaces", async () => {
+    const dir = mkdtempSync(join(root, "links-"));
+    const db = new DatabaseSync(join(dir, "olimp.db"));
+    db.exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT)");
+    for (const m of MIGRATIONS.filter((m) => m.version <= 34)) {
+        db.exec(m.sql);
+        m.run?.(db);
+        db.prepare("INSERT INTO schema_migrations VALUES (?, 'then')").run(m.version);
+    }
+    const link = db.prepare(
+        "INSERT INTO goal_automations (space, automation, goal, paused_with_goal, created_at) " +
+            "VALUES (?, ?, ?, ?, ?)",
+    );
+    link.run("s2", "auto1", "g2", 0, "2026-02-01");
+    link.run("s1", "auto1", "g1", 1, "2026-01-01");
+    link.run("s1", "auto2", "g1", 0, "2026-01-02");
+    // auto3's oldest link is to a paused goal, yet a newer one in another space turned it on.
+    link.run("s1", "auto3", "g3", 0, "2026-01-03");
+    link.run("s2", "auto3", "g2", 0, "2026-02-03");
+    const goal = db.prepare(
+        "INSERT INTO goals (id, space, title, purpose, instructions, character, state, " +
+            "created_at, updated_at) VALUES (?, ?, 'G', '', '', 'zeus', ?, 'then', 'then')",
+    );
+    goal.run("g1", "s1", "open");
+    goal.run("g2", "s2", "open");
+    goal.run("g3", "s1", "paused");
+    // An automation row with what its table requires and nothing else.
+    const columns = (
+        db.prepare("PRAGMA table_info(automations)").all() as {
+            name: string;
+            notnull: number;
+            dflt_value: unknown;
+            type: string;
+        }[]
+    ).filter((c) => c.name === "id" || (c.notnull && c.dflt_value === null));
+    for (const id of ["auto1", "auto2", "auto3"])
+        db.prepare(
+            `INSERT INTO automations (${columns.map((c) => c.name).join(", ")}) VALUES ` +
+                `(${columns.map(() => "?").join(", ")})`,
+        ).run(...columns.map((c) => (c.name === "id" ? id : c.type === "INTEGER" ? 0 : "x")));
+    db.exec("UPDATE automations SET enabled = 1");
+    db.close();
+    const store = await openStore(dir);
+    assert.ok((await store.migrations()).includes(35));
+    assert.deepEqual(
+        [await store.goalAutomation("auto1"), await store.goalAutomation("auto2")].map((l) => [
+            l?.space,
+            l?.goal,
+            l?.pausedWithGoal,
+        ]),
+        [
+            ["s1", "g1", true],
+            ["s1", "g1", false],
+        ],
+    );
+    assert.equal(await store.linkGoalAutomation("s2", "g2", "auto1"), false);
+    const third = await store.goalAutomation("auto3");
+    assert.deepEqual([third?.goal, third?.pausedWithGoal], ["g3", true]);
+    assert.equal((await store.automation("auto3"))?.enabled, false);
+    assert.equal((await store.automation("auto1"))?.enabled, true);
+    await store.close();
 });

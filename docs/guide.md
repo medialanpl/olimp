@@ -1193,16 +1193,19 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
   memory and links; its tasks stay, followed by the workspace without a goal. A new title, purpose
   or instructions start a new session of its chat. `PATCH` with `state` moves it: leaving `open`
   turns its enabled automations off (the answer lists them in `pausedAutomations`), and going back
-  to `open` turns them on again only with `"resumeAutomations": true`. A goal that is not open
-  takes no message, no answer to its questions and no approval of a card that would turn an
-  automation on for it (`409 goal.notOpen`), and the agent cannot file work under it.
+  to `open` turns them on again only with `"resumeAutomations": true`. Leaving `open` also ends
+  the wait of your messages and answers no turn took yet: they stay unanswered, under an
+  `unanswered` notice. A goal that is not open takes no message, no answer to its questions, no
+  automation and no approval of a card that would turn one on for it (`409 goal.notOpen`), and the
+  agent cannot file work under it.
 - Chats: `GET /api/spaces/:id/messages` is the workspace's own chat, with every card and question of
   the workspace; `GET /api/goals/:id/messages` a goal's, with its own cards and questions. Both
   page back with `before` (a message's `seq`) and `limit` (50 by default) and give the chat oldest
   first: `person` (yours), `manager` (its answers, with the turn's cost and tokens and `tools`, the
   tool calls of its turn as `tool: input`), `answer` (your answers to its questions), `event` (what
-  OLIMP tells it of a card) and `notice` (`failed`, `stopped`, `interrupted` by a restart, or
-  `quiet`: a look you asked for found nothing). `POST …/messages` with `text` queues a message:
+  OLIMP tells it of a card) and `notice` (`failed`, `stopped`, `interrupted` by a restart,
+  `quiet`: a look you asked for found nothing, or `unanswered`: the goal left `open` before a turn
+  took the messages above, its text the new state). `POST …/messages` with `text` queues a message:
   one turn runs at a time, and the next takes every message that waited in one chat, answered
   there. `POST /api/spaces/:id/stop` stops the turn at work (the waiting messages still get
   theirs); `POST …/check` makes it look now. When a turn fails, its chat gets a `failed` notice
@@ -1216,7 +1219,10 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
 - Filing: `PUT /api/goals/:id/tasks/:task` files a task of the workspace's projects under the goal
   (`400 goal.outsideSpace` for another project) and `DELETE` takes it out (`404
   goal.taskNotFiled`); a task is under one goal at most. `PUT` and `DELETE
-  /api/goals/:id/automations/:automation` link and unlink an automation the same way.
+  /api/goals/:id/automations/:automation` link and unlink an automation the same way. An
+  automation serves one goal at most: linking it to another goal of the workspace moves it, and
+  while it serves a goal of another workspace it is refused (`409 goal.automationElsewhere`), as
+  are a card turning it on and its agent's proposal there.
 - A look reads the Now page of each project as you see it. When no item waits for you that the
   manager has not seen, the model is not called at all; a look you asked for always calls it. A
   manager with nothing worth your attention answers `OLIMP:QUIET` alone, and nothing is added to

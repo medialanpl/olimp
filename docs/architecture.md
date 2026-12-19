@@ -309,8 +309,10 @@ The task `error` and `log` fields are raw output too.
     description}`), `answer`, `answered_by`, `answered_at`, `created_at`.
   - `space_tasks`: primary key `space` and `task`, `goal` (null: followed, not filed under a goal
     yet), `started` (1 for a task its agent started, 0 for one it follows), `created_at`.
-  - `goal_automations`: primary key `space` and `automation` (an automation serves one goal of a
-    workspace), `goal`, `paused_with_goal` (1 when leaving `open` turned it off), `created_at`.
+  - `goal_automations`: primary key `automation` (migration 35: an automation serves one goal, so
+    pausing a goal never reaches another workspace's; of earlier links the oldest stayed, and one
+    to a goal that is not open turned its automation off), `space`, `goal`, `paused_with_goal` (1
+    when leaving `open` turned it off), `created_at`.
 - `schema_migrations`: `version`, `applied_at`, one row per migration applied.
 
 Skill files live only in the clones under `OLIMP_HOME/skills/`, never in the database.
@@ -1227,10 +1229,18 @@ notice tells them to write again.
 
 **Goal states.** Only an `open` goal takes a person's message or answer (`goal.notOpen`), the
 approval of a card turning an automation on for it, and new work from the agent, which files what
-it does in a goal's chat that is no longer open under none; the others keep their chat to read. Leaving `open` turns the goal's enabled automations
-off in the same transaction and marks them `paused_with_goal`; going back to `open` turns those
-on again only when asked (`resumeAutomations`), since what they would do may have changed
-meanwhile. A `closed` goal is left out of the goals the agent is shown.
+it does in a goal's chat that is no longer open under none; the others keep their chat to read.
+Leaving `open` turns the goal's enabled automations off in the same transaction and marks them
+`paused_with_goal`, and marks the person's messages and answers that waited in its chat `taken`
+under an `unanswered` notice, so no turn answers a goal that rests; going back to `open` turns
+the automations on again only when asked (`resumeAutomations`), since what they would do may have
+changed meanwhile. What waits counts only in an open goal's chat or the workspace's
+(`queuedSpaceMessages`, `nextQueuedChat`), so a message that slips in after the change waits
+without a turn until the goal opens again. An automation serves one goal: `linkGoalAutomation`
+moves it between goals of one workspace and refuses another workspace's or a goal that is not
+open, in the statement that writes the link, and `mayServe` refuses
+linking, a card's approval or the agent's proposal that would turn it on for another workspace
+or for a goal that is not open (`goal.automationElsewhere`, `goal.notOpen`). A `closed` goal is left out of the goals the agent is shown.
 
 **The session.** Every chat has its own session: a goal's in `goals.session_id`, the workspace's
 own (its chat and its looks) in `spaces.session_id`. Each runs in a folder of its own,

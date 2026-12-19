@@ -873,6 +873,24 @@ export async function closeStaleCards(store: Store, cfg: Config, space: Space): 
 
 export type Decision = "approve" | "reject" | "dismiss";
 
+// Whether an automation may serve `goal` of `space` (null: no goal named) and be turned on for
+// it: not while it serves a goal of another space, whose pause would then reach this one, and
+// not for a goal that is not open (the one named, or else the one it serves), where it would run
+// while its goal rests.
+export async function mayServe(
+    store: Store,
+    space: string,
+    automation: string,
+    goal: Goal | null,
+): Promise<void> {
+    const link = await store.goalAutomation(automation);
+    if (link && link.space !== space)
+        throw new HttpError(409, "goal.automationElsewhere", { automation });
+    const target = goal ?? (link ? await store.goal(link.goal) : undefined);
+    if (target && target.state !== "open")
+        throw new HttpError(409, "goal.notOpen", { goal: target.id, state: target.state });
+}
+
 // A person's decision on a card. Approving is the only way a merge or an automation's start
 // happens: the card is claimed (one decision lands), checked against GitHub and the store again,
 // then carried out on the head and the version it pinned; an automation turned on for a goal
@@ -898,10 +916,13 @@ export async function decideCard(
         );
         return moved;
     }
-    // An automation turned on for a goal that is not open would run while its goal rests.
-    const goal = card.kind === "automation" && card.goal ? await store.goal(card.goal) : null;
-    if (goal && goal.state !== "open")
-        throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
+    if (card.kind === "automation" && card.automation)
+        await mayServe(
+            store,
+            space.id,
+            card.automation,
+            card.goal ? ((await store.goal(card.goal)) ?? null) : null,
+        );
     const claimed = await store.moveSpaceCard(card.id, ["pending"], "approved", {
         decidedBy: by,
     });
@@ -956,8 +977,13 @@ export async function decideCard(
             builtin: ____,
             ...input
         } = automation;
+        // Again after the reads above, which another request may have overtaken; linked first,
+        // so an automation that cannot serve the card's goal is never turned on.
+        const goal = claimed.goal ? ((await store.goal(claimed.goal)) ?? null) : null;
+        await mayServe(store, space.id, id, goal);
+        if (goal && !(await store.linkGoalAutomation(space.id, goal.id, id)))
+            throw new HttpError(409, "goal.automationElsewhere", { automation: id });
         await store.updateAutomation(id, { ...input, enabled: true });
-        if (claimed.goal) await store.linkGoalAutomation(space.id, claimed.goal, id);
         return await end(
             "done",
             {},

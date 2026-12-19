@@ -228,7 +228,8 @@
         "memoryNotFound": "Pamięć celu nie ma wpisu {key}.",
         "outsideSpace": "Projekt {repo} nie należy do tej przestrzeni roboczej.",
         "taskNotFiled": "Zadanie {task} nie jest przypisane do tego celu.",
-        "automationNotLinked": "Automatyzacja {automation} nie służy temu celowi."
+        "automationNotLinked": "Automatyzacja {automation} nie służy temu celowi.",
+        "automationElsewhere": "Automatyzacja {automation} służy już celowi innej przestrzeni roboczej: najpierw odepnij ją tam."
     },
     "integration": {
         "invalidName": "name: od 1 do {max} liter, cyfr, _ albo -.",
@@ -2827,7 +2828,8 @@
                 "failed": "Tura się nie udała",
                 "stopped": "Zatrzymano",
                 "interrupted": "OLIMP uruchomił się ponownie w trakcie tej tury: wyślij wiadomość jeszcze raz, jeśli nadal jest aktualna",
-                "quiet": "Sprawdzone: teraz nic na Ciebie nie czeka"
+                "quiet": "Sprawdzone: teraz nic na Ciebie nie czeka",
+                "unanswered": "Cel nie jest już otwarty: wiadomości powyżej zostają bez odpowiedzi"
             },
             "cardStatus": {
                 "pending": "Czeka na Ciebie",

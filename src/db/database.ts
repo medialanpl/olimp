@@ -663,9 +663,10 @@ export interface GoalMemoryEntry {
 
 // `person`: the owner wrote it; `manager`: the agent's answer; `answer`: the owner answered one
 // of its questions; `event`: OLIMP tells the agent what happened to a card; `notice`: OLIMP tells
-// the owner about a turn (it failed, stopped, was interrupted, or a look found nothing).
+// the owner about a turn (it failed, stopped, was interrupted, or a look found nothing) or that
+// the goal left `open` before a turn took the messages above (`unanswered`, its text the state).
 export type ManagerRole = "person" | "manager" | "answer" | "event" | "notice";
-export type ManagerNotice = "failed" | "stopped" | "interrupted" | "quiet";
+export type ManagerNotice = "failed" | "stopped" | "interrupted" | "quiet" | "unanswered";
 
 export interface SpaceMessage {
     seq: number;
@@ -784,9 +785,11 @@ export interface SpaceTask {
     createdAt: string;
 }
 
-// An automation that serves a goal; `pausedWithGoal` when the goal's pause turned it off.
+// An automation that serves a goal, of one space; `pausedWithGoal` when the goal's pause turned
+// it off. An automation serves one goal at most.
 export interface GoalAutomation {
     automation: string;
+    space: string;
     goal: string;
     pausedWithGoal: boolean;
     createdAt: string;
