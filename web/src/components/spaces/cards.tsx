@@ -1,5 +1,7 @@
 import {
     AlertTriangleIcon,
+    ArrowRightLeftIcon,
+    CheckCircle2Icon,
     ChevronRightIcon,
     CircleHelpIcon,
     CircleSlashIcon,
@@ -10,27 +12,53 @@ import {
     XIcon,
     ZapIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
-import { CharacterAvatar } from "@/components/character-avatar";
+import { useAuthorName } from "@/components/author";
 import { ExternalLink } from "@/components/external-link";
 import { FormError } from "@/components/page";
 import { RefChip } from "@/components/ref-chip";
+import { GoalStateIcon } from "@/components/spaces/labels";
 import { STATUS_DOT } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useFormat } from "@/lib/format";
-import { type CardDecision, useAnswerQuestion, useDecideCard } from "@/lib/manager-queries";
-import { managerPath, type TrackedTask, toolCall } from "@/lib/managers";
-import type { ManagerCard, ManagerMessage, ManagerQuestion, ManagerView } from "@/lib/types";
+import { type CardDecision, useAnswerQuestion, useDecideCard } from "@/lib/space-queries";
+import { cardAnchor, cardKindKey, goalPath, questionAnchor, toolCall } from "@/lib/spaces";
+import type {
+    GoalState,
+    GoalView,
+    SpaceCard,
+    SpaceMessage,
+    SpaceQuestion,
+    TrackedTask,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { MANAGER_OPTION_MAX } from "../../../../src/limits.ts";
 
+// The goals of the workspace a chat shows, so a card can name a goal by its title.
+export const SpaceGoals = createContext<Pick<GoalView, "id" | "title" | "space">[]>([]);
+
+function GoalName({ id }: { id: string | null }) {
+    const t = useTranslations("web");
+    const goal = useContext(SpaceGoals).find((g) => g.id === id);
+    if (!id) return <span>{t("spaces.noGoal")}</span>;
+    if (!goal) return <span className="font-mono text-xs">{id}</span>;
+    return (
+        <Link
+            to={goalPath(goal.space, goal.id)}
+            className="font-medium wrap-anywhere hover:underline"
+        >
+            {goal.title}
+        </Link>
+    );
+}
+
 const CARD_BADGE: Record<
-    ManagerCard["status"],
+    SpaceCard["status"],
     "info" | "progress" | "secondary" | "constructive" | "destructive" | "outline"
 > = {
     pending: "info",
@@ -41,18 +69,12 @@ const CARD_BADGE: Record<
     failed: "destructive",
 };
 
-// Whose card or question it is, on the pages across managers.
-function Owner({ manager }: { manager: ManagerView }) {
-    return (
-        <Link
-            to={managerPath(manager.id)}
-            className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-        >
-            <CharacterAvatar id={manager.character} size="sm" className="size-4" />
-            <span className="wrap-anywhere">{manager.name}</span>
-        </Link>
-    );
-}
+const CARD_ICON: Record<SpaceCard["kind"], typeof GitMergeIcon> = {
+    merge: GitMergeIcon,
+    automation: ZapIcon,
+    goal: CheckCircle2Icon,
+    move: ArrowRightLeftIcon,
+};
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
     return (
@@ -63,29 +85,97 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
     );
 }
 
-// A proposal only a person's approval carries out: a merge pinned to the head the manager looked
-// at, or turning an automation on pinned to its settings. Decided, it stays without buttons.
-export function ApprovalCard({
-    card,
-    owner,
-    anchor = true,
-}: {
-    card: ManagerCard;
-    owner?: ManagerView;
-    anchor?: boolean;
-}) {
+// What a card asks for, as its kind's facts.
+function CardFacts({ card }: { card: SpaceCard }) {
     const t = useTranslations("web");
     const format = useFormat();
+    const proposed = (
+        <Fact label={t("spaces.card.proposed")}>{format.dateTime(card.createdAt)}</Fact>
+    );
+    if (card.kind === "goal")
+        return (
+            <dl className="grid gap-1.5 sm:grid-cols-2">
+                <Fact label={t("spaces.card.goal")}>
+                    <GoalName id={card.goal} />
+                </Fact>
+                <Fact label={t("spaces.card.newState")}>
+                    <span className="inline-flex items-center gap-1 [&_svg]:size-3.5">
+                        <GoalStateIcon state={card.state as GoalState} />
+                        {t(`spaces.goalState.${card.state as GoalState}`)}
+                    </span>
+                </Fact>
+                {proposed}
+            </dl>
+        );
+    if (card.kind === "move")
+        return (
+            <dl className="grid gap-1.5 sm:grid-cols-2">
+                <Fact label={t("spaces.card.task")}>
+                    <Link to={`/tasks/${card.task}`} className="wrap-anywhere hover:underline">
+                        {card.title || card.task}
+                    </Link>
+                </Fact>
+                <Fact label={t("spaces.card.to")}>
+                    <GoalName id={card.toGoal} />
+                </Fact>
+                <Fact label={t("fields.project")}>
+                    <code className="font-mono text-xs">{card.repo}</code>
+                </Fact>
+                {proposed}
+            </dl>
+        );
+    return (
+        <dl className="grid gap-1.5 sm:grid-cols-2">
+            <Fact label={t("fields.project")}>
+                <code className="font-mono text-xs">{card.repo}</code>
+            </Fact>
+            {card.kind === "merge" ? (
+                <>
+                    <Fact label={t("fields.pr")}>
+                        {card.url ? (
+                            <ExternalLink href={card.url}>{card.target}</ExternalLink>
+                        ) : (
+                            card.target
+                        )}
+                    </Fact>
+                    <Fact label={t("spaces.card.method")}>
+                        {card.method ? t(`spaces.card.methods.${card.method}`) : "–"}
+                    </Fact>
+                    <Fact label={t("spaces.card.head")}>
+                        <code className="font-mono text-xs" title={card.sha ?? undefined}>
+                            {card.sha?.slice(0, 12)}
+                        </code>
+                    </Fact>
+                </>
+            ) : (
+                <>
+                    <Fact label={t("spaces.card.automation")}>{card.title}</Fact>
+                    <Fact label={t("spaces.card.version")}>
+                        <code className="font-mono text-xs">{card.version}</code>
+                    </Fact>
+                </>
+            )}
+            {proposed}
+        </dl>
+    );
+}
+
+// The approval of what only a person decides: a merge pinned to the head the agent looked at,
+// turning an automation on pinned to its settings, finishing or closing a goal, or moving a
+// task to another goal. Decided, it stays without buttons.
+export function ApprovalCard({ card }: { card: SpaceCard }) {
+    const t = useTranslations("web");
     const decide = useDecideCard();
     const pending = card.status === "pending";
     const busy = decide.isPending ? decide.variables?.decision : null;
     const act = (decision: CardDecision) => decide.mutate({ card, decision });
-    const Icon = card.kind === "merge" ? GitMergeIcon : ZapIcon;
+    const Icon = CARD_ICON[card.kind];
+    const kind = cardKindKey(card);
     return (
         <article
-            id={anchor ? `card-${card.id}` : undefined}
+            id={cardAnchor(card.id)}
             tabIndex={-1}
-            aria-label={t(`managers.card.${card.kind}`)}
+            aria-label={t(`spaces.card.kind.${kind}`)}
             className={cn(
                 "scroll-mt-24 space-y-3 rounded-xl border bg-card p-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 pending && "border-info/40 bg-info/5",
@@ -96,56 +186,25 @@ export function ApprovalCard({
                     <Icon aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1 space-y-0.5">
-                    {owner && <Owner manager={owner} />}
-                    <p className="text-xs text-muted-foreground">
-                        {t(`managers.card.${card.kind}`)}
-                    </p>
+                    <p className="text-xs text-muted-foreground">{t(`spaces.card.kind.${kind}`)}</p>
                     <h3 className="font-medium wrap-anywhere">{card.title || card.target}</h3>
                 </div>
                 <Badge variant={CARD_BADGE[card.status]}>
                     {card.status === "approved" && <Spinner />}
-                    {t(`managers.cardStatus.${card.status}`)}
+                    {t(`spaces.cardStatus.${card.status}`)}
                 </Badge>
             </header>
-            <dl className="grid gap-1.5 sm:grid-cols-2">
-                <Fact label={t("fields.project")}>
-                    <code className="font-mono text-xs">{card.repo}</code>
-                </Fact>
-                {card.kind === "merge" ? (
-                    <>
-                        <Fact label={t("fields.pr")}>
-                            {card.url ? (
-                                <ExternalLink href={card.url}>{card.target}</ExternalLink>
-                            ) : (
-                                card.target
-                            )}
-                        </Fact>
-                        <Fact label={t("managers.card.method")}>
-                            {card.method ? t(`managers.card.methods.${card.method}`) : "–"}
-                        </Fact>
-                        <Fact label={t("managers.card.head")}>
-                            <code className="font-mono text-xs" title={card.sha ?? undefined}>
-                                {card.sha?.slice(0, 12)}
-                            </code>
-                        </Fact>
-                    </>
-                ) : (
-                    <>
-                        <Fact label={t("managers.card.automation")}>{card.title}</Fact>
-                        <Fact label={t("managers.card.version")}>
-                            <code className="font-mono text-xs">{card.version}</code>
-                        </Fact>
-                    </>
-                )}
-                <Fact label={t("managers.card.proposed")}>{format.dateTime(card.createdAt)}</Fact>
-            </dl>
+            <CardFacts card={card} />
+            {card.kind === "goal" && card.state === "closed" && pending && (
+                <p className="text-xs text-muted-foreground">{t("spaces.card.closeNote")}</p>
+            )}
             {card.reason && (
                 <p className="text-sm whitespace-pre-wrap wrap-anywhere">{card.reason}</p>
             )}
             {card.closed && (
                 <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
                     <CircleSlashIcon className="size-4 shrink-0" />
-                    {t(`managers.closed.${card.closed}`)}
+                    {t(`spaces.closed.${card.closed}`)}
                 </p>
             )}
             {card.error && <p className="text-sm text-destructive wrap-anywhere">{card.error}</p>}
@@ -153,7 +212,7 @@ export function ApprovalCard({
                 <div className="flex flex-wrap items-center gap-2">
                     <Button size="sm" disabled={!!busy} onClick={() => act("approve")}>
                         {busy === "approve" ? <Spinner /> : <Icon />}
-                        {t(`managers.card.approve.${card.kind}`)}
+                        {t(`spaces.card.approve.${kind}`)}
                     </Button>
                     <Button
                         size="sm"
@@ -162,7 +221,7 @@ export function ApprovalCard({
                         onClick={() => act("reject")}
                     >
                         {busy === "reject" ? <Spinner /> : <XIcon />}
-                        {t("managers.card.reject")}
+                        {t("spaces.card.reject")}
                     </Button>
                     <Button
                         size="sm"
@@ -171,7 +230,7 @@ export function ApprovalCard({
                         onClick={() => act("dismiss")}
                         className="text-muted-foreground"
                     >
-                        {t("managers.card.dismiss")}
+                        {t("spaces.card.dismiss")}
                     </Button>
                 </div>
             )}
@@ -183,11 +242,9 @@ export function ApprovalCard({
 // A question with options, or one answered in the person's own words; answered once.
 export function QuestionCard({
     question,
-    owner,
     anchor = true,
 }: {
-    question: ManagerQuestion;
-    owner?: ManagerView;
+    question: SpaceQuestion;
     anchor?: boolean;
 }) {
     const t = useTranslations("web");
@@ -198,9 +255,9 @@ export function QuestionCard({
     const send = (value: string) => answer.mutate({ question, answer: value });
     return (
         <article
-            id={anchor ? `question-${question.id}` : undefined}
+            id={anchor ? questionAnchor(question.id) : undefined}
             tabIndex={-1}
-            aria-label={t("managers.question.title")}
+            aria-label={t("spaces.question.title")}
             className={cn(
                 "scroll-mt-24 space-y-3 rounded-xl border bg-card p-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 open && "border-info/40 bg-info/5",
@@ -211,19 +268,18 @@ export function QuestionCard({
                     <CircleHelpIcon aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1 space-y-0.5">
-                    {owner && <Owner manager={owner} />}
-                    <p className="text-xs text-muted-foreground">{t("managers.question.title")}</p>
+                    <p className="text-xs text-muted-foreground">{t("spaces.question.title")}</p>
                     <h3 className="font-medium whitespace-pre-wrap wrap-anywhere">
                         {question.question}
                     </h3>
                 </div>
                 <Badge variant={open ? "info" : "secondary"}>
-                    {t(open ? "managers.question.open" : "managers.question.answered")}
+                    {t(open ? "spaces.question.open" : "spaces.question.answered")}
                 </Badge>
             </header>
             {!open ? (
                 <p className="text-sm">
-                    <span className="text-muted-foreground">{t("managers.question.answer")}: </span>
+                    <span className="text-muted-foreground">{t("spaces.question.answer")}: </span>
                     <span className="font-medium wrap-anywhere">{question.answer}</span>
                 </p>
             ) : question.options.length ? (
@@ -261,12 +317,12 @@ export function QuestionCard({
                         value={text}
                         onChange={(event) => setText(event.target.value)}
                         maxLength={MANAGER_OPTION_MAX}
-                        aria-label={t("managers.question.answer")}
-                        placeholder={t("managers.question.placeholder")}
+                        aria-label={t("spaces.question.answer")}
+                        placeholder={t("spaces.question.placeholder")}
                     />
                     <Button type="submit" disabled={!text.trim() || !!busy}>
                         {busy ? <Spinner /> : <SendIcon />}
-                        {t("managers.question.send")}
+                        {t("spaces.question.send")}
                     </Button>
                 </form>
             )}
@@ -275,36 +331,31 @@ export function QuestionCard({
     );
 }
 
-// A task the manager started or follows, as it is now; the card opens it.
-export function TaskCard({ task, owner }: { task: TrackedTask; owner?: ManagerView }) {
+// A task the agent started or follows in this chat, as it is now; the card opens it.
+export function TaskCard({ task }: { task: TrackedTask }) {
     const t = useTranslations("web");
     return (
-        <div className="space-y-1">
-            {owner && <Owner manager={owner} />}
-            <Link
-                to={`/tasks/${task.task}`}
-                className="group flex items-center gap-3 rounded-xl border bg-card px-4 py-3 transition-colors outline-none hover:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-                <ListChecksIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                <span className="grid min-w-0 flex-1 gap-0.5">
-                    <span className="text-xs text-muted-foreground">
-                        {t(task.started ? "managers.task.started" : "managers.task.followed")}
-                    </span>
-                    <span className="text-sm font-medium wrap-anywhere">{task.title}</span>
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                        <span className="inline-flex items-center gap-1.5">
-                            <span
-                                className={cn("size-1.5 rounded-full", STATUS_DOT[task.status])}
-                            />
-                            {t(`status.${task.status}`)}
-                        </span>
-                        <code className="font-mono">{task.repo}</code>
-                        {task.pr && <RefChip reference={task.pr} />}
-                    </span>
+        <Link
+            to={`/tasks/${task.task}`}
+            className="group flex items-center gap-3 rounded-xl border bg-card px-4 py-3 transition-colors outline-none hover:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+            <ListChecksIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="text-xs text-muted-foreground">
+                    {t(task.started ? "spaces.task.started" : "spaces.task.followed")}
                 </span>
-                <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-            </Link>
-        </div>
+                <span className="text-sm font-medium wrap-anywhere">{task.title}</span>
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                        <span className={cn("size-1.5 rounded-full", STATUS_DOT[task.status])} />
+                        {t(`status.${task.status}`)}
+                    </span>
+                    <code className="font-mono">{task.repo}</code>
+                    {task.pr && <RefChip reference={task.pr} />}
+                </span>
+            </span>
+            <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+        </Link>
     );
 }
 
@@ -322,7 +373,7 @@ export function ToolRuns({ tools }: { tools: string[] }) {
                 className="inline-flex items-center gap-1.5 rounded-md py-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
             >
                 <WrenchIcon className="size-3.5" />
-                {t("managers.chat.tools", { count: tools.length })}
+                {t("spaces.chat.tools", { count: tools.length })}
                 <ChevronRightIcon
                     className={cn("size-3.5 transition-transform", open && "rotate-90")}
                 />
@@ -347,14 +398,41 @@ export function ToolRuns({ tools }: { tools: string[] }) {
     );
 }
 
+// A goal's state changed: by the person (who, when accounts exist), through a card they approved,
+// or by the agent (it only pauses by itself).
+function StateNotice({ message }: { message: SpaceMessage }) {
+    const t = useTranslations("web");
+    const format = useFormat();
+    const author = useAuthorName();
+    const state = message.text as GoalState;
+    return (
+        <p className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-muted-foreground [&_svg]:size-3.5">
+            <GoalStateIcon state={state} />
+            {t(
+                `spaces.stateNotice.${message.notice === "agentState" ? "agent" : "person"}.${state}`,
+            )}
+            {message.notice === "state" && message.author && (
+                <span>· {author(message.author)}</span>
+            )}
+            <span>· {format.dateTime(message.createdAt)}</span>
+        </p>
+    );
+}
+
 // What OLIMP says of a turn: it failed (with the agent's own output), stopped, was cut off by a
-// restart, or a look asked for found nothing.
-export function NoticeLine({ message }: { message: ManagerMessage }) {
+// restart, a look asked for found nothing, or the goal's state changed.
+export function NoticeLine({ message }: { message: SpaceMessage }) {
     const t = useTranslations("web");
     const format = useFormat();
     const [open, setOpen] = useState(false);
     const kind = message.notice ?? "failed";
     const failed = kind === "failed";
+    if (kind === "state" || kind === "agentState")
+        return (
+            <div className="flex justify-center text-center text-xs">
+                <StateNotice message={message} />
+            </div>
+        );
     return (
         <div className="flex flex-col items-center gap-1 text-center text-xs">
             <p
@@ -364,7 +442,7 @@ export function NoticeLine({ message }: { message: ManagerMessage }) {
                 )}
             >
                 {failed && <AlertTriangleIcon className="size-3.5" />}
-                {t(`managers.notice.${kind}`)}
+                {t(`spaces.notice.${kind}`)}
                 <span className="text-muted-foreground">
                     · {format.dateTime(message.createdAt)}
                 </span>
@@ -377,7 +455,7 @@ export function NoticeLine({ message }: { message: ManagerMessage }) {
                         onClick={() => setOpen(!open)}
                         className="font-medium text-muted-foreground hover:text-foreground"
                     >
-                        {t(open ? "managers.chat.hideError" : "managers.chat.showError")}
+                        {t(open ? "spaces.chat.hideError" : "spaces.chat.showError")}
                     </button>
                     {open && (
                         <pre className="max-h-64 w-full overflow-auto rounded-lg bg-muted/60 px-3 py-2 text-left font-mono whitespace-pre-wrap break-words">

@@ -4,7 +4,7 @@ import type { Config } from "../config.ts";
 import { HttpError } from "../http.ts";
 import { type Locale, t } from "../i18n.ts";
 import { MANAGER_GOAL_MAX, MANAGER_OPTION_MAX, TITLE_MAX } from "../limits.ts";
-import { DEFAULT_CHARACTER } from "../managers.ts";
+import { DEFAULT_CHARACTER, tellMoved } from "../managers.ts";
 import { planSay, type SayGoal, type SayPlan, sayTitle } from "../say.ts";
 import type {
     Goal,
@@ -301,44 +301,6 @@ export async function settleAsked(
     return store.updateSpaceRoute(route.id, outcome, "asked");
 }
 
-// Tells the agent in the chat a task moved into (a goal's, or the workspace's for none) that it
-// follows it there now.
-export async function tellMoved(
-    store: Store,
-    space: string,
-    task: string,
-    from: string | null,
-    to: string | null,
-    by: "person" | "agent",
-): Promise<void> {
-    if (from === to) return;
-    const found = await store.task(task);
-    await store.addSpaceMessage(space, to, {
-        role: "event",
-        text:
-            `${by === "person" ? "The person" : "You"} moved task ${task}` +
-            `${found ? ` ("${quote(found.title)}")` : ""} here from ` +
-            `${from ? `the goal ${from}` : "under no goal"}; you follow it here now.`,
-        queued: true,
-    });
-}
-
-// The task a request started moved, by the person or the agent: the route follows it.
-export async function followMoved(
-    store: Store,
-    space: string,
-    task: string,
-    goal: string | null,
-): Promise<void> {
-    const route = await store.spaceRouteOfTask(space, task);
-    if (route && route.goal !== goal)
-        await store.updateSpaceRoute(route.id, {
-            kind: goal ? "added" : "task",
-            goal,
-            moved: true,
-        });
-}
-
 // The person moves the task a request started: to another open goal of the workspace (`goal`),
 // under no goal (`goal: null`) or into a new goal named after the request (`newGoal`), whose chat
 // gets the request as a new goal made from the chat would. The task is filed there and the route
@@ -398,3 +360,5 @@ export async function routesView(store: Store, routes: SpaceRoute[]) {
     }
     return out;
 }
+
+export type RouteView = Awaited<ReturnType<typeof routesView>>[number];

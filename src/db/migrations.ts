@@ -659,6 +659,15 @@ export const MIGRATIONS: Migration[] = [
             "CREATE INDEX space_routes_question ON space_routes (question) " +
             "WHERE question IS NOT NULL;",
     },
+    // A card asking the person to finish or close a goal (the state asked for) or to move a
+    // task the agent follows (the task and the goal it would go to).
+    {
+        version: 37,
+        sql:
+            "ALTER TABLE space_cards ADD COLUMN state TEXT;\n" +
+            "ALTER TABLE space_cards ADD COLUMN task TEXT;\n" +
+            "ALTER TABLE space_cards ADD COLUMN to_goal TEXT;",
+    },
 ];
 
 type Row = Record<string, string | number | null>;

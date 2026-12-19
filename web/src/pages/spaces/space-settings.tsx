@@ -2,73 +2,61 @@ import { CheckIcon, MessageSquareIcon, SaveIcon } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useTranslations } from "use-intl";
-import {
-    AgentFields,
-    CadenceSelect,
-    CharacterGallery,
-    ProjectsPicker,
-} from "@/components/manager/form";
 import { ErrorState, FormActions, Loading, PageHeader } from "@/components/page";
 import { CardSkeleton, PageHeaderSkeleton } from "@/components/skeletons";
+import { AgentFields, CadenceSelect, ProjectsPicker } from "@/components/spaces/form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import {
-    type ManagerFields,
-    useDeleteManager,
-    useManager,
-    useUpdateManager,
-} from "@/lib/manager-queries";
-import { MANAGER_HOME, managerPath } from "@/lib/managers";
-import type { ManagerDetail } from "@/lib/types";
+import { type SpaceFields, useDeleteSpace, useSpace, useUpdateSpace } from "@/lib/space-queries";
+import { SPACES_HOME, spacePath } from "@/lib/spaces";
+import type { SpaceDetail } from "@/lib/types";
 import { ConfirmDelete } from "@/pages/project/shared";
-import { MANAGER_GOAL_MAX, MANAGER_INSTRUCTIONS_MAX, NAME_MAX } from "../../../../src/limits.ts";
+import { MANAGER_INSTRUCTIONS_MAX, NAME_MAX } from "../../../../src/limits.ts";
 
-const fieldsOf = (m: ManagerDetail): ManagerFields => ({
-    name: m.name,
-    character: m.character,
-    goal: m.goal,
-    instructions: m.instructions,
-    projects: m.projects,
-    cadence: m.cadence,
-    agent: m.agent,
-    model: m.model,
-    effort: m.effort,
+const fieldsOf = (s: SpaceDetail): SpaceFields => ({
+    name: s.name,
+    instructions: s.instructions,
+    projects: s.projects,
+    cadence: s.cadence,
+    agent: s.agent,
+    model: s.model,
+    effort: s.effort,
 });
 
 // Only what the person changed goes to the API, so a project deleted since still lets the rest
 // be saved.
-function changedFields(draft: ManagerFields, saved: ManagerFields): Partial<ManagerFields> {
+function changedFields(draft: SpaceFields, saved: SpaceFields): Partial<SpaceFields> {
     return Object.fromEntries(
         Object.entries(draft).filter(
             ([key, value]) =>
-                JSON.stringify(value) !== JSON.stringify(saved[key as keyof ManagerFields]),
+                JSON.stringify(value) !== JSON.stringify(saved[key as keyof SpaceFields]),
         ),
     );
 }
 
-function SettingsForm({ manager }: { manager: ManagerDetail }) {
+function SettingsForm({ space }: { space: SpaceDetail }) {
     const t = useTranslations("web");
     const navigate = useNavigate();
-    const update = useUpdateManager(manager.id);
-    const remove = useDeleteManager();
-    const [draft, setDraft] = useState(() => fieldsOf(manager));
-    const set = (patch: Partial<ManagerFields>) => {
+    const update = useUpdateSpace(space.id);
+    const remove = useDeleteSpace();
+    const [draft, setDraft] = useState(() => fieldsOf(space));
+    const set = (patch: Partial<SpaceFields>) => {
         update.reset();
         setDraft((current) => ({ ...current, ...patch }));
     };
-    const saved = fieldsOf(manager);
+    const saved = fieldsOf(space);
     const patch = changedFields(draft, saved);
     const changed = Object.keys(patch).length > 0;
     return (
         <div className="space-y-6">
             <Card>
                 <CardHeader>
-                    <CardTitle>{t("managers.settings.general")}</CardTitle>
-                    <CardDescription>{t("managers.settings.generalHint")}</CardDescription>
+                    <CardTitle>{t("spaces.settings.general")}</CardTitle>
+                    <CardDescription>{t("spaces.settings.generalHint")}</CardDescription>
                 </CardHeader>
                 <CardContent>
                     <form
@@ -81,14 +69,10 @@ function SettingsForm({ manager }: { manager: ManagerDetail }) {
                                 );
                         }}
                     >
-                        <CharacterGallery
-                            value={draft.character}
-                            onChange={(character) => set({ character })}
-                        />
                         <div className="space-y-2">
-                            <Label htmlFor="manager-name">{t("managers.form.name")}</Label>
+                            <Label htmlFor="space-name">{t("spaces.form.name")}</Label>
                             <Input
-                                id="manager-name"
+                                id="space-name"
                                 value={draft.name}
                                 maxLength={NAME_MAX}
                                 onChange={(event) => set({ name: event.target.value })}
@@ -96,40 +80,30 @@ function SettingsForm({ manager }: { manager: ManagerDetail }) {
                             />
                         </div>
                         <div className="space-y-2">
-                            <Label htmlFor="manager-goal">{t("managers.form.goal")}</Label>
-                            <Textarea
-                                id="manager-goal"
-                                value={draft.goal}
-                                maxLength={MANAGER_GOAL_MAX}
-                                rows={4}
-                                onChange={(event) => set({ goal: event.target.value })}
-                            />
-                        </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="manager-instructions">
-                                {t("managers.form.instructions")}
+                            <Label htmlFor="space-instructions">
+                                {t("spaces.form.instructions")}
                             </Label>
                             <Textarea
-                                id="manager-instructions"
+                                id="space-instructions"
                                 value={draft.instructions}
                                 maxLength={MANAGER_INSTRUCTIONS_MAX}
                                 rows={6}
-                                placeholder={t("managers.form.instructionsPlaceholder")}
+                                placeholder={t("spaces.form.instructionsPlaceholder")}
                                 onChange={(event) => set({ instructions: event.target.value })}
                             />
                             <p className="text-xs text-muted-foreground">
-                                {t("managers.form.instructionsHint")}
+                                {t("spaces.form.instructionsHint")}
                             </p>
                         </div>
                         <ProjectsPicker
                             value={draft.projects}
                             onChange={(projects) => set({ projects })}
                         />
+                        <AgentFields value={draft} onChange={(agent) => set(agent)} />
                         <CadenceSelect
                             value={draft.cadence}
                             onChange={(cadence) => set({ cadence })}
                         />
-                        <AgentFields value={draft} onChange={(agent) => set(agent)} />
                         <FormActions error={update.error}>
                             <Button
                                 type="submit"
@@ -141,7 +115,7 @@ function SettingsForm({ manager }: { manager: ManagerDetail }) {
                             {update.isSuccess && !changed && (
                                 <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
                                     <CheckIcon className="size-4" />
-                                    {t("managers.settings.saved")}
+                                    {t("spaces.settings.saved")}
                                 </span>
                             )}
                         </FormActions>
@@ -150,18 +124,16 @@ function SettingsForm({ manager }: { manager: ManagerDetail }) {
             </Card>
             <Card>
                 <CardHeader>
-                    <CardTitle>{t("managers.settings.delete")}</CardTitle>
-                    <CardDescription>{t("managers.settings.deleteHint")}</CardDescription>
+                    <CardTitle>{t("spaces.settings.delete")}</CardTitle>
+                    <CardDescription>{t("spaces.settings.deleteHint")}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-2">
                     <ConfirmDelete
-                        label={t("managers.settings.delete")}
-                        question={t("managers.settings.deleteQuestion", { name: manager.name })}
+                        label={t("spaces.settings.delete")}
+                        question={t("spaces.settings.deleteQuestion", { name: space.name })}
                         pending={remove.isPending}
                         onConfirm={() =>
-                            remove.mutate(manager.id, {
-                                onSuccess: () => navigate(MANAGER_HOME),
-                            })
+                            remove.mutate(space.id, { onSuccess: () => navigate(SPACES_HOME) })
                         }
                     />
                 </CardContent>
@@ -170,35 +142,36 @@ function SettingsForm({ manager }: { manager: ManagerDetail }) {
     );
 }
 
-// One manager's settings: its look, name, goal and instructions, projects, cadence and agent.
-export function ManagerSettingsPage() {
+// A workspace's settings: its name and instructions, the projects with their access, the agent,
+// model and level, and how often it looks.
+export function SpaceSettingsPage() {
     const t = useTranslations("web");
     const { id = "" } = useParams();
-    const manager = useManager(id);
-    if (manager.isPending)
+    const space = useSpace(id);
+    if (space.isPending)
         return (
             <Loading className="mx-auto max-w-4xl space-y-6">
-                <PageHeaderSkeleton />
+                <PageHeaderSkeleton actions={1} />
                 <CardSkeleton />
             </Loading>
         );
-    if (manager.isError)
-        return <ErrorState error={manager.error} onRetry={() => void manager.refetch()} />;
+    if (space.isError)
+        return <ErrorState error={space.error} onRetry={() => void space.refetch()} />;
     return (
         <div className="mx-auto max-w-4xl">
             <PageHeader
-                title={t("managers.settings.title", { name: manager.data.name })}
-                description={t("managers.settings.description")}
+                title={t("spaces.settings.title", { name: space.data.name })}
+                description={t("spaces.settings.description")}
                 actions={
                     <Button asChild variant="outline">
-                        <Link to={managerPath(id)}>
+                        <Link to={spacePath(id)}>
                             <MessageSquareIcon />
-                            {t("managers.settings.openChat")}
+                            {t("spaces.settings.openChat")}
                         </Link>
                     </Button>
                 }
             />
-            <SettingsForm key={manager.data.id} manager={manager.data} />
+            <SettingsForm key={space.data.id} space={space.data} />
         </div>
     );
 }

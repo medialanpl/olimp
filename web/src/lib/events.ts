@@ -2,20 +2,20 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { headers, reportUnauthorized } from "./api";
 import { useMe } from "./auth";
-import { managerKeys } from "./manager-queries";
 import { notifyEnabled } from "./notify";
 import { keys, type Trace, taskSource } from "./queries";
+import { spaceKeys } from "./space-queries";
 import type {
     AgentEvent,
     BusEvent,
     JobRefs,
-    ManagerDetail,
     NowList,
     Reference,
     RunSummary,
     Task,
     TaskSummary,
     ThreadPr,
+    TrackedTask,
 } from "./types";
 
 export type LiveState = "connecting" | "live" | "offline";
@@ -169,12 +169,14 @@ function apply(
                 status: task.status as Finished["status"],
             });
         client.setQueryData<TaskSummary[]>(keys.tasks, (list) => upsert(list, task));
-        // A manager's page shows the tasks it follows as they are: read again when one changes.
+        // A workspace's and a goal's pages show the tasks they file as they are: read again
+        // when one changes.
         void client.invalidateQueries({
             predicate: (query) =>
-                query.queryKey[0] === managerKeys.list[0] &&
-                query.queryKey.length === 2 &&
-                !!(query.state.data as ManagerDetail | undefined)?.tasks?.some(
+                query.queryKey[0] === spaceKeys.list[0] &&
+                (query.queryKey[2] === "detail" ||
+                    (query.queryKey[2] === "goals" && query.queryKey.length === 4)) &&
+                !!(query.state.data as { tasks?: TrackedTask[] } | undefined)?.tasks?.some?.(
                     (tracked) =>
                         tracked.task === task.id &&
                         (tracked.status !== task.status ||
@@ -215,16 +217,14 @@ function apply(
         applyRef(client, event.reference);
     } else if (event.type === "now") {
         if (event.user === undefined || event.user === viewer) rereadNow(client, event.repo);
-    } else if (event.type === "manager") {
-        // Another account's manager is not this tab's; one made before accounts has no owner.
-        if (event.user && event.user !== viewer) return;
-        void client.invalidateQueries({ queryKey: managerKeys.list, exact: true });
-        if (event.what === "deleted")
-            client.removeQueries({ queryKey: managerKeys.manager(event.id) });
-        else void client.invalidateQueries({ queryKey: managerKeys.manager(event.id) });
     } else if (event.type === "space") {
-        // The panel reads goals through /api/managers, which has its own `manager` events.
-        return;
+        // Another account's workspace is not this tab's; one made before accounts has no owner.
+        if (event.user && event.user !== viewer) return;
+        void client.invalidateQueries({ queryKey: spaceKeys.list, exact: true });
+        if (event.what === "deleted") client.removeQueries({ queryKey: spaceKeys.space(event.id) });
+        else if (event.what === "goalDeleted" && event.goal)
+            client.removeQueries({ queryKey: spaceKeys.goal(event.id, event.goal) });
+        void client.invalidateQueries({ queryKey: spaceKeys.space(event.id) });
     } else {
         applyActivity(client, event.event);
         const { task, run } = event.event;
@@ -275,7 +275,7 @@ export function useLiveEvents(onFinished: (job: Finished) => void = () => {}): L
                 void client.invalidateQueries({ queryKey: keys.runs });
                 void client.invalidateQueries({ queryKey: keys.traces });
                 void client.invalidateQueries({ queryKey: keys.nows });
-                void client.invalidateQueries({ queryKey: managerKeys.list });
+                void client.invalidateQueries({ queryKey: spaceKeys.list });
                 pokeTerminals();
                 const decoder = new TextDecoder();
                 let buffer = "";

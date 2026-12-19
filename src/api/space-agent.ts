@@ -18,6 +18,7 @@ import {
     accessOf,
     automationRepo,
     automationVersion,
+    changeGoalState,
     countTurnGoal,
     countTurnTask,
     mayServe,
@@ -29,7 +30,6 @@ import { refKey } from "../refs.ts";
 import type { Goal, GoalState, Space, Store, Task, User } from "../store.ts";
 import { userHome } from "../users.ts";
 import { githubRoute } from "./github.ts";
-import { followMoved, tellMoved } from "./say.ts";
 import { type Answer, oneLineText } from "./shared.ts";
 import { goalInput, memoryRoute, trackedTasks } from "./spaces.ts";
 import { tasksRoute } from "./tasks.ts";
@@ -43,8 +43,9 @@ function replay(req: IncomingMessage, body: Record<string, unknown>): IncomingMe
     }) as unknown as IncomingMessage;
 }
 
-// The states the agent may set: it closes, pauses and finishes goals; reopening one, and turning
-// its automations on again, is the person's.
+// The states the agent may ask for: it pauses a goal at once, and proposes to finish or close
+// one with a card the person approves, as in Cezar ("close, done and move still confirm");
+// reopening one, and turning its automations on again, is the person's.
 const AGENT_GOAL_STATES: GoalState[] = ["paused", "done", "closed"];
 
 const forbidden = (): never => {
@@ -204,29 +205,60 @@ export async function spaceAgentRoute(
             await store.trackSpaceTask(space.id, (answer[1] as Task).id, true, goal?.id ?? null);
         return answer ?? forbidden();
     }
+    // A move of a task the workspace follows, to an open goal or under none, is a card the
+    // person approves, in the turn's chat (the workspace's own once the goal of the chat is not
+    // open).
+    const proposeMove = async (found: Task, goal: Goal | null, reason: unknown) => {
+        const own = chat ? await store.goal(chat) : undefined;
+        return created(
+            await store.proposeSpaceCard(space.id, own?.state === "open" ? own.id : null, {
+                ...NO_CARD,
+                kind: "move",
+                repo: found.repo,
+                target: `task:${found.id}`,
+                title: found.title,
+                reason: text(reason ?? "", "reason", MANAGER_REASON_MAX, false),
+                task: found.id,
+                toGoal: goal?.id ?? null,
+            }),
+        );
+    };
     const tracked = /^\/api\/manager\/tasks\/([0-9a-f]{12})$/.exec(path);
     if (tracked && (method === "PUT" || method === "DELETE")) {
         const found = await taskIn(tracked[1] as string);
-        if (method === "PUT") await file(found.id, false, (await readJson(req)).goal);
-        else await store.untrackSpaceTask(space.id, found.id);
+        if (method === "PUT") {
+            const body = await readJson(req);
+            const filed = (await store.spaceTasks(space.id)).find((t) => t.task === found.id);
+            // A task the workspace follows already, under another goal or under none: filing it
+            // elsewhere is a move, which the person approves.
+            if (filed && body.goal !== undefined && body.goal !== null) {
+                const goal = await goalOf(body.goal);
+                if (goal && goal.id !== filed.goal) return proposeMove(found, goal, body.reason);
+            }
+            await file(found.id, false, body.goal);
+        } else {
+            // Taking a task out of its goal is a move too; a task under none it stops following.
+            const filed = (await store.spaceTasks(space.id)).find((t) => t.task === found.id);
+            if (filed?.goal) return proposeMove(found, null, undefined);
+            await store.untrackSpaceTask(space.id, found.id);
+        }
         return [200, await trackedTasks(store, space.id)];
     }
     const move = /^\/api\/manager\/tasks\/([0-9a-f]{12})\/move$/.exec(path);
     if (move && method === "POST") {
-        // Only a task the workspace follows, of a project it has: to an open goal or under none.
+        // Only a task the workspace follows, of a project it has, to an open goal or under none:
+        // a card the person approves, in the turn's chat (the workspace's own once the goal of
+        // the chat is not open).
         const found = await taskIn(move[1] as string);
-        if (!(await store.spaceTasks(space.id)).some((t) => t.task === found.id))
-            throw new HttpError(404, "manager.taskNotFollowed", { task: found.id });
+        const followed = (await store.spaceTasks(space.id)).find((t) => t.task === found.id);
+        if (!followed) throw new HttpError(404, "manager.taskNotFollowed", { task: found.id });
         const body = await readJson(req);
         if (body.goal !== null && typeof body.goal !== "string")
             throw new HttpError(400, "goal.required");
         const goal = body.goal === null ? null : await goalOf(body.goal);
-        const from = (await store.spaceTasks(space.id)).find((t) => t.task === found.id)?.goal;
-        await store.trackSpaceTask(space.id, found.id, false, goal?.id ?? null);
-        // The chat it lands in hears of it, and a request that started it follows it.
-        await tellMoved(store, space.id, found.id, from ?? null, goal?.id ?? null, "agent");
-        await followMoved(store, space.id, found.id, goal?.id ?? null);
-        return [200, await trackedTasks(store, space.id)];
+        if (followed.goal === (goal?.id ?? null))
+            throw new HttpError(409, "manager.taskThere", { task: found.id });
+        return proposeMove(found, goal, body.reason);
     }
     if (path === "/api/manager/goals" && method === "POST") {
         const input = goalInput(await readJson(req));
@@ -239,12 +271,32 @@ export async function spaceAgentRoute(
         const goal = await store.goal(goalPath[1] as string);
         if (!goal || goal.space !== space.id)
             throw new HttpError(404, "goal.notFound", { goal: goalPath[1] as string });
-        const { state } = await readJson(req);
-        if (!AGENT_GOAL_STATES.includes(state as GoalState))
+        const body = await readJson(req);
+        const state = body.state as GoalState;
+        if (!AGENT_GOAL_STATES.includes(state))
             throw new HttpError(400, "goal.invalidState", { states: AGENT_GOAL_STATES.join(", ") });
-        const changed = await store.setGoalState(goal.id, state as GoalState);
-        if (!changed) throw new HttpError(404, "goal.notFound", { goal: goal.id });
-        return [200, { ...changed.goal, pausedAutomations: changed.automations }];
+        if (goal.state === state || goal.state === "done" || goal.state === "closed")
+            throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
+        if (state === "paused") {
+            const changed = await changeGoalState(store, goal.id, state, {
+                actor: null,
+                agent: true,
+            });
+            if (!changed) throw new HttpError(404, "goal.notFound", { goal: goal.id });
+            return [200, { ...changed.goal, pausedAutomations: changed.automations }];
+        }
+        // Finishing and closing wait for the person's approval, in the goal's own chat.
+        return created(
+            await store.proposeSpaceCard(space.id, goal.id, {
+                ...NO_CARD,
+                kind: "goal",
+                repo: "",
+                target: `goal:${goal.id}`,
+                title: goal.title,
+                reason: text(body.reason ?? "", "reason", MANAGER_REASON_MAX, false),
+                state,
+            }),
+        );
     }
     if (path === "/api/automations" && method === "GET") {
         const own = [];
@@ -296,6 +348,19 @@ export async function spaceAgentRoute(
     }
     return forbidden();
 }
+
+// The fields a card of one kind leaves empty.
+const NO_CARD = {
+    number: null,
+    url: null,
+    sha: null,
+    method: null,
+    automation: null,
+    version: null,
+    state: null,
+    task: null,
+    toGoal: null,
+} as const;
 
 async function agentQuestions(store: Store, space: string) {
     const own = [];
@@ -360,6 +425,9 @@ async function proposal(
                 method,
                 automation: null,
                 version: null,
+                state: null,
+                task: null,
+                toGoal: null,
             }),
         );
     }
@@ -386,6 +454,9 @@ async function proposal(
                 method: null,
                 automation: automation.id,
                 version: automationVersion(automation),
+                state: null,
+                task: null,
+                toGoal: null,
             }),
         );
     }

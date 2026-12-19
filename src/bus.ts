@@ -26,10 +26,7 @@ export type BusEvent =
     // A space, one of its goals (`goal`, null for the space or its own chat) or what is in them
     // changed (`what`), for its owner ("" without accounts) to read again through the API; it
     // carries no content, since every stream gets it.
-    | { type: "space"; id: string; goal: string | null; user: string; what: SpaceChange }
-    // The same for /api/managers, which shows every goal as a manager (`id` is the goal's): a
-    // change in the space's own chat or settings is one of each of its goals.
-    | { type: "manager"; id: string; user: string; what: ManagerChange };
+    | { type: "space"; id: string; goal: string | null; user: string; what: SpaceChange };
 
 export type SpaceChange =
     | "space"
@@ -45,30 +42,6 @@ export type SpaceChange =
     | "automations"
     // What became of the requests of a person's message in the space's own chat (its routes).
     | "routes";
-
-const AS_MANAGER: Record<SpaceChange, ManagerChange> = {
-    space: "manager",
-    deleted: "deleted",
-    goal: "manager",
-    goalDeleted: "deleted",
-    turn: "turn",
-    messages: "messages",
-    cards: "cards",
-    questions: "questions",
-    tasks: "tasks",
-    memory: "manager",
-    automations: "manager",
-    routes: "messages",
-};
-
-export type ManagerChange =
-    | "manager"
-    | "deleted"
-    | "turn"
-    | "messages"
-    | "cards"
-    | "questions"
-    | "tasks";
 
 type Listener = (event: BusEvent) => void;
 
@@ -128,22 +101,10 @@ export function publishing(store: Store, bus: EventBus): Store {
         const found = kind === "task" ? await store.task(id) : await store.run(id);
         if (found) bus.publish({ type: "now", repo: found.repo, user });
     };
-    // `goals` are those a manager event goes to, when not just `goal` (or every goal of the
-    // space, for a change of the space or its own chat).
-    const space = async (
-        id: string,
-        goal: string | null,
-        what: SpaceChange,
-        found?: Space,
-        goals?: Goal[],
-    ) => {
+    const space = async (id: string, goal: string | null, what: SpaceChange, found?: Space) => {
         const known = found ?? (await store.space(id));
         if (!known) return;
-        const user = known.author ?? "";
-        bus.publish({ type: "space", id, goal, user, what });
-        const ids = goal ? [goal] : (goals ?? (await store.goals(id))).map((g) => g.id);
-        for (const one of ids)
-            bus.publish({ type: "manager", id: one, user, what: AS_MANAGER[what] });
+        bus.publish({ type: "space", id, goal, user: known.author ?? "", what });
     };
     const ofGoal = async (id: string, what: SpaceChange) => {
         const found = await store.goal(id);
@@ -179,8 +140,8 @@ export function publishing(store: Store, bus: EventBus): Store {
         createSpace: (_, result) => space((result as Space).id, null, "space"),
         updateSpace: ([id]) => space(id as string, null, "space"),
         deleteSpace: ([id], result) => {
-            const deleted = result as (Space & { goals: Goal[] }) | undefined;
-            if (deleted) return space(id as string, null, "deleted", deleted, deleted.goals);
+            const deleted = result as Space | undefined;
+            if (deleted) return space(id as string, null, "deleted", deleted);
         },
         setSpaceTurn: ([id]) => space(id as string, null, "turn"),
         addSpaceMessage: ([id, goal]) => space(id as string, goal as string | null, "messages"),
@@ -209,8 +170,9 @@ export function publishing(store: Store, bus: EventBus): Store {
         setGoalState: async ([id], result) => {
             if (!result) return;
             await ofGoal(id as string, "goal");
-            if ((result as { unanswered: number }).unanswered)
-                await ofGoal(id as string, "messages");
+            // A change leaves a notice in the goal's chat.
+            const { goal, previous } = result as { goal: Goal; previous: string };
+            if (goal.state !== previous) await ofGoal(id as string, "messages");
         },
         deleteGoal: (_, result) => {
             const deleted = result as Goal | undefined;

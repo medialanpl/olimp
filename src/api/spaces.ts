@@ -26,12 +26,14 @@ import {
     accessOf,
     answerQuestion,
     automationRepo,
+    changeGoalState,
     DEFAULT_CHARACTER,
     type Decision,
     decideCard,
     forgetSpace,
     MANAGER_AGENTS,
     mayServe,
+    moveTask,
     queuedIn,
     removeGoalFiles,
     removeSpaceFiles,
@@ -42,6 +44,7 @@ import type {
     ChatScope,
     Goal,
     GoalInput,
+    GoalMemoryEntry,
     GoalState,
     Space,
     SpaceAccess,
@@ -232,6 +235,15 @@ async function spaceView(store: Store, space: Space) {
 
 export type SpaceView = Awaited<ReturnType<typeof spaceView>>;
 export type GoalView = Awaited<ReturnType<typeof goalView>>;
+export type TrackedTask = Awaited<ReturnType<typeof trackedTasks>>[number];
+export type GoalAutomationView = Awaited<ReturnType<typeof goalAutomations>>[number];
+// GET /api/spaces/:id and GET /api/goals/:id.
+export type SpaceDetail = SpaceView & { goals: GoalView[]; tasks: TrackedTask[] };
+export type GoalDetail = Omit<GoalView, "tasks" | "memory"> & {
+    tasks: TrackedTask[];
+    automations: GoalAutomationView[];
+    memory: GoalMemoryEntry[];
+};
 
 async function goalView(store: Store, goal: Goal) {
     return {
@@ -290,12 +302,11 @@ export async function ownGoal(
     store: Store,
     id: string,
     actor: User | null,
-    code: "goal.notFound" | "manager.notFound" = "goal.notFound",
 ): Promise<{ goal: Goal; space: Space }> {
     const goal = await store.goal(id);
     const space = goal ? await store.space(goal.space) : undefined;
     if (!goal || !space || !sees(space, actor))
-        throw new HttpError(404, code, { goal: id, manager: id });
+        throw new HttpError(404, "goal.notFound", { goal: id });
     return { goal, space };
 }
 
@@ -612,7 +623,13 @@ async function goalRoute(
             await store.updateGoal(id, input);
             const changed =
                 state && state !== goal.state
-                    ? await store.setGoalState(id, state, body.resumeAutomations === true)
+                    ? await changeGoalState(
+                          store,
+                          id,
+                          state,
+                          { actor, agent: false },
+                          body.resumeAutomations === true,
+                      )
                     : undefined;
             const now = (await store.goal(id)) as Goal;
             return [
@@ -656,7 +673,13 @@ async function goalRoute(
             if (!found) throw new HttpError(404, "task.notFound", { task });
             if (!accessOf(space, found.repo))
                 throw new HttpError(400, "goal.outsideSpace", { repo: found.repo });
-            await store.trackSpaceTask(space.id, task, false, id);
+            if (goal.state !== "open")
+                throw new HttpError(409, "goal.notOpen", { goal: id, state: goal.state });
+            // A task the workspace follows moves here (its chat hears of it); another starts
+            // being followed here.
+            if ((await store.spaceTasks(space.id)).some((t) => t.task === task))
+                await moveTask(store, space.id, task, id, "person");
+            else await store.trackSpaceTask(space.id, task, false, id);
             return [200, await trackedTasks(store, space.id, { goal: id })];
         }
         if (method === "DELETE") {
@@ -664,7 +687,7 @@ async function goalRoute(
                 (t) => t.task === task,
             );
             if (!filed) throw new HttpError(404, "goal.taskNotFiled", { task });
-            await store.trackSpaceTask(space.id, task, false, null);
+            await moveTask(store, space.id, task, null, "person");
             return [200, await trackedTasks(store, space.id, { goal: id })];
         }
         return undefined;

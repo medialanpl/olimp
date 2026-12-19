@@ -664,9 +664,18 @@ export interface GoalMemoryEntry {
 // `person`: the owner wrote it; `manager`: the agent's answer; `answer`: the owner answered one
 // of its questions; `event`: OLIMP tells the agent what happened to a card; `notice`: OLIMP tells
 // the owner about a turn (it failed, stopped, was interrupted, or a look found nothing) or that
-// the goal left `open` before a turn took the messages above (`unanswered`, its text the state).
+// the goal left `open` before a turn took the messages above (`unanswered`, its text the state),
+// or that the goal's state changed (`state` by a person, its author, `ref` the card approved;
+// `agentState` by the agent; the text is the new state).
 export type ManagerRole = "person" | "manager" | "answer" | "event" | "notice";
-export type ManagerNotice = "failed" | "stopped" | "interrupted" | "quiet" | "unanswered";
+export type ManagerNotice =
+    | "failed"
+    | "stopped"
+    | "interrupted"
+    | "quiet"
+    | "unanswered"
+    | "state"
+    | "agentState";
 
 export interface SpaceMessage {
     seq: number;
@@ -714,11 +723,21 @@ export interface ChatScope {
     shared?: boolean;
 }
 
-export type CardKind = "merge" | "automation";
+// `goal`: the agent asks to finish or close a goal; `move`: to move a task it follows to another
+// goal (or under none). Only a person's approval carries any of them out.
+export type CardKind = "merge" | "automation" | "goal" | "move";
 // `approved` while OLIMP carries the decision out, then `done` or `failed`; `dismissed` when the
 // owner set it aside without a decision or it went stale by itself (`closed` says why).
 export type CardStatus = "pending" | "approved" | "rejected" | "dismissed" | "done" | "failed";
-export type CardClosed = "merged" | "closed" | "headChanged" | "changed" | "gone" | "replaced";
+// `settled`: the goal is in that state already, or the task under that goal.
+export type CardClosed =
+    | "merged"
+    | "closed"
+    | "headChanged"
+    | "changed"
+    | "gone"
+    | "replaced"
+    | "settled";
 
 export interface SpaceCard {
     id: string;
@@ -726,9 +745,10 @@ export interface SpaceCard {
     // The goal it serves, or null for the workspace's own.
     goal: string | null;
     kind: CardKind;
+    // The project; "" for a goal's state.
     repo: string;
-    // What the card is about: a pull request's reference (owner/name#n) or automation:<id>; a
-    // workspace has at most one undecided card per target.
+    // What the card is about: a pull request's reference (owner/name#n), automation:<id>,
+    // goal:<id> or task:<id>; a workspace has at most one undecided card per target.
     target: string;
     title: string;
     reason: string;
@@ -740,6 +760,11 @@ export interface SpaceCard {
     // Turning an automation on: which one, and its fingerprint when proposed.
     automation: string | null;
     version: string | null;
+    // A goal's state: the goal (in `goal`) and the state asked for, `done` or `closed`.
+    state: GoalState | null;
+    // A move: the task, and the goal it would go to (null: under none).
+    task: string | null;
+    toGoal: string | null;
     status: CardStatus;
     closed: CardClosed | null;
     error: string | null;
@@ -763,6 +788,9 @@ export type SpaceCardInput = Pick<
     | "method"
     | "automation"
     | "version"
+    | "state"
+    | "task"
+    | "toGoal"
 >;
 
 export interface SpaceQuestion {
@@ -826,34 +854,3 @@ export interface GoalAutomation {
     pausedWithGoal: boolean;
     createdAt: string;
 }
-
-// The shapes of /api/managers, which shows every goal as the manager it was before workspaces,
-// until the panel moves to workspaces and goals: the goal's id is the manager's.
-export type ManagerAccess = SpaceAccess;
-export type ManagerProject = SpaceProject;
-export type ManagerTurnKind = SpaceTurnKind;
-
-export interface Manager extends Authored {
-    id: string;
-    name: string;
-    character: string;
-    goal: string;
-    instructions: string;
-    projects: ManagerProject[];
-    cadence: number;
-    agent: AgentName;
-    model: string | null;
-    effort: string | null;
-    sessionId: string | null;
-    seenKeys: string[];
-    failures: number;
-    nextCheckAt: string | null;
-    checkedAt: string | null;
-    turn: { kind: ManagerTurnKind; startedAt: string } | null;
-    createdAt: string;
-    updatedAt: string;
-}
-
-export type ManagerMessage = Omit<SpaceMessage, "space" | "goal"> & { manager: string };
-export type ManagerCard = Omit<SpaceCard, "space" | "goal"> & { manager: string };
-export type ManagerQuestion = Omit<SpaceQuestion, "space" | "goal"> & { manager: string };
