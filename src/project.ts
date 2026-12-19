@@ -335,14 +335,22 @@ const MASKED_LINE_MIN = 4;
 
 // The value of a `KEY=VALUE` line of an .env file: what a program that loaded the file prints.
 const ENV_LINE = /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*(.*)$/;
+// A value an .env holds as a setting, not a secret: masking it would hide every `true` or `3000`
+// of an output and change what a workflow's `if` on it decides.
+const PLAIN_VALUE = /^(?:true|false|null|yes|no|on|off|[+-]?\d+(?:\.\d+)?)$/i;
 
+// A quoted value ends at its closing quote (or, never closed, runs on to the next lines); an
+// unquoted one at a comment, a `#` after a space or a tab.
 function envValue(line: string): string | null {
-    const value = ENV_LINE.exec(line)?.[1]?.trim();
-    if (!value) return null;
-    const quote = value[0];
-    if ((quote === '"' || quote === "'") && value.length > 1 && value.endsWith(quote))
-        return value.slice(1, -1);
-    return value;
+    const raw = ENV_LINE.exec(line)?.[1]?.trim();
+    if (!raw) return null;
+    const quote = raw[0];
+    let value: string;
+    if (quote === '"' || quote === "'") {
+        const end = raw.indexOf(quote, 1);
+        value = end === -1 ? raw.slice(1) : raw.slice(1, end);
+    } else value = raw.split(/[ \t]#/, 1)[0]?.trim() ?? "";
+    return value && !PLAIN_VALUE.test(value) ? value : null;
 }
 
 // `text` with every secret value replaced by ***: each whole value, each line of a multi-line one

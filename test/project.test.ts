@@ -307,6 +307,43 @@ test("secret values are masked in a text, whole, line by line and by an .env lin
     // A single-line secret's own value after `=` is masked too, a short one is left.
     assert.equal(maskSecrets("pass=hunter22 and hunter22", ["pass=hunter22"]), "*** and ***");
     assert.equal(maskSecrets("exit 1, ok true", ["1", "true", "ok"]), "exit 1, ok ***");
+
+    // A comment after a value is not part of it; a quoted value ends at its closing quote.
+    const commented = [
+        "A=s3cr3t-pass # prod",
+        "A2=s3cr3t-tab\t# prod",
+        'B="quoted-pass" # c',
+        "C='single-pass' # c",
+        "D=pass#word",
+        'E="multi-line',
+    ].join("\n");
+    assert.equal(
+        maskSecrets(
+            "s3cr3t-pass, s3cr3t-tab, quoted-pass, single-pass, pass#word, multi-line, # prod",
+            [commented],
+        ),
+        "***, ***, ***, ***, ***, ***, # prod",
+    );
+
+    // Settings an .env holds beside its secrets stay, as an `if` on a check's output reads them.
+    const settings = [
+        "DEBUG=true",
+        "CACHE=FALSE",
+        "TOKEN=null",
+        "VERBOSE=Yes",
+        "STRICT=no",
+        "COLOR=on",
+        "TRACE=off",
+        "PORT=3000",
+        "RATIO=-0.75",
+        "TIMEOUT=30s",
+    ].join("\n");
+    assert.equal(
+        maskSecrets("true FALSE null Yes no on off 3000 -0.75 30s", [settings]),
+        "true FALSE null Yes no on off 3000 -0.75 30s",
+    );
+    assert.equal(maskSecrets("debug: true", [`${settings}\nKEY=s3cr3t-k3y`]), "debug: true");
+    assert.equal(maskSecrets("key s3cr3t-k3y", [`${settings}\nKEY=s3cr3t-k3y`]), "key ***");
 });
 
 test("webhooks keep their address sealed and post a job's end in their format", async () => {

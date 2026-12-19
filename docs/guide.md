@@ -351,10 +351,13 @@ Instructions, Tasks, Agent config and Worktrees.
   `OLIMP_PROJECT_PATH`, `OLIMP_WORKTREE_PATH`, `OLIMP_JOB_ID` and `OLIMP_BRANCH` and the project's
   secrets by name, and `bash -n` checks each one when saved. The output a failing script leaves
   in the job's error, the log and the API has every secret value masked as `***`: whole, each
-  line of a multi-line one and the value of each `KEY=VALUE` line (quotes and `export` left out),
-  so what an app that loaded the file prints is masked too. A value or a part shorter than 4
-  characters stays. Every value of an `.env` saved as a secret is masked, `NODE_ENV=development`
-  as well, so keep a setting that is no secret out of it. Text the program encodes (base64, URL
+  line of a multi-line one and the value of each `KEY=VALUE` line (`export`, quotes and a
+  trailing ` # comment` left out), so what an app that loaded the file prints is masked too. A
+  value or a part shorter than 4 characters stays. A value of a `KEY=VALUE` line that is `true`,
+  `false`, `null`, `yes`, `no`, `on` or `off` (in any case) or a plain number stays too: it is no
+  secret, and masking it would change what an `if` on a check's output decides. Every other value
+  of an `.env` saved as a secret is masked, `NODE_ENV=development` as well, so keep a setting that
+  is no secret out of it. Text the program encodes (base64, URL
   encoding) is not masked. That is how an app that needs its git-ignored `.env.local` runs in the worktree: save the file as the secret
   `APP_ENV_LOCAL` and add the `afterCreate` script
   `printf '%s\n' "$APP_ENV_LOCAL" > .env.local && chmod 600 .env.local`. The file must be one
