@@ -353,13 +353,16 @@ Instructions, Tasks, Agent config and Worktrees.
   in the job's error, the log and the API has every secret value masked as `***`: whole, each
   line of a multi-line one and the value of each `KEY=VALUE` line as each of three ways of
   loading the file reads it: the shell (`set -a; . ./.env`), dotenv from npm and
-  `node --env-file`. Each reading is masked whole and line by line, so what an app that loaded
+  `node --env-file`. The secret is read as a whole file, so a quoted value runs on over lines to
+  its closing quote, and each reading is masked whole and line by line: what an app that loaded
   the file prints is masked however it loaded it. They differ in quotes (`"`, `'` and a backtick,
   which the shell runs as a command), in where a comment starts (a `#` after a space for the
-  shell, any `#` for the other two), in where a value with `\"` ends and in `\n` between double
+  shell, any `#` for the other two), in where a value with `\"` ends, in `\n` between double
   quotes (a new line for dotenv and node, so a private key saved on one line is masked as they
-  load it). A program that reads the file in yet another way may print what no mask matches. A
-  value or a part shorter than 4 characters stays. A value of a `KEY=VALUE` line that is
+  load it) and in what the shell alone does: it expands `$NAME`, `${NAME}` and `$1`, masked as
+  expanded to nothing, and joins a line that ends in `\`. Not masked: a variable the shell
+  expands to a value it has, the output of a command in the value, and what a program that reads
+  the file in yet another way prints. A value or a part shorter than 4 characters stays. A value of a `KEY=VALUE` line that is
   `true`, `false`, `null`, `yes`, `no`, `on` or `off` (in any case) or a number of at most five
   digits (a port, a limit, a timeout) stays too: it is no secret, and masking it would change what
   an `if` on a check's output decides. A longer number, such as a PIN, is masked. Every other

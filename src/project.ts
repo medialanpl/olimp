@@ -348,69 +348,101 @@ const isPlain = (value: string) =>
 
 const QUOTES = `"'\``;
 const expandNewlines = (value: string) => value.replace(/\\n/g, "\n").replace(/\\r/g, "\r");
+const firstLine = (rest: string) => rest.split(/\r?\n/, 1)[0] ?? "";
 
-// `node --env-file`: a quoted value ends at the first same quote (or, never closed, runs on to
-// the next lines), `\n` turns into a new line between double quotes; an unquoted one ends at the
-// first `#`.
-function nodeValue(raw: string): string {
-    const quote = raw[0] ?? "";
-    if (!QUOTES.includes(quote)) return raw.split("#", 1)[0]?.trim() ?? "";
-    const end = raw.indexOf(quote, 1);
-    const value = end === -1 ? raw.slice(1) : raw.slice(1, end);
+// Each parser below gets `rest`: the secret from just after a line's `=` to its end, so a quoted
+// value runs on over the next lines to its closing quote, as when the file is loaded.
+
+// `node --env-file`: a quoted value ends at the first same quote, on this line or a later one;
+// never closed, the line is the value, its quote too. `\n` turns into a new line between double
+// quotes. An unquoted value ends at the line's end or its first `#`.
+function nodeValue(rest: string): string {
+    const quote = rest[0] ?? "";
+    if (!QUOTES.includes(quote)) return firstLine(rest).split("#", 1)[0] ?? "";
+    const end = rest.indexOf(quote, 1);
+    if (end === -1) return firstLine(rest);
+    const value = rest.slice(1, end);
     return quote === '"' ? expandNewlines(value) : value;
 }
 
-// dotenv from npm: a quoted value ends at the first same quote not after a `\` and keeps the `\`;
-// `\n` and `\r` turn into new lines between double quotes; anything else, an unclosed quote too,
-// ends at the first `#`.
-function dotenvValue(raw: string): string {
-    const quote = raw[0] ?? "";
-    if (QUOTES.includes(quote))
-        for (let i = 1; i < raw.length; i++) {
-            if (raw[i] === "\\" && raw[i + 1] === quote) i++;
-            else if (raw[i] === quote) {
-                const value = raw.slice(1, i);
-                return quote === '"' ? expandNewlines(value) : value;
-            }
-        }
-    return raw.split("#", 1)[0]?.trim() ?? "";
+// dotenv from npm (16), its own expression for a line and its steps after it: a quoted value runs
+// on over lines to the first same quote not after a `\` (the `\` stays) and counts only when the
+// line ends there or with a comment; anything else, an unclosed quote too, is the line up to its
+// first `#`. Its outer quotes go, and between double quotes `\n` and `\r` turn into new lines;
+// it reads the file's CRLF as LF.
+const DOTENV_LINE =
+    /^\s*(?:export\s+)?[\w.-]+(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?$/m;
+
+function dotenvValue(rest: string): string {
+    const line = `K=${rest.replace(/\r\n?/g, "\n")}`;
+    const value = (DOTENV_LINE.exec(line)?.[1] ?? "").trim();
+    const unquoted = value.replace(/^(['"`])([\s\S]*)\1$/gm, "$2");
+    return value[0] === '"' ? expandNewlines(unquoted) : unquoted;
 }
 
-// The shell (`set -a; . ./.env`): one word, its quotes removed, up to an unquoted blank; `\`
-// escapes the next character outside quotes and `"`, `\`, `$` and a backtick inside double ones.
-// A backtick runs a command, whose output no one can know: that word gives nothing.
-function shellValue(raw: string): string {
-    let value = "";
+const SHELL_PARAMETER = /^\$(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])/;
+
+// The shell (`set -a; . ./.env`): one word up to an unquoted blank or line end, its quotes
+// removed; single quotes and double quotes run on over lines; `\` escapes the next character
+// outside quotes and `"`, `\`, `$` and a backtick inside double ones, and before a line end joins
+// the lines. Twice: with `$NAME`, `${…}` and `$1` as written, and expanded to nothing, as they
+// are when the variable is unset. A backtick or `$(` runs a command, whose output no one can
+// know: the expanded reading gives nothing then.
+function shellValues(rest: string): string[] {
+    let literal = "";
+    let expanded: string | null = "";
     let quote = "";
-    for (let i = 0; i < raw.length; i++) {
-        const c = raw[i] as string;
+    const put = (text: string) => {
+        literal += text;
+        if (expanded !== null) expanded += text;
+    };
+    for (let i = 0; i < rest.length; i++) {
+        const c = rest[i] as string;
         if (quote === "'") {
             if (c === "'") quote = "";
-            else value += c;
-        } else if (c === "`") return "";
+            else put(c);
+            continue;
+        }
+        if (c === "`" || (c === "$" && rest[i + 1] === "(")) {
+            expanded = null;
+            put(c);
+            continue;
+        }
+        const parameter = c === "$" ? SHELL_PARAMETER.exec(rest.slice(i))?.[0] : undefined;
+        if (parameter) {
+            literal += parameter;
+            i += parameter.length - 1;
+        } else if (c === "\\" && rest[i + 1] === "\n") i++;
+        else if (c === "\\" && rest[i + 1] === "\r" && rest[i + 2] === "\n") i += 2;
         else if (quote === '"') {
             if (c === '"') quote = "";
-            else if (c === "\\" && '"\\$`'.includes(raw[i + 1] ?? "x")) value += raw[++i];
-            else value += c;
-        } else if (c === " " || c === "\t") break;
+            else if (c === "\\" && '"\\$`'.includes(rest[i + 1] ?? "x")) put(rest[++i] as string);
+            else put(c);
+        } else if (c === " " || c === "\t" || c === "\n" || c === "\r") break;
         else if (c === "'" || c === '"') quote = c;
-        else if (c === "\\") value += raw[++i] ?? "";
-        else value += c;
+        else if (c === "\\") put(rest[++i] ?? "");
+        else put(c);
     }
-    return value;
+    return expanded === null ? [literal] : [literal, expanded];
 }
 
 // What the programs that load an .env (the shell, dotenv and `node --env-file`) may make of the
-// value of its `KEY=VALUE` line, each whole and line by line: a program that loaded the file
-// prints only that, and a secret's value is masked however it was read.
-function envValues(line: string): string[] {
-    const raw = ENV_LINE.exec(line)?.[1]?.trim();
-    if (!raw) return [];
+// value of each `KEY=VALUE` line of a secret, read as a whole file so a quoted value spans lines;
+// each whole and line by line: a program that loaded the file prints only that, and a secret's
+// value is masked however it was read.
+function envValues(secret: string): string[] {
     const values = new Set<string>();
-    for (const value of [nodeValue(raw), dotenvValue(raw), shellValue(raw)]) {
-        values.add(value.trim());
-        for (const part of value.split(/\r?\n/)) values.add(part.trim());
-    }
+    const lines = secret.split("\n");
+    lines.forEach((line, index) => {
+        const value = ENV_LINE.exec(line.trim())?.[1];
+        if (value === undefined) return;
+        const rest = [value.trimStart(), ...lines.slice(index + 1)].join("\n");
+        if (!rest.trim()) return;
+        for (const read of [nodeValue(rest), dotenvValue(rest), ...shellValues(rest)]) {
+            values.add(read.trim());
+            for (const part of read.split(/\r?\n/)) values.add(part.trim());
+        }
+    });
     return [...values].filter((value) => value && !isPlain(value));
 }
 
@@ -426,11 +458,8 @@ export function maskSecrets(text: string, values: Iterable<string>): string {
     for (const value of values) {
         add(value);
         const lines = value.split(/\r?\n/);
-        for (const line of lines) {
-            const trimmed = line.trim();
-            if (lines.length > 1) add(trimmed);
-            for (const part of envValues(trimmed)) add(part);
-        }
+        if (lines.length > 1) for (const line of lines) add(line.trim());
+        for (const part of envValues(value)) add(part);
     }
     let masked = text;
     for (const part of [...parts].sort((a, b) => b.length - a.length))

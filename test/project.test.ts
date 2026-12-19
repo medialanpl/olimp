@@ -392,13 +392,31 @@ const ENV_CASES: { line: string; dotenv: string; dotenvOnly?: boolean }[] = [
     { line: "DB_PIN=84736251", dotenv: "84736251" },
     { line: "export EXPORTED=exported-v4l", dotenv: "exported-v4l" },
     { line: 'MIXED=x"s3cr3t"z', dotenv: 'x"s3cr3t"z' },
+    // A quoted value runs on over lines; its last line is what a program prints last.
+    {
+        line: 'MULTI_D="first line\nmiddle line\nlast-s3cr3t-d"',
+        dotenv: "first line\nmiddle line\nlast-s3cr3t-d",
+    },
+    { line: "MULTI_S='first line\nlast-s3cr3t-s'", dotenv: "first line\nlast-s3cr3t-s" },
+    { line: "MULTI_B=`first line\nlast-s3cr3t-b`", dotenv: "first line\nlast-s3cr3t-b" },
+    {
+        line: 'MULTI_C="multi # not a comment\nlast-s3cr3t-c" # c',
+        dotenv: "multi # not a comment\nlast-s3cr3t-c",
+    },
+    { line: 'UNCLOSED="never-closed-s3cr3t', dotenv: '"never-closed-s3cr3t' },
+    // dotenv takes a quoted value only when the line ends after it.
+    { line: 'TRAIL="val"trailing-s3cr3t', dotenv: '"val"trailing-s3cr3t' },
+    // The shell expands an unset variable to nothing and joins a line ending in `\`.
+    { line: "PARAM=s3cr3t$1rest", dotenv: "s3cr3t$1rest" },
+    { line: 'BRACE="ab${OLIMP_UNSET_X}cd-s3cr3t"', dotenv: "ab${OLIMP_UNSET_X}cd-s3cr3t" },
+    { line: "JOINED=abc\\\ndef-s3cr3t", dotenv: "abc\\" },
     // Only dotenv takes `KEY: VALUE`.
     { line: "COLON: colon-v4lue", dotenv: "colon-v4lue", dotenvOnly: true },
 ];
 // Settings beside the secrets: no program's reading of them is masked.
 const ENV_SETTINGS = ["DEBUG=true # c", "CACHE='FALSE'", "PORT=65535", "RATIO=-0.75"];
 
-// What `node --env-file` and the shell (`set -a; . ./.env`) read from a one-line .env.
+// What `node --env-file` and the shell (`set -a; . ./.env`) read from an .env of that line.
 function loaded(line: string) {
     const dir = mkdtempSync(join(root, "env-"));
     const name = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)/.exec(line)?.[1] ?? "";
