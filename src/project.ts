@@ -328,27 +328,161 @@ export async function projectSecrets(
     return values;
 }
 
-// A line of a multi-line secret shorter than this is left in the text: masking every `#` or `}`
-// of an output would hide it without hiding anything secret.
+// A secret value, or a part of one, shorter than this is left in the text: masking every `1`,
+// `#` or `}` of an output would hide it, and change what a workflow's conditions read from it,
+// without hiding anything secret.
 const MASKED_LINE_MIN = 4;
 
-// `text` with every secret value replaced by ***: each whole value, then each line of a
-// multi-line one (an output may print a single line of a whole .env file), longest first so a
-// shorter value never splits a longer one.
+// A `KEY=VALUE` line of an .env file, or a `KEY: VALUE` one (YAML, a header), which only dotenv
+// reads as a variable; its sign, then its value still raw.
+const ENV_LINE = /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*(?:\s*(=)|(:)\s)\s*(.*)$/;
+// A value an .env holds as a setting, not a secret: masking it would hide every `true` or `3000`
+// of an output and change what a workflow's `if` on it decides. Only short numbers (a port, a
+// limit, a timeout): a longer one may be a PIN or an account number.
+const PLAIN_WORD = /^(?:true|false|null|yes|no|on|off)$/i;
+const PLAIN_NUMBER = /^[+-]?\d+(?:\.\d+)?$/;
+const PLAIN_DIGITS_MAX = 5;
+
+const isPlain = (value: string) =>
+    PLAIN_WORD.test(value) ||
+    (PLAIN_NUMBER.test(value) && value.replace(/\D/g, "").length <= PLAIN_DIGITS_MAX);
+
+const QUOTES = `"'\``;
+const expandNewlines = (value: string) => value.replace(/\\n/g, "\n").replace(/\\r/g, "\r");
+const firstLine = (rest: string) => rest.split(/\r?\n/, 1)[0] ?? "";
+
+// Each parser below gets `rest`: the secret from just after a line's `=` to its end, so a quoted
+// value runs on over the next lines to its closing quote, as when the file is loaded.
+
+// `node --env-file`: a quoted value ends at the first same quote, on this line or a later one;
+// never closed, the line is the value, its quote too. `\n` turns into a new line between double
+// quotes. An unquoted value ends at the line's end or its first `#`.
+function nodeValue(rest: string): string {
+    const quote = rest[0] ?? "";
+    if (!QUOTES.includes(quote)) return firstLine(rest).split("#", 1)[0] ?? "";
+    const end = rest.indexOf(quote, 1);
+    if (end === -1) return firstLine(rest);
+    const value = rest.slice(1, end);
+    return quote === '"' ? expandNewlines(value) : value;
+}
+
+// dotenv from npm (16), its own expression for a line and its steps after it: a quoted value runs
+// on over lines to the first same quote not after a `\` (the `\` stays) and counts only when the
+// line ends there or with a comment; anything else, an unclosed quote too, is the line up to its
+// first `#`. Its outer quotes go, and between double quotes `\n` and `\r` turn into new lines;
+// it reads the file's CRLF as LF.
+const DOTENV_LINE =
+    /^\s*(?:export\s+)?[\w.-]+(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?$/m;
+
+function dotenvValue(rest: string): string {
+    const line = `K=${rest.replace(/\r\n?/g, "\n")}`;
+    const value = (DOTENV_LINE.exec(line)?.[1] ?? "").trim();
+    const unquoted = value.replace(/^(['"`])([\s\S]*)\1$/gm, "$2");
+    return value[0] === '"' ? expandNewlines(unquoted) : unquoted;
+}
+
+const SHELL_PARAMETER = /^\$(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])/;
+
+// The shell (`set -a; . ./.env`): one word up to an unquoted blank or line end, its quotes
+// removed; single quotes and double quotes run on over lines; `\` escapes the next character
+// outside quotes and `"`, `\`, `$` and a backtick inside double ones, and before a line end joins
+// the lines. Twice: with `$NAME`, `${…}` and `$1` as written, and expanded to nothing, as they
+// are when the variable is unset. A backtick or `$(` runs a command, whose output no one can
+// know: the expanded reading gives nothing then.
+function shellValues(rest: string): string[] {
+    let literal = "";
+    let expanded: string | null = "";
+    let quote = "";
+    const put = (text: string) => {
+        literal += text;
+        if (expanded !== null) expanded += text;
+    };
+    for (let i = 0; i < rest.length; i++) {
+        const c = rest[i] as string;
+        if (quote === "'") {
+            if (c === "'") quote = "";
+            else put(c);
+            continue;
+        }
+        if (c === "`" || (c === "$" && rest[i + 1] === "(")) {
+            expanded = null;
+            put(c);
+            continue;
+        }
+        const parameter = c === "$" ? SHELL_PARAMETER.exec(rest.slice(i))?.[0] : undefined;
+        if (parameter) {
+            literal += parameter;
+            i += parameter.length - 1;
+        } else if (c === "\\" && rest[i + 1] === "\n") i++;
+        else if (c === "\\" && rest[i + 1] === "\r" && rest[i + 2] === "\n") i += 2;
+        else if (quote === '"') {
+            if (c === '"') quote = "";
+            else if (c === "\\" && '"\\$`'.includes(rest[i + 1] ?? "x")) put(rest[++i] as string);
+            else put(c);
+        } else if (c === " " || c === "\t" || c === "\n" || c === "\r") break;
+        else if (c === "'" || c === '"') quote = c;
+        else if (c === "\\") put(rest[++i] ?? "");
+        else put(c);
+    }
+    return expanded === null ? [literal] : [literal, expanded];
+}
+
+// What the programs that load an .env (the shell, dotenv and `node --env-file`) may make of the
+// value of each `KEY=VALUE` line of a secret, read as a whole file so a quoted value spans lines;
+// each whole and line by line: a program that loaded the file prints only that, and a secret's
+// value is masked however it was read.
+function envValues(secret: string): string[] {
+    const values = new Set<string>();
+    const lines = secret.split("\n");
+    lines.forEach((line, index) => {
+        const found = ENV_LINE.exec(line.trim());
+        const value = found?.[3];
+        if (value === undefined) return;
+        const rest = [value.trimStart(), ...lines.slice(index + 1)].join("\n");
+        if (!rest.trim()) return;
+        // The shell and node read no `KEY: VALUE` line: their words of one (`Bearer`, `default`)
+        // are no secret.
+        const reads = found?.[1]
+            ? [nodeValue(rest), dotenvValue(rest), ...shellValues(rest)]
+            : [dotenvValue(rest)];
+        for (const read of reads) {
+            values.add(read.trim());
+            for (const part of read.split(/\r?\n/)) values.add(part.trim());
+        }
+    });
+    return [...values].filter((value) => value && !isPlain(value));
+}
+
+// `text` with every secret value replaced by ***: each whole value, each line of a multi-line one
+// (an output may print a single line of a whole .env file) and the value of each `KEY=VALUE`
+// line (a program that loaded the file prints only that).
 export function maskSecrets(text: string, values: Iterable<string>): string {
     const parts = new Set<string>();
+    const add = (part: string | null | undefined) => {
+        if (part && part.length >= MASKED_LINE_MIN) parts.add(part);
+    };
     for (const value of values) {
-        if (!value) continue;
-        parts.add(value);
+        add(value);
         const lines = value.split(/\r?\n/);
-        if (lines.length > 1)
-            for (const line of lines) {
-                const trimmed = line.trim();
-                if (trimmed.length >= MASKED_LINE_MIN) parts.add(trimmed);
-            }
+        if (lines.length > 1) for (const line of lines) add(line.trim());
+        for (const part of envValues(value)) add(part);
     }
-    let masked = text;
-    for (const part of [...parts].sort((a, b) => b.length - a.length))
-        masked = masked.replaceAll(part, "***");
-    return masked;
+    // Every place a part matches, overlapping or touching ones merged into one ***: masking one
+    // part first would leave the rest of a part that overlaps it (`abcdef` and `defghi` in
+    // `abcdefghi`).
+    const found: [number, number][] = [];
+    for (const part of parts)
+        for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1))
+            found.push([at, at + part.length]);
+    found.sort((a, b) => a[0] - b[0]);
+    let masked = "";
+    let shown = 0;
+    for (let i = 0; i < found.length; ) {
+        let [start, end] = found[i] as [number, number];
+        for (i++; i < found.length && (found[i] as [number, number])[0] <= end; i++)
+            end = Math.max(end, (found[i] as [number, number])[1]);
+        masked += `${text.slice(shown, start)}***`;
+        shown = end;
+    }
+    return masked + text.slice(shown);
 }

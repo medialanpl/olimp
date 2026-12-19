@@ -323,7 +323,8 @@ Instructions, Tasks, Agent config and Worktrees.
   encrypted with `OLIMP_HOME/auth.key` and never shown again. A secret wins over the OLIMP
   environment's variable of that name and reaches an agent only through an integration that
   refers to it, so names agents get anyway (`PATH`, `ANTHROPIC_API_KEY`, `OLIMP_*`) are refused.
-  The project's worktree scripts get every secret as a variable (see Worktrees below). A value
+  The project's worktree scripts and a workflow's `check` nodes get every secret as a variable;
+  what they print is stored with every secret value masked as `***` (see Worktrees below). A value
   may span lines, up to 4000 characters, e.g. a whole `.env.local` saved as `APP_ENV_LOCAL`; the
   panel's field takes a paste of the file and the script gets it byte for byte.
 - **Webhooks** (admin): when a task or workflow run of the project is done, fails or is
@@ -349,10 +350,32 @@ Instructions, Tasks, Agent config and Worktrees.
   They run in order as the OLIMP user, without OLIMP's own variables but with
   `OLIMP_PROJECT_PATH`, `OLIMP_WORKTREE_PATH`, `OLIMP_JOB_ID` and `OLIMP_BRANCH` and the project's
   secrets by name, and `bash -n` checks each one when saved. The output a failing script leaves
-  in the job's error, the log and the API has every secret value masked as `***`, whole and, for
-  a multi-line one, line by line (lines shorter than 4 characters stay). That is how an app that
-  needs its git-ignored `.env.local` runs in the worktree: save the file as the secret
-  `APP_ENV_LOCAL` and add the `afterCreate` script
+  in the job's error, the log and the API has every secret value masked as `***`: whole, each
+  line of a multi-line one and the value of each `KEY=VALUE` line as each of three ways of
+  loading the file reads it: the shell (`set -a; . ./.env`), dotenv from npm and
+  `node --env-file`. The secret is read as a whole file, so a quoted value runs on over lines to
+  its closing quote, and each reading is masked whole and line by line: what an app that loaded
+  the file prints is masked however it loaded it. They differ in quotes (`"`, `'` and a backtick,
+  which the shell runs as a command), in where a comment starts (a `#` after a space for the
+  shell, any `#` for the other two), in where a value with `\"` ends, in `\n` between double
+  quotes (a new line for dotenv and node, so a private key saved on one line is masked as they
+  load it) and in what the shell alone does: it expands `$NAME`, `${NAME}` and `$1`, masked as
+  expanded to nothing, and joins a line that ends in `\`. A `KEY: VALUE` line (YAML such as a
+  kubeconfig, a header) is read only as dotenv reads it, its whole value, since the shell and node
+  do not take it: the words of such a value (`Bearer`) stay, and so does a part of it a program
+  prints alone (the token after `Bearer`). Not masked either: a variable the shell expands to a
+  value it has, the output of a command in the value, a value written as `$'...'` (bash, the
+  shell of macOS and Fedora, turns its `\n` and `\t` into characters; this is not reproduced, so
+  such a value may leak), and what a program that reads the file in yet another way prints. Where
+  masked parts overlap or touch, they become one `***`. A value or a part shorter than 4
+  characters stays. A value of a `KEY=VALUE` line that is
+  `true`, `false`, `null`, `yes`, `no`, `on` or `off` (in any case) or a number of at most five
+  digits (a port, a limit, a timeout) stays too: it is no secret, and masking it would change what
+  an `if` on a check's output decides. A longer number, such as a PIN, is masked. Every other
+  value of an `.env` saved as a secret is masked, `NODE_ENV=development` as well, so keep a
+  setting that is no secret out of it. Text the program encodes (base64, URL encoding) is not
+  masked. That is how an app that needs its git-ignored `.env.local` runs in the worktree: save
+  the file as the secret `APP_ENV_LOCAL` and add the `afterCreate` script
   `printf '%s\n' "$APP_ENV_LOCAL" > .env.local && chmod 600 .env.local`. The file must be one
   git ignores, or OLIMP commits and pushes it with the agent's changes; the agent can read it, and
   what the agent prints is not masked.
@@ -590,7 +613,7 @@ curl -s localhost:4850/api/workflow-runs/<run id>
 | `end` | `status` (`success`, `failed`) | |
 | `loop` | `max` (1 to 20) | `repeat` while visited at most `max` times, then `exhausted` |
 | `agent` | `prompt`, `skill?`, `agent?` (the project's by default), `model?`, `integrations?`, `allowedTools?`, `bashAllowlist?`, `verdicts?`, `session.continue?`, `review?` and `budgetUsd?` (fork branches) | `done`, `failed`, or one per verdict and `failed` |
-| `check` | `command` (a shell command), `retryOn?` | `pass` (exit 0), `fail` |
+| `check` | `command` (a shell command, with the project's secrets; its output is stored masked), `retryOn?` | `pass` (exit 0), `fail` |
 | `if` | `condition`: `diff-lines` or `diff-files` (`op`, `value`), `paths-changed` (`glob`), `output` (`ref` as `node.field`, `op`, `value`), `branch` (`equals` or `matches`) | `true`, `false` |
 | `gate.human` | `message`, `timeoutMs?` | `approve`, `reject` (`timeout`) |
 | `ask-user` | `question`, `options?` (up to 6: a label, or `{label, description?, recommended?}`, shown as cards, at most one recommended), `timeoutMs?` | `answered` (`timeout`) |

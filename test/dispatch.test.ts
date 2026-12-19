@@ -146,7 +146,7 @@ test("a dispatched task's subtasks run on its branch after it, and one step merg
         await settle(store, async () => (merge ? [merge.id] : []));
         merge = merge && (await store.task(merge.id));
     } finally {
-        stop();
+        await stop();
     }
     const subtasks = await store.subtasks(parent.id);
     assert.deepEqual(

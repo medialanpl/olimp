@@ -7,6 +7,7 @@ import { checkOf, type GhCheck } from "./github.ts";
 import { expand } from "./integrations.ts";
 import { sendMail } from "./mail.ts";
 import { must, run, stream } from "./proc.ts";
+import { maskSecrets } from "./project.ts";
 import { isOlimpVariable } from "./sandbox.ts";
 import type { Repo } from "./store.ts";
 import {
@@ -27,6 +28,8 @@ export interface NodeSite {
     signal: AbortSignal;
     // The process environment with the project's secrets, OLIMP's own variables left out.
     env: Record<string, string>;
+    // The values of the project's secrets in `env`: masked in what a check prints.
+    secrets: string[];
     // What checks wrote into files that were clean before them: path to blob hash.
     checkOwned: Record<string, string>;
 }
@@ -49,7 +52,9 @@ export function siteEnv(env: NodeJS.ProcessEnv): Record<string, string> {
     );
 }
 
-// Any shell command: whoever edits a workflow runs code as the OLIMP user.
+// Any shell command: whoever edits a workflow runs code as the OLIMP user. It gets the project's
+// secrets, so its output comes back with every secret value masked, before it is cut: it goes to
+// the run's log, its outputs, the next agent's prompt and the API.
 export async function runCheck(
     site: NodeSite,
     command: string,
@@ -69,7 +74,10 @@ export async function runCheck(
                 size -= (lines.shift() as string).length + 1;
         },
     });
-    const output = [lines.join("\n"), done.stderr.trim()].filter(Boolean).join("\n");
+    const output = maskSecrets(
+        [lines.join("\n"), done.stderr.trim()].filter(Boolean).join("\n"),
+        site.secrets,
+    );
     return {
         code: done.stopped === "timeout" ? 124 : done.code,
         output: output.slice(-CHECK_OUTPUT_MAX),

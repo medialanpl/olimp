@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
     mkdirSync,
     mkdtempSync,
@@ -275,7 +276,7 @@ test("secrets are listed by name only, sealed in the database, and fill the proj
     assert.deepEqual([again.status, again.json.code], [404, "secret.notFound"]);
 });
 
-test("secret values are masked in a text, whole and line by line, short lines left", () => {
+test("secret values are masked in a text, whole, line by line and by an .env line's value", () => {
     const env = "DATABASE_URL=postgres://dev\r\nAUTH_SECRET=s3cr3t-value\n#\n";
     const output = [
         "loaded DATABASE_URL=postgres://dev",
@@ -287,6 +288,210 @@ test("secret values are masked in a text, whole and line by line, short lines le
         ["loaded ***", "dump: ***", "token=***; comment #"].join("\n"),
     );
     assert.equal(maskSecrets("tok3n-long and tok3n", ["tok3n", "tok3n-long"]), "*** and ***");
+    // Matches that overlap or touch are one mask: none leaves a piece of another.
+    assert.equal(maskSecrets("x abcdefghi y", ["abcdef", "defghi"]), "x *** y");
+    assert.equal(maskSecrets("abcdefghij", ["abcd", "efgh"]), "***ij");
+    assert.equal(maskSecrets("aaaaaa", ["aaaa"]), "***");
+
+    const file = [
+        'export DATABASE_URL="postgres://user:pass@db/app"',
+        "API_KEY = 'k3y-value'",
+        "SENTRY_DSN=https://abc@sentry.io/1",
+        "EMPTY=",
+        'QUOTE="',
+        "PORT=80",
+        "# a comment = here",
+    ].join("\n");
+    assert.equal(
+        maskSecrets(
+            'connecting to postgres://user:pass@db/app with k3y-value, dsn https://abc@sentry.io/1, port 80, quote "',
+            [file],
+        ),
+        'connecting to *** with ***, dsn ***, port 80, quote "',
+    );
+    // A single-line secret's own value after `=` is masked too, a short one is left.
+    assert.equal(maskSecrets("pass=hunter22 and hunter22", ["pass=hunter22"]), "*** and ***");
+    assert.equal(maskSecrets("exit 1, ok true", ["1", "true", "ok"]), "exit 1, ok ***");
+
+    // A comment after a value is not part of it; a quoted value ends at its closing quote.
+    const commented = [
+        "A=s3cr3t-pass # prod",
+        "A2=s3cr3t-tab\t# prod",
+        'B="quoted-pass" # c',
+        "C='single-pass' # c",
+        "D=pass#word",
+        'E="multi-line',
+    ].join("\n");
+    assert.equal(
+        maskSecrets(
+            "s3cr3t-pass, s3cr3t-tab, quoted-pass, single-pass, pass#word, multi-line, # prod",
+            [commented],
+        ),
+        "***, ***, ***, ***, ***, ***, # prod",
+    );
+
+    // Settings an .env holds beside its secrets stay, as an `if` on a check's output reads them.
+    const settings = [
+        "DEBUG=true",
+        "CACHE=FALSE",
+        "TOKEN=null",
+        "VERBOSE=Yes",
+        "STRICT=no",
+        "COLOR=on",
+        "TRACE=off",
+        "PORT=3000",
+        "RATIO=-0.75",
+        "TIMEOUT=30s",
+    ].join("\n");
+    assert.equal(
+        maskSecrets("true FALSE null Yes no on off 3000 -0.75 30s", [settings]),
+        "true FALSE null Yes no on off 3000 -0.75 30s",
+    );
+    assert.equal(maskSecrets("debug: true", [`${settings}\nKEY=s3cr3t-k3y`]), "debug: true");
+    assert.equal(maskSecrets("key s3cr3t-k3y", [`${settings}\nKEY=s3cr3t-k3y`]), "key ***");
+
+    // A number up to five digits is a setting, a longer one may be a PIN.
+    const numbers = "PORT=65535\nLIMIT=-123.45\nDB_PIN=84736251\nACCOUNT=+123456";
+    assert.equal(maskSecrets("65535 -123.45 84736251 +123456", [numbers]), "65535 -123.45 *** ***");
+
+    // A double-quoted value with `\n` is masked as dotenv and node --env-file load it too.
+    const key = String.raw`KEY="-----BEGIN KEY-----\nMIIE-s3cr3t-body\nend-of-k3y\n-----END KEY-----" # c`;
+    const loaded = "-----BEGIN KEY-----\nMIIE-s3cr3t-body\nend-of-k3y\n-----END KEY-----";
+    assert.equal(maskSecrets(`key: ${loaded}.`, [key]), "key: ***.");
+    assert.equal(maskSecrets("line end-of-k3y", [key]), "line ***");
+    assert.equal(
+        maskSecrets(
+            String.raw`raw -----BEGIN KEY-----\nMIIE-s3cr3t-body\nend-of-k3y\n-----END KEY-----`,
+            [key],
+        ),
+        "raw ***",
+    );
+    // `\"` is a quote inside the value, not its end.
+    const escaped = String.raw`PASS="say \"s3cr3t-q\" # not a comment" # c`;
+    assert.equal(maskSecrets('say "s3cr3t-q" # not a comment.', [escaped]), "***.");
+    assert.equal(maskSecrets(String.raw`say \"s3cr3t-q\" # not a comment.`, [escaped]), "***.");
+});
+
+// Every .env line the reviews of masking found a leak in, with what dotenv from npm makes of its
+// value (dotenv is no dependency here; its rules are in the notes of src/project.ts).
+// `node --env-file` and the shell are asked for real.
+// `${OLIMP_UNSET_X}`, written so that no template reads it.
+const UNSET_BRACE = ["$", "{OLIMP_UNSET_X}"].join("");
+const ENV_CASES: {
+    line: string;
+    dotenv: string;
+    dotenvOnly?: boolean;
+    // Values elsewhere in the secret that must be masked, and words that must stay.
+    hidden?: string[];
+    kept?: string[];
+}[] = [
+    { line: "A=s3cr3t-pass # prod", dotenv: "s3cr3t-pass" },
+    { line: "A2=s3cr3t-tab\t# prod", dotenv: "s3cr3t-tab" },
+    { line: 'B="quoted-pass" # c', dotenv: "quoted-pass" },
+    { line: "C='single-pass' # c", dotenv: "single-pass" },
+    { line: "D=`back-pass` # c", dotenv: "back-pass" },
+    { line: "E=pass#w0rd-s3cr3t", dotenv: "pass" },
+    { line: "F=s3cr3t #w0rd", dotenv: "s3cr3t" },
+    {
+        line: String.raw`G="say \"s3cr3t-q\" inner" # c`,
+        dotenv: String.raw`say \"s3cr3t-q\" inner`,
+    },
+    { line: String.raw`H='say \'s3cr3t-s\' inner'`, dotenv: String.raw`say \'s3cr3t-s\' inner` },
+    {
+        line: String.raw`KEY="-----BEGIN KEY-----\nMIIE-s3cr3t-body\n-----END KEY-----"`,
+        dotenv: "-----BEGIN KEY-----\nMIIE-s3cr3t-body\n-----END KEY-----",
+    },
+    { line: String.raw`RAW='raw\nsingle-s3cr3t'`, dotenv: String.raw`raw\nsingle-s3cr3t` },
+    { line: "DB_PIN=84736251", dotenv: "84736251" },
+    { line: "export EXPORTED=exported-v4l", dotenv: "exported-v4l" },
+    { line: 'MIXED=x"s3cr3t"z', dotenv: 'x"s3cr3t"z' },
+    // A quoted value runs on over lines; its last line is what a program prints last.
+    {
+        line: 'MULTI_D="first line\nmiddle line\nlast-s3cr3t-d"',
+        dotenv: "first line\nmiddle line\nlast-s3cr3t-d",
+    },
+    { line: "MULTI_S='first line\nlast-s3cr3t-s'", dotenv: "first line\nlast-s3cr3t-s" },
+    { line: "MULTI_B=`first line\nlast-s3cr3t-b`", dotenv: "first line\nlast-s3cr3t-b" },
+    {
+        line: 'MULTI_C="multi # not a comment\nlast-s3cr3t-c" # c',
+        dotenv: "multi # not a comment\nlast-s3cr3t-c",
+    },
+    { line: 'UNCLOSED="never-closed-s3cr3t', dotenv: '"never-closed-s3cr3t' },
+    // dotenv takes a quoted value only when the line ends after it.
+    { line: 'TRAIL="val"trailing-s3cr3t', dotenv: '"val"trailing-s3cr3t' },
+    // The shell expands an unset variable to nothing and joins a line ending in `\`.
+    { line: "PARAM=s3cr3t$1rest", dotenv: "s3cr3t$1rest" },
+    { line: `BRACE="ab${UNSET_BRACE}cd-s3cr3t"`, dotenv: `ab${UNSET_BRACE}cd-s3cr3t` },
+    { line: "JOINED=abc\\\ndef-s3cr3t", dotenv: "abc\\" },
+    // Only dotenv takes `KEY: VALUE`.
+    { line: "COLON: colon-v4lue", dotenv: "colon-v4lue", dotenvOnly: true },
+    // A YAML secret (a kubeconfig, a database's settings, a header): dotenv reads each `key: value`
+    // whole, the shell and node read none of it, so the words of a value stay.
+    {
+        line: [
+            "apiVersion: v1",
+            "kind: Config",
+            "clusters:",
+            "  - cluster:",
+            "      server: https://k8s.example.com:6443",
+            "    name: prod",
+            "users:",
+            "  - name: deployer",
+            "    user:",
+            "      token: kube-s3cr3t-token",
+            "database:",
+            "  port: 5432",
+            '  password: "db-s3cr3t-pass" # rotated',
+            "headers:",
+            "  Authorization: Bearer hdr-s3cr3t-token",
+            "description: staging cluster for tests",
+        ].join("\n"),
+        dotenv: "v1",
+        dotenvOnly: true,
+        hidden: ["kube-s3cr3t-token", "db-s3cr3t-pass", "Bearer hdr-s3cr3t-token"],
+        kept: ["Bearer", "staging", "cluster", "token", "password", "5432"],
+    },
+];
+// Settings beside the secrets: no program's reading of them is masked.
+const ENV_SETTINGS = ["DEBUG=true # c", "CACHE='FALSE'", "PORT=65535", "RATIO=-0.75"];
+
+// What `node --env-file` and the shell (`set -a; . ./.env`) read from an .env of that line.
+function loaded(line: string) {
+    const dir = mkdtempSync(join(root, "env-"));
+    const name = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)/.exec(line)?.[1] ?? "";
+    writeFileSync(join(dir, ".env"), `${line}\n`);
+    const read = (command: string, args: string[]) => {
+        const done = spawnSync(command, args, { cwd: dir, encoding: "utf8" });
+        return done.status === 0 ? done.stdout : "";
+    };
+    const print = `process.stdout.write(process.env.${name} ?? "")`;
+    return {
+        node: read(process.execPath, ["--env-file=.env", "-e", print]),
+        shell: read("sh", ["-c", `set -a; . ./.env 2>/dev/null; printf '%s' "$${name}"`]),
+    };
+}
+
+test("a value of an .env secret is masked however the shell, dotenv or node --env-file read it", () => {
+    for (const { line, dotenv, dotenvOnly, hidden = [], kept = [] } of ENV_CASES) {
+        for (const value of hidden)
+            assert.equal(maskSecrets(`<${value}>`, [line]), "<***>", `${value} of ${line}`);
+        for (const word of kept)
+            assert.equal(maskSecrets(`<${word}>`, [line]), `<${word}>`, `${word} of ${line}`);
+        const read = { ...loaded(line), dotenv };
+        if (!dotenvOnly)
+            assert.notEqual(read.node + read.shell, "", `${line}: neither node nor sh read it`);
+        for (const [by, value] of Object.entries(read)) {
+            const masked = maskSecrets(`<${value}>`, [line]);
+            for (const part of value.split(/\r?\n/).map((p) => p.trim()))
+                if (part.length >= 4)
+                    assert.equal(masked.includes(part), false, `${line} read by ${by}: ${masked}`);
+        }
+    }
+    for (const line of ENV_SETTINGS) {
+        const read = loaded(line);
+        for (const value of [read.node, read.shell].filter(Boolean))
+            assert.equal(maskSecrets(`<${value}>`, [line]), `<${value}>`, line);
+    }
 });
 
 test("webhooks keep their address sealed and post a job's end in their format", async () => {

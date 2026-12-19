@@ -7,6 +7,7 @@ import { createConnection, type RowDataPacket } from "mysql2/promise";
 import { connectionOptions, parseDatabaseUrl } from "../src/db/mysql.ts";
 import { must } from "../src/proc.ts";
 import { Store } from "../src/store.ts";
+import { webhooksSent } from "../src/webhooks.ts";
 
 process.env.GIT_AUTHOR_NAME = process.env.GIT_COMMITTER_NAME = "OLIMP test";
 process.env.GIT_AUTHOR_EMAIL = process.env.GIT_COMMITTER_EMAIL = "test@olimp.invalid";
@@ -76,6 +77,8 @@ async function dropTables(url: string): Promise<void> {
 // alone and in any order. The shared one is also emptied first, after a run that was cut short.
 if (sharedDatabase) before(() => dropTables(mysqlUrl as string));
 afterEach(async () => {
+    // A job's last step sends its webhooks without waiting, and they read the store.
+    await webhooksSent();
     for (const store of opened.splice(0)) await store.close();
     if (sharedDatabase) await dropTables(mysqlUrl as string);
     for (const url of databases.values()) await dropDatabase(url);

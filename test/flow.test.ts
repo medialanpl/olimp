@@ -760,7 +760,7 @@ test("the worker runs tasks of one repository in parallel, up to the limit, each
             await new Promise((resolve) => setTimeout(resolve, 50));
         }
     } finally {
-        stop();
+        await stop();
         delete process.env.FLOW_SYNC;
     }
     for (const task of tasks) {
@@ -768,6 +768,50 @@ test("the worker runs tasks of one repository in parallel, up to the limit, each
         assert.equal(done?.status, "done", done?.error ?? "");
         assert.ok(done?.prUrl);
     }
+});
+
+test("a stopped worker reads no more of the queue and settles once its jobs and their webhooks are done", async () => {
+    const { cfg, store } = await setup("sleep 0.3; echo x > STOP.md; echo ok");
+    const task = await store.createTask({ repo: "demo", title: "One", body: "" });
+    await store.createTask({ repo: "demo", title: "Queued", body: "" });
+    let reads = 0;
+    const nextJob = store.nextJob.bind(store);
+    store.nextJob = (...args) => {
+        reads++;
+        return nextJob(...args);
+    };
+    const notified: string[] = [];
+    const webhooks = store.webhooks.bind(store);
+    store.webhooks = (repo) => {
+        notified.push(repo);
+        return webhooks(repo);
+    };
+    // The tick after the first job waits on the memory check while the worker stops.
+    let checking: () => void = () => {};
+    const checked = new Promise<void>((resolve) => {
+        checking = resolve;
+    });
+    let release: () => void = () => {};
+    const released = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    const free = async () => {
+        checking();
+        await released;
+        return Number.POSITIVE_INFINITY;
+    };
+    const stop = startWorker(store, { ...cfg, maxParallel: 2 }, 20, free);
+    await checked;
+    const stopping = stop();
+    const readsAtStop = reads;
+    release();
+    await stopping;
+    assert.equal(reads, readsAtStop, "the queue was read after the stop");
+    const done = await store.task(task.id);
+    assert.equal(done?.status, "done", done?.error ?? "");
+    assert.deepEqual(notified, ["demo"], "its webhooks were looked up before the stop settled");
+    const left = await store.tasks();
+    assert.equal(left.find((t) => t.title === "Queued")?.status, "queued");
 });
 
 test("a job waits for a busy folder without git and for an earlier task of its thread", () => {
@@ -1318,6 +1362,49 @@ test("a project's worktree scripts get its secrets, and a failing one stores its
         /^worktree setup script Env failed \(code 2\): bad env: \*\*\*\n\*\*\*$/,
     );
     assert.equal(existsSync(join(home, "worktrees", broken.id)), false);
+});
+
+test("what an app loads from a secret .env stays masked in a worktree script and a check", async () => {
+    // A long number is no setting, and dotenv turns a double-quoted `\n` into a new line.
+    const envFile =
+        "PORT=3000\nDB_PIN=84736251\n" +
+        String.raw`PRIVATE_KEY="-----BEGIN KEY-----\nMIIE-s3cr3t-body\n-----END KEY-----"` +
+        "\n";
+    const leaks = ["84736251", "MIIE-s3cr3t-body"];
+    const print =
+        "printf '%s' \"$APP_ENV_LOCAL\" > .env.app; node --env-file=.env.app -e " +
+        "'console.error(process.env.PORT, process.env.DB_PIN); console.error(process.env.PRIVATE_KEY)'";
+    const shown = "3000 ***\n***";
+
+    const { cfg, store } = await setup("echo change > CHANGED.md");
+    await setSecret(store, cfg, "demo", "APP_ENV_LOCAL", envFile);
+    await store.setRepoSettings("demo", {
+        ...removing(),
+        worktreeScripts: {
+            afterCreate: [{ name: "Env", command: `${print}; exit 2`, timeoutSeconds: null }],
+            beforeRemove: [],
+        },
+    });
+    const task = await store.createTask({ repo: "demo", title: "Leak", body: "" });
+    await runTask(store, cfg, task);
+    const failed = await store.task(task.id);
+    assert.equal(failed?.status, "failed");
+    for (const leak of leaks) assert.equal(JSON.stringify(failed).includes(leak), false, leak);
+    assert.equal(failed?.error, `worktree setup script Env failed (code 2): ${shown}`);
+
+    const run = await setupRun({
+        nodes: withStart(
+            { id: "tests", type: "check", command: print },
+            { id: "done", type: "end", status: "success" },
+        ),
+        edges: edges(["start.next", "tests"], ["tests.pass", "done"]),
+    });
+    await setSecret(run.store, run.cfg, "demo", "APP_ENV_LOCAL", envFile);
+    await runWorkflow(run.store, run.cfg, run.queued);
+    const done = await again(run.store, run.queued.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    for (const leak of leaks) assert.equal(JSON.stringify(done).includes(leak), false, leak);
+    assert.equal(done.steps[0]?.log, shown);
 });
 
 test("a prompt longer than a command line goes to Claude on stdin, and fails another agent by name", async () => {
@@ -1873,6 +1960,49 @@ test("a check that fails loops back through a loop node until it passes or the l
     );
     assert.match(failed.error ?? "", /^step tests: `echo nope; exit 2` exited 2/);
     assert.equal(failed.state?.transitions.at(-1)?.to, "gave-up");
+});
+
+test("a check gets the project's secrets and stores what it prints with their values masked", async () => {
+    const graph = (command: string) => ({
+        nodes: withStart(
+            { id: "tests", type: "check", command },
+            { id: "done", type: "end", status: "success" },
+        ),
+        edges: edges(["start.next", "tests"], ["tests.pass", "done"]),
+    });
+    const envFile = 'DATABASE_URL="postgres://dev"\nAUTH_SECRET=s3cr3t-auth\n';
+    const leaks = ["tok-123456", "s3cr3t-auth", "postgres://dev"];
+    const run = async (command: string) => {
+        const { cfg, store, queued } = await setupRun(graph(command));
+        await setSecret(store, cfg, "demo", "API_TOKEN", "tok-123456");
+        await setSecret(store, cfg, "demo", "APP_ENV_LOCAL", envFile);
+        await runWorkflow(store, cfg, queued);
+        const finished = await again(store, queued.id);
+        const shown = JSON.stringify(finished);
+        for (const leak of leaks) assert.equal(shown.includes(leak), false, leak);
+        return finished;
+    };
+
+    const passed = await run('echo "token $API_TOKEN"; grep AUTH <<EOF >&2\n$APP_ENV_LOCAL\nEOF');
+    assert.equal(passed.status, "done", passed.error ?? "");
+    assert.equal(passed.steps[0]?.log, "token ***\n***");
+    assert.equal(passed.state?.outputs.tests?.output, "token ***\n***");
+
+    const failed = await run('echo "env: $APP_ENV_LOCAL" >&2; exit 3');
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.steps[0]?.log, "env: ***\n***");
+    assert.match(
+        failed.error ?? "",
+        /^step tests: `echo "env: \$APP_ENV_LOCAL" >&2; exit 3` exited 3/,
+    );
+
+    // A program that loads the file prints only a value of it.
+    const loaded = await run(
+        "printf '%s' \"$APP_ENV_LOCAL\" > .env.check; set -a; . ./.env.check; " +
+            'echo "connecting to $DATABASE_URL as $AUTH_SECRET"',
+    );
+    assert.equal(loaded.status, "done", loaded.error ?? "");
+    assert.equal(loaded.steps[0]?.log, "connecting to *** as ***");
 });
 
 test("a failed run resumes at its failed step, in its kept worktree or one made again from its branch", async () => {

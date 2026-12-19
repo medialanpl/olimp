@@ -44,7 +44,7 @@ import { type Pull, postReview, pullOf } from "./reviews.ts";
 import type { Store, Task, TaskStatus } from "./store.ts";
 import { threadBranch } from "./thread-branch.ts";
 import { totalUsage } from "./trace.ts";
-import { notifyJob } from "./webhooks.ts";
+import { notifyJob, webhooksSent } from "./webhooks.ts";
 import { runWorkflow, settleParent } from "./workflow-runner.ts";
 import {
     branchOf,
@@ -468,22 +468,25 @@ export const waits = (taken: Taken[], job: Taken) =>
 
 // Up to cfg.maxParallel jobs at once, oldest first, skipping the ones that wait. Beside running jobs
 // another starts only while memory allows: an agent's builds and dev servers take gigabytes.
+// The function it returns stops it: no job starts and the queue is not read after it, and its
+// promise settles once the tick under way, the jobs it started and their webhooks are done, so
+// the store can close.
 export function startWorker(
     store: Store,
     cfg: Config,
     intervalMs = 2000,
     free = headroom,
-): () => void {
+): () => Promise<void> {
     const taken = new Map<string, Taken>();
+    const working = new Set<Promise<void>>();
     let busy = false;
     let short = false;
-    const timer = setInterval(async () => {
-        if (busy || paused) return;
-        // Set before the first await, so the next tick cannot take the same job meanwhile.
-        busy = true;
+    let stopped = false;
+    let ticking: Promise<void> | null = null;
+    const tick = async () => {
         const waiting: string[] = [];
         try {
-            while (taken.size < cfg.maxParallel && !paused) {
+            while (taken.size < cfg.maxParallel && !paused && !stopped) {
                 if (taken.size > 0) {
                     const left = await free();
                     if (left < cfg.minFreeBytes) {
@@ -496,6 +499,7 @@ export function startWorker(
                     }
                 }
                 short = false;
+                if (stopped) return;
                 const jobs = [...taken.values()];
                 const job = await store.nextJob({
                     ids: [...taken.keys(), ...waiting],
@@ -526,16 +530,38 @@ export function startWorker(
                     waiting.push(id);
                     continue;
                 }
+                // Stopped while it read the queue: the job stays queued for the next start.
+                if (stopped) return;
                 taken.set(id, next);
                 const work =
                     job.kind === "task"
                         ? runTask(store, cfg, job.task)
                         : runWorkflow(store, cfg, job.run);
-                void work.finally(() => taken.delete(id));
+                working.add(work);
+                void work.finally(() => {
+                    taken.delete(id);
+                    working.delete(work);
+                });
             }
         } finally {
             busy = false;
         }
+    };
+    const timer = setInterval(() => {
+        if (busy || paused || stopped) return;
+        // Set before the first await, so the next tick cannot take the same job meanwhile.
+        busy = true;
+        const run = tick();
+        ticking = run;
+        void run.finally(() => {
+            if (ticking === run) ticking = null;
+        });
     }, intervalMs);
-    return () => clearInterval(timer);
+    return async () => {
+        stopped = true;
+        clearInterval(timer);
+        await Promise.allSettled([ticking, ...working]);
+        // A job's last step sends its webhooks without waiting for them.
+        await webhooksSent();
+    };
 }
