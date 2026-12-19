@@ -109,6 +109,7 @@
         "notResumable": "Workflow run {run} cannot be resumed: it is {status}, and only a run whose last step failed goes on from that step.",
         "threadBusy": "Workflow run {run} of this thread is still {status}: continue once it has finished.",
         "threadScratch": "Run {run} of this thread works in a scratch folder, which a thread keeps, and the workflow now has node {node}, which needs the repository: start a new run instead.",
+        "threadGone": "Run {run} of this thread worked in a scratch folder, removed {days} days after its run ended, so the thread cannot go on: start a new run instead.",
         "invalidAnswer": "A gate takes the answer approve or reject, not {answer}.",
         "imageNotFound": "The folder of workflow run {run} has no image {path}: a PNG, JPEG, GIF or WebP file of up to {max} MB."
     },

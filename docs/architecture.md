@@ -903,7 +903,10 @@ A run (`runWorkflow` in `src/workflow-runner.ts`):
    keeps its `.olimp-out/` in `OLIMP_HOME/outputs/`, removes `.olimp/`, stamps the folder's mtime
    and sweeps the folders that ended more than `SCRATCH_KEEP_DAYS` ago and are neither active,
    parked nor of a waiting run; it never touches the worktrees `keepWorktrees` counts. A failed
-   run's resume needs its folder (`reopenWorktree` refuses once it is gone). Its sub-runs start
+   run's resume needs its folder (`reopenWorktree` refuses once it is gone), and so does a
+   thread's continuation (`continueThread`). The sweep skips a folder it cannot read or remove
+   and logs it; releasing a scratch folder never throws, so a run's `finally` always gives its
+   slot back. Its sub-runs start
    from the default branch.
 3. From the start node `advance` follows the port a node left by to the next node that does work,
    counting loop visits on the way (`repeat` while the count is within `max`, then `exhausted`;

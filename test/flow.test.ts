@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
     appendFileSync,
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -2326,7 +2327,7 @@ test("a code thread turned scratch goes on in its worktree, with its branch and 
         repo: "demo",
         definition: parseDefinition({ ...chain(step("extend", "Extend")), workspace: "scratch" }),
     });
-    const next = await continueThread(store, done, "More", null);
+    const next = await continueThread(store, cfg, done, "More", null);
     assert.equal(next.definition.workspace, undefined);
     await runWorkflow(store, cfg, next);
     const continued = await again(store, next.id);
@@ -2358,7 +2359,7 @@ test("a scratch thread turned code goes on in its folder, without a branch or pu
         repo: "demo",
         definition: parseDefinition(chain(step("extend", "Extend"))),
     });
-    const next = await continueThread(store, done, "More", null);
+    const next = await continueThread(store, cfg, done, "More", null);
     assert.equal(next.definition.workspace, "scratch");
     await runWorkflow(store, cfg, next);
     const continued = await again(store, next.id);
@@ -2378,12 +2379,79 @@ test("a scratch thread turned code goes on in its folder, without a branch or pu
             chain(step("extend", "Extend"), { id: "pr", type: "github.draft-pr" }),
         ),
     });
-    await assert.rejects(continueThread(store, continued, "Ship it", null), (error: unknown) => {
+    await assert.rejects(
+        continueThread(store, cfg, continued, "Ship it", null),
+        (error: unknown) => {
+            assert.ok(error instanceof HttpError);
+            assert.equal(error.code, "run.threadScratch");
+            assert.deepEqual(error.params, { run: next.id, node: "pr" });
+            return true;
+        },
+    );
+});
+
+// Root removes a read-only directory anyway, so there the folder is not stuck.
+test("a scratch folder the sweep cannot remove is skipped, and the run still ends", {
+    skip: process.getuid?.() === 0 ? "root ignores the directory's permissions" : false,
+}, async () => {
+    const { cfg, store, home } = await setup(stepAgent);
+    const scratch = join(home, "scratch");
+    const month = Date.now() + 30 * 86_400_000;
+    const old = new Date(Date.now() - 30 * 86_400_000);
+    // Another run's old folder holding a file in a directory nobody may write: EACCES on removal.
+    const stuck = join(scratch, "aaaaaaaaaaaa");
+    const locked = join(stuck, "locked");
+    mkdirSync(locked, { recursive: true });
+    writeFileSync(join(locked, "file"), "x");
+    chmodSync(locked, 0o555);
+    utimesSync(stuck, old, old);
+    const loose = join(scratch, "bbbbbbbbbbbb");
+    mkdirSync(loose);
+    utimesSync(loose, old, old);
+    const logged = mock.method(console, "error", () => {});
+    try {
+        const workflow = await store.createWorkflow({
+            name: "Notes",
+            repo: "demo",
+            definition: parseDefinition({ ...chain(step("work", "Edit")), workspace: "scratch" }),
+        });
+        const queued = await store.createRun(workflow);
+        await runWorkflow(store, cfg, queued);
+        const done = await again(store, queued.id);
+        assert.equal(done.status, "done", done.error ?? "");
+        assert.equal(isActive(queued.id), false);
+        // The sweep at its end went past the stuck folder and removed the other old one.
+        assert.ok(existsSync(join(locked, "file")));
+        assert.equal(existsSync(loose), false);
+        assert.ok(logged.mock.calls.some((c) => String(c.arguments[0]).includes(stuck)));
+        assert.deepEqual(await sweepScratch(store, scratch, month), [queued.id]);
+    } finally {
+        logged.mock.restore();
+        chmodSync(locked, 0o755);
+    }
+});
+
+test("a scratch thread whose folder its retention removed cannot be continued", async () => {
+    const { cfg, store, home } = await setup(stepAgent);
+    const workflow = await store.createWorkflow({
+        name: "Notes",
+        repo: "demo",
+        definition: parseDefinition({ ...chain(step("work", "Edit")), workspace: "scratch" }),
+    });
+    const first = await store.createRun(workflow);
+    await runWorkflow(store, cfg, first);
+    const done = await again(store, first.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    const scratch = join(home, "scratch");
+    assert.deepEqual(await sweepScratch(store, scratch, Date.now() + 8 * 86_400_000), [first.id]);
+    await assert.rejects(continueThread(store, cfg, done, "More", null), (error: unknown) => {
         assert.ok(error instanceof HttpError);
-        assert.equal(error.code, "run.threadScratch");
-        assert.deepEqual(error.params, { run: next.id, node: "pr" });
+        assert.equal(error.status, 409);
+        assert.equal(error.code, "run.threadGone");
+        assert.deepEqual(error.params, { run: first.id, days: 7 });
         return true;
     });
+    assert.equal((await store.threadRuns(first.id)).length, 1);
 });
 
 test("a question that nobody answers in time leaves by its timeout port", async () => {

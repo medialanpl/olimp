@@ -14,7 +14,7 @@ import { ensureClone, inClone, isGitFolder, pushRemote, repoDir } from "./clones
 import type { Config } from "./config.ts";
 import { folderFile } from "./folder-files.ts";
 import { HttpError } from "./http.ts";
-import { isActive } from "./jobs.ts";
+import { isActive, message } from "./jobs.ts";
 import { RUN_IMAGE_MAX, SCRATCH_KEEP_DAYS, SCRIPT_TIMEOUT_DEFAULT_S } from "./limits.ts";
 import { archiveOutputs, SHOWN_DIR } from "./outputs.ts";
 import { must, run } from "./proc.ts";
@@ -458,13 +458,23 @@ async function releaseScratch(
     w: Worktree,
     folder: string,
 ) {
-    await archiveOutputs(cfg.home, w.repo.id, folder, w.tree);
-    rmSync(join(w.tree, OLIMP_DIR), { recursive: true, force: true });
-    if (existsSync(w.tree)) {
-        const now = new Date();
-        utimesSync(w.tree, now, now);
+    // It runs from a run's `finally`: a file it cannot remove or stamp is logged, never thrown,
+    // so the run still ends and gives its slot back.
+    try {
+        await archiveOutputs(cfg.home, w.repo.id, folder, w.tree);
+        rmSync(join(w.tree, OLIMP_DIR), { recursive: true, force: true });
+        if (existsSync(w.tree)) {
+            const now = new Date();
+            utimesSync(w.tree, now, now);
+        }
+    } catch (error) {
+        console.error(`scratch folder ${w.tree}: ${message(error)}`);
     }
-    await sweepScratch(store, dirname(w.tree));
+    try {
+        await sweepScratch(store, dirname(w.tree));
+    } catch (error) {
+        console.error(`scratch folders in ${dirname(w.tree)}: ${message(error)}`);
+    }
 }
 
 // Removes the scratch folders that ended more than SCRATCH_KEEP_DAYS ago, but never one of a run
@@ -481,10 +491,15 @@ export async function sweepScratch(store: Store, dir: string, now = Date.now()):
         if (!entry.isDirectory() || scratchHeld.has(name) || isActive(name) || open.has(name))
             continue;
         const path = join(dir, name);
-        if (now - statSync(path).mtimeMs < SCRATCH_KEEP_MS) continue;
-        closeTerminalsIn(path);
-        rmSync(path, { recursive: true, force: true });
-        gone.push(name);
+        // One folder that cannot be read or removed (EACCES, EBUSY) is skipped, not the sweep.
+        try {
+            if (now - statSync(path).mtimeMs < SCRATCH_KEEP_MS) continue;
+            closeTerminalsIn(path);
+            rmSync(path, { recursive: true, force: true });
+            gone.push(name);
+        } catch (error) {
+            console.error(`scratch folder ${path} kept: ${message(error)}`);
+        }
     }
     return gone;
 }
@@ -499,7 +514,11 @@ export function touchScratch(
     const folder = join(scratchDir(cfg), runFolder(run));
     if (!existsSync(folder)) return;
     const now = new Date();
-    utimesSync(folder, now, now);
+    try {
+        utimesSync(folder, now, now);
+    } catch (error) {
+        console.error(`scratch folder ${folder}: ${message(error)}`);
+    }
 }
 
 // Where a run works: its scratch folder or its worktree, null once it is gone.

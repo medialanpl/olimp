@@ -1,9 +1,12 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { projectAgent, runAgent, threadBlock } from "./agent-step.ts";
 import { resumes } from "./agents.ts";
 import type { Config } from "./config.ts";
 import { labelPr } from "./github.ts";
 import { HttpError } from "./http.ts";
 import { cancelRunning, checkCancelled, claim, finalStatus, message, parked } from "./jobs.ts";
+import { SCRATCH_KEEP_DAYS } from "./limits.ts";
 import { must } from "./proc.ts";
 import { projectEnv } from "./project.ts";
 import { openPullRequest, requestedBy } from "./pull-requests.ts";
@@ -65,6 +68,7 @@ import {
     releaseWorktree,
     reopenWorktree,
     runFolder,
+    scratchDir,
     setUp,
     touchScratch,
     type Worktree,
@@ -748,7 +752,10 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
                     { tree: w.tree, git: w.commits, checkOwned: state.checkOwned ?? {} },
                     `olimp: ${wr.name}, end of run`,
                 ).catch((error) => console.error(`run ${wr.id}: autosave ${error}`));
-            await releaseWorktree(store, cfg, w, { folder, since: started });
+            // A folder that cannot be cleaned up must not keep the run's slot or the process.
+            await releaseWorktree(store, cfg, w, { folder, since: started }).catch((error) =>
+                console.error(`run ${wr.id}: releasing its folder: ${message(error)}`),
+            );
         }
         // A parked run's folder stays protected as a waiting run's.
         release();
@@ -835,6 +842,7 @@ export async function settleParent(
 // files are in that folder (or on its branch), so a changed setting applies to new threads only.
 export async function continueThread(
     store: Store,
+    cfg: Pick<Config, "home">,
     found: WorkflowRun,
     input: string,
     author: string | null,
@@ -846,6 +854,10 @@ export async function continueThread(
     const workflow = await store.workflow(found.workflow);
     const current = workflow?.repo === found.repo ? workflow : { ...found, id: found.workflow };
     const scratch = isScratch(last.definition);
+    // A scratch thread's files are only in its folder: once its retention removed it, nothing is
+    // left to go on from, as for a resume.
+    if (scratch && !existsSync(join(scratchDir(cfg), thread)))
+        throw new HttpError(409, "run.threadGone", { run: last.id, days: SCRATCH_KEEP_DAYS });
     const definition = withWorkspace(current.definition, scratch);
     const misfit = scratch
         ? graphIssues(definition).find((issue) => issue.code.startsWith("scratch"))

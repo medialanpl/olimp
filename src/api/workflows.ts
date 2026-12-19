@@ -236,7 +236,7 @@ export async function workflowsRoute(
             return [200, await store.threadRuns(found.thread ?? found.id)];
         if (action === "continue" && method === "POST") {
             const input = text((await readJson(req)).input, "input", TASK_BODY_MAX);
-            return [201, await continueThread(store, found, input, author)];
+            return [201, await continueThread(store, cfg, found, input, author)];
         }
         if (action === "resume" && method === "POST") {
             if (!(await resumeFailedRun(store, found, cfg)))
