@@ -12,6 +12,7 @@ import { registerProjectSettingsTools } from "./mcp/project-settings.ts";
 import { registerProjectTools } from "./mcp/projects.ts";
 import type { Call } from "./mcp/shared.ts";
 import { registerSkillTools } from "./mcp/skills.ts";
+import { registerSpaceTools } from "./mcp/spaces.ts";
 import { registerSystemTools } from "./mcp/system.ts";
 import { registerTaskTools } from "./mcp/tasks.ts";
 import { registerUserTools } from "./mcp/users.ts";
@@ -125,6 +126,7 @@ async function record() {
                 ),
         ],
         ["Automations", () => registerAutomationTools(server, call)],
+        ["Workspaces", () => registerSpaceTools(server, call)],
         ["Managers", () => registerManagerTools(server, call)],
         ["Memory", () => registerMemoryTools(server, call)],
         ["Skills", () => registerSkillTools(server, call)],

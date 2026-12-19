@@ -16,12 +16,10 @@ import type {
     CostRow,
     Credentials,
     EventSource,
+    Goal,
+    GoalMemoryEntry,
+    GoalState,
     JobKind,
-    Manager,
-    ManagerCard,
-    ManagerMessage,
-    ManagerQuestion,
-    ManagerTurnKind,
     MemoryKind,
     MemoryPage,
     MemorySection,
@@ -41,6 +39,11 @@ import type {
     Session,
     SessionPatch,
     SkillSource,
+    Space,
+    SpaceCard,
+    SpaceMessage,
+    SpaceQuestion,
+    SpaceTurnKind,
     Step,
     Task,
     TaskPatch,
@@ -629,11 +632,9 @@ const parsed = <T>(value: string | null, fallback: T): T => {
     }
 };
 
-export const toManager = (r: Row): Manager => ({
+export const toSpace = (r: Row): Space => ({
     id: r.id as string,
     name: r.name as string,
-    character: r.character as string,
-    goal: r.goal as string,
     instructions: r.instructions as string,
     projects: parsed(r.projects, []),
     cadence: Number(r.cadence),
@@ -648,22 +649,49 @@ export const toManager = (r: Row): Manager => ({
     checkedAt: r.checked_at ?? null,
     turn:
         r.turn_kind && r.turn_started_at
-            ? { kind: r.turn_kind as ManagerTurnKind, startedAt: r.turn_started_at }
+            ? {
+                  kind: r.turn_kind as SpaceTurnKind,
+                  goal: r.turn_goal ?? null,
+                  startedAt: r.turn_started_at,
+              }
             : null,
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
 });
 
-export const toManagerMessage = (r: Row): ManagerMessage => ({
+export const toGoal = (r: Row): Goal => ({
+    id: r.id as string,
+    space: r.space as string,
+    title: r.title as string,
+    purpose: r.purpose as string,
+    instructions: r.instructions as string,
+    character: r.character as string,
+    state: r.state as GoalState,
+    sessionId: r.session_id ?? null,
+    stateChangedAt: r.state_changed_at ?? null,
+    createdAt: r.created_at as string,
+    updatedAt: r.updated_at as string,
+});
+
+export const toGoalMemory = (r: Row): GoalMemoryEntry => ({
+    key: r.key as string,
+    text: r.text as string,
+    author: r.author ?? null,
+    byAgent: Number(r.by_agent) === 1,
+    updatedAt: r.updated_at as string,
+});
+
+export const toSpaceMessage = (r: Row): SpaceMessage => ({
     seq: Number(r.seq),
     id: r.id as string,
-    manager: r.manager as string,
-    role: r.role as ManagerMessage["role"],
+    space: r.space as string,
+    goal: r.goal ?? null,
+    role: r.role as SpaceMessage["role"],
     text: r.text as string,
-    notice: (r.notice ?? null) as ManagerMessage["notice"],
+    notice: (r.notice ?? null) as SpaceMessage["notice"],
     ref: r.ref ?? null,
     author: r.author ?? null,
-    status: (r.status ?? null) as ManagerMessage["status"],
+    status: (r.status ?? null) as SpaceMessage["status"],
     costUsd: num(r.cost_usd),
     inputTokens: num(r.input_tokens),
     outputTokens: num(r.output_tokens),
@@ -672,10 +700,11 @@ export const toManagerMessage = (r: Row): ManagerMessage => ({
     createdAt: r.created_at as string,
 });
 
-export const toManagerCard = (r: Row): ManagerCard => ({
+export const toSpaceCard = (r: Row): SpaceCard => ({
     id: r.id as string,
-    manager: r.manager as string,
-    kind: r.kind as ManagerCard["kind"],
+    space: r.space as string,
+    goal: r.goal ?? null,
+    kind: r.kind as SpaceCard["kind"],
     repo: r.repo as string,
     target: r.target as string,
     title: r.title as string,
@@ -683,20 +712,21 @@ export const toManagerCard = (r: Row): ManagerCard => ({
     number: num(r.number),
     url: r.url ?? null,
     sha: r.sha ?? null,
-    method: (r.method ?? null) as ManagerCard["method"],
+    method: (r.method ?? null) as SpaceCard["method"],
     automation: r.automation ?? null,
     version: r.version ?? null,
-    status: r.status as ManagerCard["status"],
-    closed: (r.closed ?? null) as ManagerCard["closed"],
+    status: r.status as SpaceCard["status"],
+    closed: (r.closed ?? null) as SpaceCard["closed"],
     error: r.error ?? null,
     decidedBy: r.decided_by ?? null,
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
 });
 
-export const toManagerQuestion = (r: Row): ManagerQuestion => ({
+export const toSpaceQuestion = (r: Row): SpaceQuestion => ({
     id: r.id as string,
-    manager: r.manager as string,
+    space: r.space as string,
+    goal: r.goal ?? null,
     question: r.question as string,
     options: parsed(r.options, []),
     answer: r.answer ?? null,

@@ -1,11 +1,12 @@
 import type {
     AgentEvent,
+    ChatScope,
+    Goal,
     JobKind,
-    Manager,
-    ManagerCard,
-    ManagerQuestion,
     Reference,
     RunSummary,
+    Space,
+    SpaceCard,
     Store,
     Task,
 } from "./store.ts";
@@ -21,9 +22,40 @@ export type BusEvent =
     // A project's Now page may have changed (GET /api/repos/:repo/now tells how); `user` when
     // only that account's view changed ("" is the installation without accounts).
     | { type: "now"; repo: string; user?: string }
-    // A manager's chat, cards, questions or turn changed (`what`), for its owner ("" without
-    // accounts) to read again through the API; it carries no content, since every stream gets it.
+    // A space, one of its goals (`goal`, null for the space or its own chat) or what is in them
+    // changed (`what`), for its owner ("" without accounts) to read again through the API; it
+    // carries no content, since every stream gets it.
+    | { type: "space"; id: string; goal: string | null; user: string; what: SpaceChange }
+    // The same for /api/managers, which shows every goal as a manager (`id` is the goal's): a
+    // change in the space's own chat or settings is one of each of its goals.
     | { type: "manager"; id: string; user: string; what: ManagerChange };
+
+export type SpaceChange =
+    | "space"
+    | "deleted"
+    | "goal"
+    | "goalDeleted"
+    | "turn"
+    | "messages"
+    | "cards"
+    | "questions"
+    | "tasks"
+    | "memory"
+    | "automations";
+
+const AS_MANAGER: Record<SpaceChange, ManagerChange> = {
+    space: "manager",
+    deleted: "deleted",
+    goal: "manager",
+    goalDeleted: "deleted",
+    turn: "turn",
+    messages: "messages",
+    cards: "cards",
+    questions: "questions",
+    tasks: "tasks",
+    memory: "manager",
+    automations: "manager",
+};
 
 export type ManagerChange =
     | "manager"
@@ -92,10 +124,28 @@ export function publishing(store: Store, bus: EventBus): Store {
         const found = kind === "task" ? await store.task(id) : await store.run(id);
         if (found) bus.publish({ type: "now", repo: found.repo, user });
     };
-    const manager = async (id: string, what: ManagerChange) => {
-        const found = await store.manager(id);
-        if (found) bus.publish({ type: "manager", id, user: found.author ?? "", what });
+    // `goals` are those a manager event goes to, when not just `goal` (or every goal of the
+    // space, for a change of the space or its own chat).
+    const space = async (
+        id: string,
+        goal: string | null,
+        what: SpaceChange,
+        found?: Space,
+        goals?: Goal[],
+    ) => {
+        const known = found ?? (await store.space(id));
+        if (!known) return;
+        const user = known.author ?? "";
+        bus.publish({ type: "space", id, goal, user, what });
+        const ids = goal ? [goal] : (goals ?? (await store.goals(id))).map((g) => g.id);
+        for (const one of ids)
+            bus.publish({ type: "manager", id: one, user, what: AS_MANAGER[what] });
     };
+    const ofGoal = async (id: string, what: SpaceChange) => {
+        const found = await store.goal(id);
+        if (found) await space(found.space, found.id, what);
+    };
+    const scopeGoal = (scope: unknown) => (scope as ChatScope | undefined)?.goal ?? null;
     const job = (kind: JobKind, id: string) => (kind === "task" ? task(id) : run(id));
     const created = (result: unknown) => {
         if (!result || typeof result !== "object") return;
@@ -122,30 +172,39 @@ export function publishing(store: Store, bus: EventBus): Store {
         markRead: ([user, kind, id]) => reader(user as string, kind as JobKind, id as string),
         markNow: ([user, repo]) =>
             bus.publish({ type: "now", repo: repo as string, user: user as string }),
-        createManager: (_, result) => manager((result as Manager).id, "manager"),
-        updateManager: ([id]) => manager(id as string, "manager"),
-        deleteManager: ([id], result) => {
-            const deleted = result as Manager | undefined;
-            if (deleted)
-                bus.publish({
-                    type: "manager",
-                    id: id as string,
-                    user: deleted.author ?? "",
-                    what: "deleted",
-                });
+        createSpace: (_, result) => space((result as Space).id, null, "space"),
+        updateSpace: ([id]) => space(id as string, null, "space"),
+        deleteSpace: ([id], result) => {
+            const deleted = result as (Space & { goals: Goal[] }) | undefined;
+            if (deleted) return space(id as string, null, "deleted", deleted, deleted.goals);
         },
-        setManagerTurn: ([id]) => manager(id as string, "turn"),
-        addManagerMessage: ([id]) => manager(id as string, "messages"),
-        takeManagerMessages: ([id]) => manager(id as string, "messages"),
-        proposeManagerCard: ([id]) => manager(id as string, "cards"),
-        moveManagerCard: (_, result) => result && manager((result as ManagerCard).manager, "cards"),
-        addManagerQuestion: ([id]) => manager(id as string, "questions"),
-        answerManagerQuestion: async ([question], done) => {
-            const found = done ? await store.managerQuestion(question as string) : undefined;
-            if (found) await manager((found as ManagerQuestion).manager, "questions");
+        setSpaceTurn: ([id]) => space(id as string, null, "turn"),
+        addSpaceMessage: ([id, goal]) => space(id as string, goal as string | null, "messages"),
+        takeSpaceMessages: ([id, scope]) => space(id as string, scopeGoal(scope), "messages"),
+        proposeSpaceCard: ([id, goal]) => space(id as string, goal as string | null, "cards"),
+        moveSpaceCard: (_, result) => {
+            const card = result as SpaceCard | undefined;
+            if (card) return space(card.space, card.goal, "cards");
         },
-        trackManagerTask: ([id]) => manager(id as string, "tasks"),
-        untrackManagerTask: ([id], done) => done && manager(id as string, "tasks"),
+        addSpaceQuestion: ([id, goal]) => space(id as string, goal as string | null, "questions"),
+        answerSpaceQuestion: async ([question], done) => {
+            const found = done ? await store.spaceQuestion(question as string) : undefined;
+            if (found) await space(found.space, found.goal, "questions");
+        },
+        trackSpaceTask: ([id, , , goal]) =>
+            space(id as string, (goal as string | null | undefined) ?? null, "tasks"),
+        untrackSpaceTask: ([id], done) => done && space(id as string, null, "tasks"),
+        createGoal: ([id], result) => space(id as string, (result as Goal).id, "goal"),
+        updateGoal: ([id]) => ofGoal(id as string, "goal"),
+        setGoalState: ([id], result) => result && ofGoal(id as string, "goal"),
+        deleteGoal: (_, result) => {
+            const deleted = result as Goal | undefined;
+            if (deleted) return space(deleted.space, deleted.id, "goalDeleted");
+        },
+        setGoalMemory: ([id], result) => result && ofGoal(id as string, "memory"),
+        deleteGoalMemory: ([id], done) => done && ofGoal(id as string, "memory"),
+        linkGoalAutomation: ([id, goal]) => space(id as string, goal as string, "automations"),
+        unlinkGoalAutomation: ([goal], done) => done && ofGoal(goal as string, "automations"),
         unmarkNow: ([user, repo], done) => {
             if (done) bus.publish({ type: "now", repo: repo as string, user: user as string });
         },

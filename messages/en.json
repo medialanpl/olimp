@@ -215,6 +215,21 @@
         "turnTasksLimit": "One turn of a manager starts or continues at most {max} tasks.",
         "mergeNeedsAdmin": "Only an admin merges in OLIMP and this manager's owner is not one: say in the chat that the pull request is ready, or ask with a question."
     },
+    "space": {
+        "notFound": "Workspace {space} does not exist."
+    },
+    "goal": {
+        "notFound": "Goal {goal} does not exist in this workspace.",
+        "notOpen": "Goal {goal} is {state}: only an open goal takes messages and new work. Open it again first.",
+        "invalidState": "state: expected one of {states}.",
+        "invalidKey": "key: use 1 to 64 lowercase letters, digits or -, starting with a letter or digit.",
+        "required": "goal: name the goal this is for, by its id.",
+        "memoryFull": "A goal keeps at most {max} entries in its memory: drop one first.",
+        "memoryNotFound": "The goal's memory has no entry {key}.",
+        "outsideSpace": "Project {repo} is not one of this workspace's.",
+        "taskNotFiled": "Task {task} is not filed under this goal.",
+        "automationNotLinked": "Automation {automation} does not serve this goal."
+    },
     "integration": {
         "invalidName": "name: use 1 to {max} letters, digits, _ or -.",
         "invalidKind": "kind: expected stdio (command, args, env) or http (url, headers).",

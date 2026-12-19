@@ -6,7 +6,7 @@ import { dispatchRoute } from "./api/dispatch.ts";
 import { folderRoute } from "./api/folder.ts";
 import { githubRoute } from "./api/github.ts";
 import { integrationsRoute } from "./api/integrations.ts";
-import { managerAgentRoute, managersRoute } from "./api/managers.ts";
+import { managersRoute } from "./api/managers.ts";
 import { memoryRoute, stepMemoryRoute } from "./api/memory.ts";
 import { nowRoute } from "./api/now.ts";
 import { previewRoute } from "./api/preview.ts";
@@ -14,6 +14,8 @@ import { projectSettingsRoute } from "./api/project-settings.ts";
 import { projectsRoute } from "./api/projects.ts";
 import type { Answer } from "./api/shared.ts";
 import { skillsRoute } from "./api/skills.ts";
+import { spaceAgentRoute } from "./api/space-agent.ts";
+import { spacesRoute } from "./api/spaces.ts";
 import { systemRoute } from "./api/system.ts";
 import { tasksRoute } from "./api/tasks.ts";
 import { terminalsRoute } from "./api/terminals.ts";
@@ -89,6 +91,7 @@ async function route(
         (await projectSettingsRoute(store, cfg, req, path, actor, home)) ??
         (await integrationsRoute(store, req, path)) ??
         (await nowRoute(store, req, path, actor)) ??
+        (await spacesRoute(store, cfg, req, url, actor)) ??
         (await managersRoute(store, cfg, req, url, actor)) ??
         (await memoryRoute(store, cfg, req, url, actor)) ??
         (await skillsRoute(store, cfg, req, url, home)) ??
@@ -175,7 +178,7 @@ export function createApi(store: Store, cfg: Config, bus: EventBus = new EventBu
             } else if (stepping) {
                 [status, payload] = await stepMemoryRoute(store, cfg, req);
             } else if (managing) {
-                [status, payload] = await managerAgentRoute(store, cfg, req);
+                [status, payload] = await spaceAgentRoute(store, cfg, req);
             } else if (signIn) {
                 status = signIn.status;
                 payload = signIn.payload;

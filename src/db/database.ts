@@ -583,29 +583,29 @@ export type MemoryPageInput = Pick<MemoryPage, "slug" | "title" | "description" 
 
 export type MemorySectionInput = Pick<MemorySection, "heading" | "body" | "sources">;
 
-// Managers: long-lived agents of an account that watch its chosen projects and talk with it.
-export type ManagerAccess = "write" | "read";
+// Managers: an account's workspaces, each with one agent that looks after its projects, and the
+// goals it works towards inside it. A goal has its own chat, session, memory, tasks and
+// automations; the workspace's own chat (no goal) is where its looks report.
+export type SpaceAccess = "write" | "read";
 
-export interface ManagerProject {
+export interface SpaceProject {
     repo: string;
-    // `read` lets the manager look and propose; `write` also start and continue tasks.
-    access: ManagerAccess;
+    // `read` lets the agent look and propose; `write` also start and continue tasks.
+    access: SpaceAccess;
 }
 
-export interface Manager extends Authored {
+export interface Space extends Authored {
     id: string;
     name: string;
-    // A character of the panel (web/src/lib/characters.ts); an unknown one shows the default.
-    character: string;
-    goal: string;
+    // How its agent works in every goal, set by its owner.
     instructions: string;
-    projects: ManagerProject[];
+    projects: SpaceProject[];
     // Minutes between two looks at its projects.
     cadence: number;
     agent: AgentName;
     model: string | null;
     effort: string | null;
-    // The agent's session the next turn resumes; null starts a new one.
+    // The session of the workspace's own chat and looks; every goal has its own.
     sessionId: string | null;
     // The keys of the Now items it has seen; only a new one makes a scheduled look call the model.
     seenKeys: string[];
@@ -613,59 +613,88 @@ export interface Manager extends Authored {
     failures: number;
     nextCheckAt: string | null;
     checkedAt: string | null;
-    // While a turn runs: since when, and whether it answers messages or looks at the projects.
-    turn: { kind: ManagerTurnKind; startedAt: string } | null;
+    // While a turn runs: since when, what it does and in whose chat (`goal`, null for the
+    // workspace's own).
+    turn: { kind: SpaceTurnKind; goal: string | null; startedAt: string } | null;
     createdAt: string;
     updatedAt: string;
 }
 
-export type ManagerTurnKind = "chat" | "check";
+export type SpaceTurnKind = "chat" | "check";
 
-export type ManagerInput = Pick<
-    Manager,
-    | "name"
-    | "character"
-    | "goal"
-    | "instructions"
-    | "projects"
-    | "cadence"
-    | "agent"
-    | "model"
-    | "effort"
+export type SpaceInput = Pick<
+    Space,
+    "name" | "instructions" | "projects" | "cadence" | "agent" | "model" | "effort"
 >;
 
+// `open`: the agent works on it; `paused`: it waits, its automations are off; `done`: reached;
+// `closed`: dropped without being reached. Only an open goal takes messages and new work.
+export type GoalState = "open" | "paused" | "done" | "closed";
+
+export interface Goal {
+    id: string;
+    space: string;
+    title: string;
+    // What it should achieve, and how the agent should work on it.
+    purpose: string;
+    instructions: string;
+    // A character of the panel (web/src/lib/characters.ts); an unknown one shows the default.
+    character: string;
+    state: GoalState;
+    // The session of the goal's chat; null starts a new one.
+    sessionId: string | null;
+    stateChangedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export type GoalInput = Pick<Goal, "title" | "purpose" | "instructions" | "character">;
+
+// What the goal's agent keeps in mind in every turn of the goal: a few short entries by key,
+// written by the person or the agent.
+export interface GoalMemoryEntry {
+    key: string;
+    text: string;
+    // The account that wrote it; null for the agent and for the installation without accounts.
+    author: string | null;
+    byAgent: boolean;
+    updatedAt: string;
+}
+
 // `person`: the owner wrote it; `manager`: the agent's answer; `answer`: the owner answered one
-// of its questions; `event`: OLIMP tells the manager what happened to a card; `notice`: OLIMP tells
+// of its questions; `event`: OLIMP tells the agent what happened to a card; `notice`: OLIMP tells
 // the owner about a turn (it failed, stopped, was interrupted, or a look found nothing).
 export type ManagerRole = "person" | "manager" | "answer" | "event" | "notice";
 export type ManagerNotice = "failed" | "stopped" | "interrupted" | "quiet";
 
-export interface ManagerMessage {
+export interface SpaceMessage {
     seq: number;
     id: string;
-    manager: string;
+    space: string;
+    // The goal whose chat it is in; null for the workspace's own chat.
+    goal: string | null;
     role: ManagerRole;
     text: string;
     notice: ManagerNotice | null;
     // The question an answer answers, or the card an event is about.
     ref: string | null;
     author: string | null;
-    // `queued` until a turn takes it; null for what the manager and OLIMP write.
+    // `queued` until a turn takes it; null for what the agent and OLIMP write.
     status: "queued" | "taken" | null;
-    // The turn's usage, on the manager's answer.
+    // The turn's usage, on the agent's answer.
     costUsd: number | null;
     inputTokens: number | null;
     outputTokens: number | null;
     durationMs: number | null;
-    // On the manager's answer, the tool calls of its turn ("tool: input"), in order.
+    // On the agent's answer, the tool calls of its turn ("tool: input"), in order.
     tools: string[];
     createdAt: string;
 }
 
-export type ManagerMessageInput = Pick<ManagerMessage, "role" | "text"> &
+export type SpaceMessageInput = Pick<SpaceMessage, "role" | "text"> &
     Partial<
         Pick<
-            ManagerMessage,
+            SpaceMessage,
             | "notice"
             | "ref"
             | "author"
@@ -677,19 +706,28 @@ export type ManagerMessageInput = Pick<ManagerMessage, "role" | "text"> &
         >
     > & { queued?: boolean };
 
+// Which chat of a workspace: everything (`goal` left out), the workspace's own (`goal: null`) or
+// a goal's, with the workspace's own beside it when `shared`.
+export interface ChatScope {
+    goal?: string | null;
+    shared?: boolean;
+}
+
 export type CardKind = "merge" | "automation";
 // `approved` while OLIMP carries the decision out, then `done` or `failed`; `dismissed` when the
 // owner set it aside without a decision or it went stale by itself (`closed` says why).
 export type CardStatus = "pending" | "approved" | "rejected" | "dismissed" | "done" | "failed";
 export type CardClosed = "merged" | "closed" | "headChanged" | "changed" | "gone" | "replaced";
 
-export interface ManagerCard {
+export interface SpaceCard {
     id: string;
-    manager: string;
+    space: string;
+    // The goal it serves, or null for the workspace's own.
+    goal: string | null;
     kind: CardKind;
     repo: string;
     // What the card is about: a pull request's reference (owner/name#n) or automation:<id>; a
-    // manager has at most one undecided card per target.
+    // workspace has at most one undecided card per target.
     target: string;
     title: string;
     reason: string;
@@ -711,8 +749,8 @@ export interface ManagerCard {
 
 export type MergeMethodName = "squash" | "merge" | "rebase";
 
-export type ManagerCardInput = Pick<
-    ManagerCard,
+export type SpaceCardInput = Pick<
+    SpaceCard,
     | "kind"
     | "repo"
     | "target"
@@ -726,9 +764,10 @@ export type ManagerCardInput = Pick<
     | "version"
 >;
 
-export interface ManagerQuestion {
+export interface SpaceQuestion {
     id: string;
-    manager: string;
+    space: string;
+    goal: string | null;
     question: string;
     options: { label: string; description: string }[];
     answer: string | null;
@@ -737,9 +776,49 @@ export interface ManagerQuestion {
     createdAt: string;
 }
 
-// A task the manager started or follows.
-export interface ManagerTask {
+// A task the workspace's agent started or follows, filed under a goal (null: not filed yet).
+export interface SpaceTask {
     task: string;
+    goal: string | null;
     started: boolean;
     createdAt: string;
 }
+
+// An automation that serves a goal; `pausedWithGoal` when the goal's pause turned it off.
+export interface GoalAutomation {
+    automation: string;
+    goal: string;
+    pausedWithGoal: boolean;
+    createdAt: string;
+}
+
+// The shapes of /api/managers, which shows every goal as the manager it was before workspaces,
+// until the panel moves to workspaces and goals: the goal's id is the manager's.
+export type ManagerAccess = SpaceAccess;
+export type ManagerProject = SpaceProject;
+export type ManagerTurnKind = SpaceTurnKind;
+
+export interface Manager extends Authored {
+    id: string;
+    name: string;
+    character: string;
+    goal: string;
+    instructions: string;
+    projects: ManagerProject[];
+    cadence: number;
+    agent: AgentName;
+    model: string | null;
+    effort: string | null;
+    sessionId: string | null;
+    seenKeys: string[];
+    failures: number;
+    nextCheckAt: string | null;
+    checkedAt: string | null;
+    turn: { kind: ManagerTurnKind; startedAt: string } | null;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export type ManagerMessage = Omit<SpaceMessage, "space" | "goal"> & { manager: string };
+export type ManagerCard = Omit<SpaceCard, "space" | "goal"> & { manager: string };
+export type ManagerQuestion = Omit<SpaceQuestion, "space" | "goal"> & { manager: string };

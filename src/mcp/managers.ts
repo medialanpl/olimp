@@ -1,6 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
+    GOAL_MEMORY_KEY,
+    GOAL_MEMORY_TEXT_MAX,
     MANAGER_CADENCE_MAX,
     MANAGER_CADENCE_MIN,
     MANAGER_CHARACTER,
@@ -65,7 +67,13 @@ const fields = {
     effort,
 };
 
-// A person's tools: their managers, the chat with each, its cards and its questions.
+// A person's tools for /api/managers, which shows every goal of their workspaces as the manager it
+// was before workspaces (the goal's id is the manager's), until the panel moves to them.
+const COMPAT =
+    " Kept until the panel moves to workspaces: a manager is a goal (same id), its projects, " +
+    "cadence and agent are its workspace's (olimp_get_space), and its chat holds the " +
+    "workspace's own beside the goal's.";
+
 export function registerManagerTools(server: McpServer, call: Call): void {
     server.registerTool(
         "olimp_list_managers",
@@ -75,7 +83,8 @@ export function registerManagerTools(server: McpServer, call: Call): void {
                 "long-lived agents that watch projects, talk in a chat, start tasks and propose " +
                 "merges and automations a person approves. Each has its projects with access, " +
                 "cadence, agent, turn (what it is doing now, or null), queued (messages waiting " +
-                "for a turn), pendingCards and openQuestions.",
+                "for a turn), pendingCards and openQuestions." +
+                COMPAT,
             inputSchema: {},
         },
         () => call("GET", "/api/managers"),
@@ -89,7 +98,8 @@ export function registerManagerTools(server: McpServer, call: Call): void {
                 "something new appeared) and answers messages sent with " +
                 "olimp_send_manager_message. It works only through OLIMP's tools, with no shell " +
                 "or files, and never merges or turns automations on itself: it proposes cards " +
-                "for a person to approve.",
+                "for a person to approve. It is a new workspace with one goal." +
+                COMPAT,
             inputSchema: {
                 ...fields,
                 goal: fields.goal.optional(),
@@ -117,7 +127,10 @@ export function registerManagerTools(server: McpServer, call: Call): void {
         "olimp_update_manager",
         {
             description:
-                "Change a manager: what is left out stays. Another agent starts a new session.",
+                "Change a manager: what is left out stays. Another agent starts a new session. " +
+                "Projects, cadence, agent, model and effort change its workspace, for every " +
+                "goal there." +
+                COMPAT,
             inputSchema: {
                 manager,
                 name: fields.name.optional(),
@@ -138,7 +151,9 @@ export function registerManagerTools(server: McpServer, call: Call): void {
         {
             description:
                 "Delete a manager with its chat, cards and questions; a turn at work stops. " +
-                "The tasks it started stay.",
+                "The tasks it started stay. Deleting the last goal of a workspace deletes the " +
+                "workspace." +
+                COMPAT,
             inputSchema: { manager },
         },
         ({ manager }) => call("DELETE", `/api/managers/${manager}`),
@@ -237,15 +252,31 @@ export function registerManagerTools(server: McpServer, call: Call): void {
     );
 }
 
-// The manager agent's own server: reading its projects, tasks where it may write, cards and
-// questions. No tool merges or turns an automation on, and the API refuses anything else.
+// The goal a piece of work serves; left out, the goal of the turn's chat.
+const workGoal = id
+    .optional()
+    .describe(
+        "The goal it serves (an id from olimp_manager_overview); left out, the goal of this " +
+            "chat, none in the workspace's own",
+    );
+const memoryKey = z
+    .string()
+    .regex(GOAL_MEMORY_KEY)
+    .describe("The entry's key: lowercase letters, digits and -, e.g. release-day");
+
+// A workspace agent's own server: reading its projects, tasks where it may write, cards,
+// questions and goal memory. No tool merges or turns an automation on, and the API refuses
+// anything else.
 export function registerManagerAgentTools(server: McpServer, call: Call): void {
     server.registerTool(
         "olimp_manager_overview",
         {
             description:
-                "Your projects with your access (write or read), your cards still undecided or " +
-                "being carried out, your unanswered questions and the tasks you started or follow.",
+                "Your workspace: its projects with your access (write or read), chat (the goal " +
+                "this turn answers, null for the workspace's own), its goals with their state, " +
+                "your cards still undecided or being carried out, your unanswered questions, the " +
+                "tasks you started or follow with the goal each is filed under, and the " +
+                "automations that serve its goals.",
             inputSchema: {},
         },
         () => call("GET", "/api/manager"),
@@ -314,7 +345,7 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                 "Start a task in a project where you have write access: a coding agent makes " +
                 "the change on its own branch and opens a pull request. Write the request as " +
                 "for a colleague: what to change, why, and how to check it. You follow the task " +
-                "from then on.",
+                "from then on, filed under its goal.",
             inputSchema: {
                 repo,
                 title: z.string().min(1).max(TITLE_MAX),
@@ -322,6 +353,7 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                 model: model.optional(),
                 effort: effort.optional(),
                 skill: skill.optional(),
+                goal: workGoal,
             },
         },
         (args) => call("POST", "/api/tasks", args),
@@ -339,10 +371,13 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
     server.registerTool(
         "olimp_track_task",
         {
-            description: "Follow a task of one of your projects; it shows in your overview.",
-            inputSchema: { task },
+            description:
+                "Follow a task of one of your projects; it shows in your overview. With goal, " +
+                "it is filed under that goal (moved from another); left out, a task you already " +
+                "follow stays where it is.",
+            inputSchema: { task, goal: workGoal },
         },
-        ({ task }) => call("PUT", `/api/manager/tasks/${task}`),
+        ({ task, goal }) => call("PUT", `/api/manager/tasks/${task}`, { goal }),
     );
     server.registerTool(
         "olimp_untrack_task",
@@ -372,6 +407,7 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                 sha: z.string().regex(/^[0-9a-fA-F]{40}$/),
                 method: z.enum(["squash", "merge", "rebase"]).optional(),
                 reason,
+                goal: workGoal,
             },
         },
         (args) => call("POST", "/api/manager/proposals", { kind: "merge", ...args }),
@@ -381,8 +417,9 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
         {
             description:
                 "Propose turning an automation of your projects on: a card your person approves " +
-                "or rejects, pinned to its settings as they are now.",
-            inputSchema: { automation: id, reason },
+                "or rejects, pinned to its settings as they are now. Approved, it serves the " +
+                "goal from then on.",
+            inputSchema: { automation: id, reason, goal: workGoal },
         },
         (args) => call("POST", "/api/manager/proposals", { kind: "automation", ...args }),
     );
@@ -403,8 +440,32 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                     )
                     .min(MANAGER_OPTIONS_MIN)
                     .max(MANAGER_OPTIONS_MAX),
+                goal: workGoal,
             },
         },
         (args) => call("POST", "/api/manager/questions", args),
+    );
+    server.registerTool(
+        "olimp_remember",
+        {
+            description:
+                "Keep a short entry in a goal's memory, shown at the head of every turn in the " +
+                "goal's chat, also in new sessions; the same key changes it. A goal keeps at " +
+                "most 40.",
+            inputSchema: {
+                key: memoryKey,
+                text: z.string().min(1).max(GOAL_MEMORY_TEXT_MAX),
+                goal: workGoal,
+            },
+        },
+        ({ key, ...rest }) => call("PUT", `/api/manager/memory/${key}`, rest),
+    );
+    server.registerTool(
+        "olimp_forget",
+        {
+            description: "Drop an entry of a goal's memory that no longer holds.",
+            inputSchema: { key: memoryKey, goal: workGoal },
+        },
+        ({ key, goal }) => call("DELETE", `/api/manager/memory/${key}`, { goal }),
     );
 }

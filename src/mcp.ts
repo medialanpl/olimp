@@ -14,6 +14,7 @@ import { registerNowTools } from "./mcp/now.ts";
 import { registerProjectSettingsTools } from "./mcp/project-settings.ts";
 import { registerProjectTools } from "./mcp/projects.ts";
 import { registerSkillTools } from "./mcp/skills.ts";
+import { registerSpaceTools } from "./mcp/spaces.ts";
 import { registerSystemTools } from "./mcp/system.ts";
 import { registerTaskTools } from "./mcp/tasks.ts";
 import { registerUserTools } from "./mcp/users.ts";
@@ -154,6 +155,7 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
     registerTaskTools(server, call, file);
     registerIntegrationTools(server, call);
     registerNowTools(server, call);
+    registerSpaceTools(server, call);
     registerManagerTools(server, call);
     registerProjectSettingsTools(server, call);
     registerSkillTools(server, call);

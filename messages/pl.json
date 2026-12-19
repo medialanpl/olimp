@@ -215,6 +215,21 @@
         "turnTasksLimit": "Jedna tura managera zaczyna lub kontynuuje najwyżej {max} zadań.",
         "mergeNeedsAdmin": "W OLIMP-ie scala tylko admin, a właściciel tego managera nim nie jest: napisz w czacie, że pull request jest gotowy, albo zapytaj pytaniem."
     },
+    "space": {
+        "notFound": "Przestrzeń robocza {space} nie istnieje."
+    },
+    "goal": {
+        "notFound": "Cel {goal} nie istnieje w tej przestrzeni roboczej.",
+        "notOpen": "Cel {goal} ma stan {state}: tylko otwarty cel przyjmuje wiadomości i nową pracę. Najpierw otwórz go ponownie.",
+        "invalidState": "state: oczekiwano jednego z: {states}.",
+        "invalidKey": "key: od 1 do 64 małych liter, cyfr albo -, na początku litera lub cyfra.",
+        "required": "goal: podaj id celu, którego to dotyczy.",
+        "memoryFull": "Cel trzyma w pamięci najwyżej {max} wpisów: najpierw usuń któryś.",
+        "memoryNotFound": "Pamięć celu nie ma wpisu {key}.",
+        "outsideSpace": "Projekt {repo} nie należy do tej przestrzeni roboczej.",
+        "taskNotFiled": "Zadanie {task} nie jest przypisane do tego celu.",
+        "automationNotLinked": "Automatyzacja {automation} nie służy temu celowi."
+    },
     "integration": {
         "invalidName": "name: od 1 do {max} liter, cyfr, _ albo -.",
         "invalidKind": "kind: oczekiwano stdio (command, args, env) albo http (url, headers).",
