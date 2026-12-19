@@ -93,8 +93,8 @@ export const TEMPLATE_LABEL_MAX = 80;
 export const TEMPLATE_TEXT_MAX = 4000;
 // The templates are one settings row.
 export const TEMPLATES_BYTES_MAX = 60_000;
-// A system prompt, global or a project's: a MEDIUMTEXT on MySQL holds it. The agent's command line
-// caps the whole prompt at 128 KiB anyway, which the runner reports by name.
+// A system prompt, global or a project's. The agent's command line caps the whole prompt at
+// 128 KiB anyway, which the runner reports by name.
 export const INSTRUCTIONS_MAX = 100_000;
 // How long the MCP tool that watches the event stream waits at most, and how many events it keeps.
 export const EVENT_WATCH_SECONDS_MAX = 60;

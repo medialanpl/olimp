@@ -9,7 +9,7 @@ import { banner } from "./banner.ts";
 import { EventBus, publishing } from "./bus.ts";
 import { ensureSandbox } from "./clones.ts";
 import type { Config } from "./config.ts";
-import { loadConfig, publicHostProblem, resolveBin } from "./config.ts";
+import { databaseUrlProblem, loadConfig, publicHostProblem, resolveBin } from "./config.ts";
 import { startAutoMerge } from "./github.ts";
 import { HttpError } from "./http.ts";
 import { t } from "./i18n.ts";
@@ -62,6 +62,11 @@ async function openFolder(store: Store, cfg: Config, folder: string): Promise<st
 export async function start(folder: string | null = null): Promise<void> {
     // Before anything spawns: systemd's variables are OLIMP's own, not its children's.
     const systemd = takeNotifyEnv();
+    const unsupported = databaseUrlProblem();
+    if (unsupported) {
+        console.error(`OLIMP does not start: ${unsupported}`);
+        process.exit(1);
+    }
     const base = loadConfig();
     // In a terminal the facts wait for the banner; in a log each is a line as it comes.
     const tty = process.stdout.isTTY;
@@ -106,7 +111,7 @@ export async function start(folder: string | null = null): Promise<void> {
         process.exit(1);
     }
     tightenHomes(cfg);
-    const opened = await Store.open(cfg).catch((error: Error) => {
+    const opened = await Store.open(cfg.home).catch((error: Error) => {
         console.error(`OLIMP cannot open its database: ${error.message}`);
         process.exit(1);
     });

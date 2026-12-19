@@ -32,8 +32,7 @@ in a web panel, a REST API and an MCP server.
 
 ## Features
 
-- 🔓&nbsp;Free and open source (MIT). One process on your machine or server, data in SQLite, or in
-  MySQL or MariaDB.
+- 🔓&nbsp;Free and open source (MIT). One process on your machine or server, data in SQLite.
 - 🔑&nbsp;Agents run on your own logins: Claude Code, Codex, Copilot, Cursor, Junie, OpenCode or pi.
   No API key needed.
 - 🌿&nbsp;Every task gets its own worktree and branch, so several agents work at once. On GitHub it

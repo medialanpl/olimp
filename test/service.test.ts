@@ -19,7 +19,6 @@ test("the service unit starts OLIMP from its checkout with the shell's PATH and 
         {
             PATH: '/home/a/bin:/opt/"x"',
             OLIMP_PORT: "4850",
-            OLIMP_DATABASE_URL: "mysql://olimp:secret@db/olimp",
             OLIMP_SMTP_URL: "smtp://user:secret@mail",
         },
         "/srv/olimp 100%",
