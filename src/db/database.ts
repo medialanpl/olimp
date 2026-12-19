@@ -760,7 +760,7 @@ export interface SpaceCard {
     // Turning an automation on: which one, and its fingerprint when proposed.
     automation: string | null;
     version: string | null;
-    // A goal's state: the goal (in `goal`) and the state asked for, `done` or `closed`.
+    // A goal's state: the goal (in `goal`) and the state asked for, `paused`, `done` or `closed`.
     state: GoalState | null;
     // A move: the task, and the goal it would go to (null: under none).
     task: string | null;
@@ -853,4 +853,32 @@ export interface GoalAutomation {
     goal: string;
     pausedWithGoal: boolean;
     createdAt: string;
+}
+
+// What one account saw of a workspace's chat (`goal` null for the workspace's own): the latest
+// message it read there and, for the workspace's own, when it last opened the workspace.
+export interface SpaceSeen {
+    goal: string | null;
+    seq: number;
+    visitedAt: string | null;
+}
+
+// A task or workflow run an automation queued, as the routines show it.
+export interface AutomationJob {
+    kind: "task" | "run";
+    id: string;
+    status: RunStatus;
+    costUsd: number | null;
+    error: string | null;
+    createdAt: string;
+    updatedAt: string;
+}
+
+// What an automation did: its latest job, and since a moment how many it queued, how many
+// failed and what they cost.
+export interface AutomationActivity {
+    last: AutomationJob | null;
+    runs: number;
+    failed: number;
+    costUsd: number;
 }

@@ -303,7 +303,7 @@ The task `error` and `log` fields are raw output too.
     (`""` for a goal or a move), `target` (the pull request's `owner/name#n` in lower case,
     `automation:<id>`, `goal:<id>` or `task:<id>`), `title`, `reason`, for a merge `number`,
     `url`, `sha` and `method`, for an automation `automation` and `version` (its settings'
-    fingerprint), for a goal `state` (`done` or `closed`), for a move `task` and `to_goal` (null:
+    fingerprint), for a goal `state` (`paused`, `done` or `closed`), for a move `task` and `to_goal` (null:
     under none; these three since migration 37), `status` (`pending`, `approved` while OLIMP
     carries it out, `rejected`, `dismissed`, `done`, `failed`), `closed` (why it closed by itself:
     `merged`, `closed`, `headChanged`, `changed`, `gone`, `replaced`, `settled` when it is so
@@ -323,6 +323,13 @@ The task `error` and `log` fields are raw output too.
     `text`, `kind` (`answer`, `added`, `task`, `goal`, `passed`, `asked`), `goal`, `task`,
     `question` (an `asked` one's), `choices` (its options' moves in their order: `goal`, `add`,
     `task`), `moved`, timestamps. Deleting a goal leaves its routes without the goal.
+  - `space_seen` (migration 38): what a person read in each chat and when they last opened a
+    workspace, per account, so a second browser or the phone knows it too: primary key `user_id`
+    (`""` without accounts), `space` and `goal` (`""` for the workspace's own chat, whose row also
+    holds the visit), `seq` (the newest message read; it only grows, and never past the chat's
+    newest message), `visited_at`, `updated_at`. Deleting an account, a workspace or a goal deletes
+    its rows. The migration starts each owner with every chat read (the marks were in the browser
+    before) and indexes `tasks` and `workflow_runs` by `automation`, for the routines.
 - `schema_migrations`: `version`, `applied_at`, one row per migration applied.
 
 Skill files live only in the clones under `OLIMP_HOME/skills/`, never in the database.
@@ -1242,7 +1249,8 @@ Leaving `open` turns the goal's enabled automations off in the same transaction 
 under an `unanswered` notice, so no turn answers a goal that rests; going back to `open` turns
 the automations on again only when asked (`resumeAutomations`), since what they would do may have
 changed meanwhile. Every change of state leaves a notice in the goal's chat (`state` with the
-person who made it and the card approved, `agentState` for a pause by the agent), and closing a
+person who made it and the card approved; `agentState`, a pause by the agent at once, is only in
+chats from before stage 4), and closing a
 goal cancels the tasks under it that the workspace started, in a project it may still write to,
 while queued or running (`cancelled: goal closed`); a task it only follows is left alone, and
 finishing a goal lets them end. The agent cannot take a task out of a goal by itself either:
@@ -1296,9 +1304,9 @@ and automations of its projects and the workspace's goals, start and continue a 
 variants or subtasks, always in a worktree of its own) where it has `write`, at most 5 a turn
 (`countTurnTask`), follow tasks and file them under goals, move a task it follows to another open
 goal or under none (`olimp_move_task`, a `move` card the person approves), create goals, at most
-3 a turn (`countTurnGoal`), pause a goal at once and propose to finish or close one
-(`olimp_set_goal_state`: `paused` is done, `done` and `closed` are a `goal` card; reopening and
-turning automations on again stay the person's), keep the memory of a goal (`olimp_remember`, `olimp_forget`), propose
+3 a turn (`countTurnGoal`), propose to pause, finish or close one (`olimp_set_goal_state`: a
+`goal` card for `paused`, `done` and `closed` alike, as in Cezar; reopening and turning
+automations on again stay the person's), keep the memory of a goal (`olimp_remember`, `olimp_forget`), propose
 cards and ask questions; everything else is `403 manager.toolForbidden`. A goal or task of
 another workspace is not found, and a task outside its projects is `manager.projectForbidden`. What it files goes under the goal it names, else under the goal of
 the turn's chat; a goal it names must be one of the workspace's and open. A task it follows
@@ -1318,7 +1326,7 @@ a stale card (`dismissed` with `closed`), else merges with `gh api … /merge` p
 (GitHub refuses another head) or saves the automation turned on, links it to the card's goal, and
 the card ends `done` or `failed` with the reason. A `goal` card's approval sets the goal's state
 and a `move` card's moves the task (`changeGoalState`, `moveTask` in `src/managers.ts`), so
-closing or finishing a goal and moving a task stay a person's decision, as in Cezar; a goal card
+pausing, closing or finishing a goal and moving a task stay a person's decision, as in Cezar; a goal card
 whose goal is already in that state, or a move whose task is already there, closes as `settled`,
 one whose goal or task is gone as `gone`. Every outcome is an `event` message in the
 card's chat for the agent's next turn there or its next look, naming the card by id and target, never by a title someone else
@@ -1401,9 +1409,28 @@ proposal. Left out: passing work to another workspace's goal, a pull request rev
    since the last visit, what waits, settings). The panel reads `/api/spaces` and `/api/goals`;
    `/api/managers`, its tools and the `manager` event are gone, and finishing or closing a goal
    and moving a task are cards the person approves.
-4. The first run (a workspace and a first goal made from a short conversation), routines (the
-   automations grouped by the goals they serve, turned on and off with them) and a view of the
-   workspaces and goals for a phone.
+4. Cezar's first run, routines, phone and For you (this stage), below.
+
+**Routines.** `GET /api/spaces/:id/routines` (`routinesView` in `src/api/spaces.ts`) lists the
+automations a workspace runs: those linked to its goals, and those of its projects that serve no
+goal of another workspace, OLIMP's built-in ones included. Each comes with the goal it serves,
+whether it rests with that goal, its latest task or run and the last 7 days' runs, failures and
+cost, read with one query over `tasks` and `workflow_runs` (`automationActivity`). The panel groups
+them by goal (`groupRoutines`); Run now, turning one on or off and adding it to a goal are the
+automation and goal routes that already were.
+
+**For you.** `GET /api/spaces/waiting` (`waitingView`) is what waits for the caller in all their
+workspaces at once, Cezar's For you, which took the place of the Manager mode's Approvals and Now:
+the pending cards and open questions (the oldest first), the chats where the agent or OLIMP wrote
+after the newest message the caller read, and the enabled routines whose latest task or run
+failed. What a person read in a chat and their last visit are `space_seen` rows
+(`POST /api/spaces/:id/seen` with `{goal, seq}`, which only moves forward and never past the
+chat's newest message, and
+`POST /api/spaces/:id/visit`, which answers the previous visit), and every workspace and goal view
+carries its `seen`, so "unread" and "since your last visit" are the same in every browser. A
+mark that moved is a `space` event of its own kind, which the panel reads without fetching the
+chats again. For you reads every workspace, so `waitingView` loads the automations once per
+request, and the panel reads it again at most once a second.
 
 ## Cancelling
 
@@ -1622,21 +1649,33 @@ breadcrumbs (repository, then section).
 Under the logo a switch moves between Projects and Workspaces; the mode is the address's (every
 page under `/spaces`; `web/src/lib/spaces.ts` holds the paths and the pure logic of these pages:
 a workspace's state, what is unread, a chat as one line in time, what waits, what changed since
-the last visit and where an old `/manager/...` address leads, tested in
-`test/spaces-panel.test.ts`). In that mode the sidebar has "Say something" (S) and the
-workspaces, each with what waits for the person and an unread dot, the open one's goals under it
-(open, then paused) and a row to its finished goals. `/spaces` lists the workspaces in a table,
-`/spaces/new` makes one from projects and a name, `/spaces/:id` is the workspace's own chat with
-what waits, what changed since the last visit, its goals and quick tasks beside it, and
+the last visit, a new workspace's name, the routines by goal, the phone's tabs and where an old
+`/manager/...` address leads, tested in `test/spaces-panel.test.ts`). In that mode the sidebar has
+"Say something" (S), For you with what waits in every workspace, and the workspaces, each with
+what waits for the person and an unread dot, the open one's goals under it (open, then paused) and
+rows to its finished goals and routines. `/spaces` lists the workspaces in a table; with none it is
+Cezar's first run: one sentence and "Say something", whose message makes the workspace for the
+project, and a link to `/spaces/new`, the setup step by step (`?step=`: the agent and whether its
+login works, the projects with read or write access and each one's base branch, the name suggested
+from the repositories and an optional first goal, whose text becomes its first message).
+`/spaces/for-you` decides the cards and answers the questions of every workspace in place, with
+the failed routines and the chats with news; `/spaces/:id/routines` is the routines page.
+`/spaces/:id` is the workspace's own chat with what waits, what changed since the last visit, its
+goals, routines and quick tasks beside it, and
 `/spaces/:id/goals/:goal` a goal's chat with its state (Pause at once; Resume, Mark done,
 Close and Reopen after a confirmation), purpose, tasks (each movable), memory and automations;
 both chats are chunks of their own. "Say something" (`web/src/components/spaces/say.tsx`) sends to
 the chosen workspace's own chat, or with none to `POST /api/spaces/say`, and shows what became of
-each request with Move. `web/src/lib/space-queries.ts` reads them, and a `space` event reads the
-workspace or the goal again, as does a task it files when its status moves. What was seen in a
-chat (the newest `seq`), when the person last opened a workspace and the last one opened are kept
-per browser in `localStorage`, so the API has no route for it. `/manager/...` addresses redirect:
-a manager's to its goal, the rest to the workspaces.
+each request with Move; on a phone it is a sheet from the bottom. `web/src/lib/space-queries.ts`
+reads them, and a `space` event reads the workspace or the goal again, as does a task it files when
+its status moves, and a task or run of an automation the routines. What was read in a chat and the
+last visit are kept on the server per account (see For you under [Managers](#managers)); only the
+last workspace opened stays in the browser's `localStorage`. Below 768 px the view is Cezar's phone
+(`web/src/components/spaces/phone.tsx`): a bar at the bottom with For you and its count, the open
+workspace, its routines and "Say something"; the list of workspaces as rows, and a workspace that
+opens on what waits and its goals, with its own chat one row further (`?chat=1`). `/manager/...`
+addresses redirect: a manager's to its goal, its Approvals and Now to For you, the rest to the
+workspaces.
 
 A workflow run is a task in the panel: the task list shows runs beside tasks (the Workflow filter
 picks them out), and `/tasks/:id` opens either, with no Runs section. The page knows the kind from

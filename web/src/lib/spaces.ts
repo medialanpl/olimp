@@ -1,14 +1,17 @@
+import { TITLE_MAX } from "../../../src/limits.ts";
 import type {
     AgentName,
     GoalState,
     GoalView,
     RouteView,
+    RoutineView,
     SpaceCard,
     SpaceDetail,
     SpaceMessage,
     SpaceQuestion,
     SpaceView,
     TrackedTask,
+    WaitingView,
 } from "./types.ts";
 
 // The panel's view of workspaces and goals, as in Cezar: its pages live under /spaces, so the
@@ -16,10 +19,15 @@ import type {
 
 export const SPACES_HOME = "/spaces";
 export const NEW_SPACE = "/spaces/new";
+// What waits for the person in every workspace at once, Cezar's For you.
+export const FOR_YOU = "/spaces/for-you";
 
 export const spacePath = (id: string) => `${SPACES_HOME}/${id}`;
 export const spaceSettingsPath = (id: string) => `${SPACES_HOME}/${id}/settings`;
 export const finishedGoalsPath = (id: string) => `${SPACES_HOME}/${id}/finished`;
+export const routinesPath = (id: string) => `${SPACES_HOME}/${id}/routines`;
+// On a phone a workspace opens on its goals; its own chat is one step further.
+export const spaceChatPath = (id: string) => `${spacePath(id)}?chat=1`;
 export const goalPath = (space: string, goal: string) => `${SPACES_HOME}/${space}/goals/${goal}`;
 export const goalSettingsPath = (space: string, goal: string) =>
     `${goalPath(space, goal)}/settings`;
@@ -40,11 +48,13 @@ export const isChatPage = (pathname: string) =>
     new RegExp(`^/spaces/${ID}(?:/goals/${ID})?$`).test(pathname);
 
 // Where an address of the Manager mode before workspaces leads now: a manager was a goal with the
-// same id, whose workspace the panel reads first (`goal`), the rest to the workspaces.
+// same id, whose workspace the panel reads first (`goal`); its Approvals and Now are For you; the
+// rest go to the workspaces.
 export function legacyTarget(pathname: string): { goal: string; settings: boolean } | string {
     const goal = new RegExp(`^/manager/(${ID})(/settings)?/?$`).exec(pathname);
     if (goal) return { goal: goal[1] as string, settings: !!goal[2] };
     if (/^\/manager\/new\/?$/.test(pathname)) return NEW_SPACE;
+    if (/^\/manager\/(?:approvals|now)\/?$/.test(pathname)) return FOR_YOU;
     return SPACES_HOME;
 }
 
@@ -90,26 +100,30 @@ export function spaceState(item: Waits & Pick<SpaceView, "turn" | "queued">): Sp
     return "quiet";
 }
 
-// Unread: the agent or OLIMP wrote after the last message the person saw in that chat.
-export function isUnread(item: Pick<SpaceView, "latest">, seen: number | undefined): boolean {
+// Unread: the agent or OLIMP wrote after the last message the person read in that chat (`seen`,
+// kept per account on the server).
+export function isUnread(item: Pick<SpaceView, "latest" | "seen">): boolean {
     const latest = item.latest;
     return (
         !!latest &&
         (latest.role === "manager" || latest.role === "notice") &&
-        latest.seq > (seen ?? 0)
+        latest.seq > item.seen
     );
 }
 
 // The catalog key of a card's kind: a goal card is named by the state it proposes.
-export type CardKindKey = "merge" | "automation" | "goal.done" | "goal.closed" | "move";
+export type CardKindKey =
+    | "merge"
+    | "automation"
+    | "goal.done"
+    | "goal.closed"
+    | "goal.paused"
+    | "move";
 export function cardKindKey(card: Pick<SpaceCard, "kind" | "state">): CardKindKey {
     if (card.kind !== "goal") return card.kind;
-    return card.state === "closed" ? "goal.closed" : "goal.done";
+    if (card.state === "closed") return "goal.closed";
+    return card.state === "paused" ? "goal.paused" : "goal.done";
 }
-
-// The chat a seen mark is kept for: the workspace's own, or a goal's.
-export const chatKey = (space: string, goal: string | null = null) =>
-    goal ? `${space}:${goal}` : space;
 
 // ---- The chat ----
 
@@ -318,4 +332,113 @@ export function lastCheck(
     if (item.latest?.role === "manager" && item.latest.createdAt >= item.checkedAt)
         return "reported";
     return "quiet";
+}
+
+// ---- The first run ----
+
+type Project = { id: string; github: string | null };
+
+// A new workspace's name from its projects, as in Cezar: one names it; several that mostly share
+// a GitHub owner take the owner's name; otherwise the first one's. `why` says which for the hint.
+export function spaceNameFor(projects: Project[]): {
+    name: string;
+    why: "repository" | "owner" | "ownerOfMost" | "first" | null;
+} {
+    const [first] = projects;
+    if (!first) return { name: "", why: null };
+    if (projects.length === 1) return { name: first.id, why: "repository" };
+    const counts = new Map<string, number>();
+    for (const project of projects) {
+        const owner = project.github?.split("/")[0];
+        if (owner) counts.set(owner, (counts.get(owner) ?? 0) + 1);
+    }
+    const [top] = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    if (top && top[1] >= 2)
+        return { name: top[0], why: top[1] === projects.length ? "owner" : "ownerOfMost" };
+    return { name: first.id, why: "first" };
+}
+
+// A goal's title from what the person wrote first: its first line without the closing period.
+export function goalTitleFrom(text: string): string {
+    const line = text.trim().split("\n")[0]?.trim() ?? "";
+    const title = line.replace(/[.!]+$/, "").trimEnd() || line;
+    return title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1).trimEnd()}…` : title;
+}
+
+// ---- Routines ----
+
+export type RoutineGroup = { goal: GoalView | null; routines: RoutineView[] };
+
+// The routines as one list by the goals they serve, in the sidebar's order (open, paused, then
+// finished goals), and last those that serve none; each group by name.
+export function groupRoutines(routines: RoutineView[], goals: GoalView[]): RoutineGroup[] {
+    const byName = (list: RoutineView[]) =>
+        [...list].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    const order = [...activeGoals(goals), ...finishedGoals(goals)];
+    const groups: RoutineGroup[] = order
+        .map((goal) => ({ goal, routines: byName(routines.filter((r) => r.goal === goal.id)) }))
+        .filter((group) => group.routines.length > 0);
+    const known = new Set(goals.map((goal) => goal.id));
+    const loose = routines.filter((r) => !r.goal || !known.has(r.goal));
+    if (loose.length) groups.push({ goal: null, routines: byName(loose) });
+    return groups;
+}
+
+// How a routine stands: off, never run, at work now, or how its latest run ended.
+export type RoutineState = "off" | "never" | "running" | "done" | "failed" | "cancelled";
+
+export function routineState(routine: Pick<RoutineView, "enabled" | "last">): RoutineState {
+    const status = routine.last?.status;
+    if (status === "queued" || status === "running" || status === "waiting") return "running";
+    if (!routine.enabled) return "off";
+    if (!status) return "never";
+    return status;
+}
+
+// What the routines cost over the week, and how many failed then.
+export function routinesWeek(routines: RoutineView[]): {
+    runs: number;
+    failed: number;
+    costUsd: number;
+} {
+    return routines.reduce(
+        (sum, r) => ({
+            runs: sum.runs + r.week.runs,
+            failed: sum.failed + r.week.failed,
+            costUsd: sum.costUsd + r.week.costUsd,
+        }),
+        { runs: 0, failed: 0, costUsd: 0 },
+    );
+}
+
+// The address of a routine's latest task or run: the task page opens both.
+export const jobPath = (job: { id: string }) => `/tasks/${job.id}`;
+
+// ---- For you ----
+
+// How many things wait for the person, the count beside For you: cards, questions and failing
+// routines (an unread chat is a dot, not a count).
+export const forYouCount = (view: Pick<WaitingView, "items" | "failing"> | undefined) =>
+    view ? view.items.length + view.failing.length : 0;
+
+// Where an item of For you opens: its card or question in its chat. The workspace's own chat is
+// asked for by name, since on a phone the workspace opens on its goals.
+export function waitingHref(
+    space: string,
+    goal: string | null,
+    anchor: string | null = null,
+): string {
+    const base = goal ? goalPath(space, goal) : spaceChatPath(space);
+    return anchor ? `${base}#${anchor}` : base;
+}
+
+// ---- The phone ----
+
+// The tab of the phone's bottom bar an address belongs to.
+export type PhoneTab = "forYou" | "spaces" | "routines";
+
+export function phoneTab(pathname: string): PhoneTab {
+    if (pathname === FOR_YOU) return "forYou";
+    if (new RegExp(`^/spaces/${ID}/routines$`).test(pathname)) return "routines";
+    return "spaces";
 }

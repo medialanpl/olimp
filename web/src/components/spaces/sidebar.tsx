@@ -1,9 +1,11 @@
 import {
     BoxesIcon,
     CheckCheckIcon,
+    CircleDotIcon,
     FolderGit2Icon,
     MessageSquarePlusIcon,
     PlusIcon,
+    RepeatIcon,
 } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { useTranslations } from "use-intl";
@@ -25,18 +27,20 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { lastRepo } from "@/lib/nav";
 import { keysOf, useKeyMap } from "@/lib/shortcuts";
-import { lastSpace, useSeen, useSpace, useSpaces } from "@/lib/space-queries";
+import { lastSpace, useSpace, useSpaces, useWaiting } from "@/lib/space-queries";
 import {
     activeGoals,
     byCreation,
-    chatKey,
+    FOR_YOU,
     finishedGoals,
     finishedGoalsPath,
+    forYouCount,
     goalIdOf,
     goalPath,
     isSpacesPath,
     isUnread,
     NEW_SPACE,
+    routinesPath,
     SPACES_HOME,
     spaceIdOf,
     spacePath,
@@ -48,9 +52,8 @@ import { cn } from "@/lib/utils";
 // Whether any workspace needs the person (a card, a question) or wrote something unread.
 function useSpacesAttention(): "waiting" | "unread" | null {
     const spaces = useSpaces().data ?? [];
-    const seen = useSeen();
     if (spaces.some((s) => waitingOf(s) > 0)) return "waiting";
-    if (spaces.some((s) => isUnread(s, seen[chatKey(s.id)]))) return "unread";
+    if (spaces.some((s) => isUnread(s))) return "unread";
     return null;
 }
 
@@ -220,91 +223,137 @@ function GoalsNav({ space, close }: { space: SpaceView; close: () => void }) {
                     </SidebarMenuSubButton>
                 </SidebarMenuSubItem>
             )}
+            <SidebarMenuSubItem>
+                <SidebarMenuSubButton asChild isActive={pathname === routinesPath(space.id)}>
+                    <Link to={routinesPath(space.id)} onClick={close}>
+                        <RepeatIcon />
+                        <span>{t("spaces.routines.nav")}</span>
+                    </Link>
+                </SidebarMenuSubButton>
+            </SidebarMenuSubItem>
         </SidebarMenuSub>
     );
 }
 
-// The workspaces view: workspaces in their order, the open one with its goals under it.
+// What waits for the person in every workspace, at the top of the view, with its count.
+function ForYouItem({ close }: { close: () => void }) {
+    const t = useTranslations("web");
+    const { pathname } = useLocation();
+    const count = forYouCount(useWaiting().data);
+    return (
+        <SidebarMenuItem>
+            <SidebarMenuButton
+                asChild
+                isActive={pathname === FOR_YOU}
+                tooltip={t("spaces.forYou.nav")}
+            >
+                <Link to={FOR_YOU} onClick={close}>
+                    <CircleDotIcon />
+                    <span className={cn(count > 0 && "font-semibold")}>
+                        {t("spaces.forYou.nav")}
+                    </span>
+                </Link>
+            </SidebarMenuButton>
+            {count > 0 && (
+                <SidebarMenuBadge
+                    aria-label={t("spaces.needsYou", { count })}
+                    className="bg-info text-white"
+                >
+                    {count}
+                </SidebarMenuBadge>
+            )}
+        </SidebarMenuItem>
+    );
+}
+
+// The workspaces view: For you, then the workspaces in their order, the open one with its goals
+// under it.
 export function SpacesNav({ close }: { close: () => void }) {
     const t = useTranslations("web");
     const { pathname } = useLocation();
     const spaces = useSpaces();
-    const seen = useSeen();
     const open = spaceIdOf(pathname);
     const list = byCreation(spaces.data ?? []);
     return (
-        <SidebarGroup>
-            <SidebarGroupLabel>{t("spaces.list")}</SidebarGroupLabel>
-            <SidebarGroupAction asChild title={t("spaces.new")}>
-                <Link to={NEW_SPACE} onClick={close} aria-label={t("spaces.new")}>
-                    <PlusIcon />
-                </Link>
-            </SidebarGroupAction>
-            <SidebarMenu>
-                {spaces.isPending && (
-                    <SidebarMenuItem>
-                        <Loading className="space-y-1">
-                            {[0, 1].map((n) => (
-                                <div key={n} className="flex items-center gap-2 p-2">
-                                    <Skeleton className="size-4 rounded" />
-                                    <Skeleton className="h-3.5 w-28 group-data-[collapsible=icon]:hidden" />
-                                </div>
-                            ))}
-                        </Loading>
-                    </SidebarMenuItem>
-                )}
-                {list.map((space) => {
-                    const here = open === space.id;
-                    const waiting = waitingOf(space);
-                    const unread = !here && isUnread(space, seen[chatKey(space.id)]);
-                    return (
-                        <SidebarMenuItem key={space.id}>
-                            <SidebarMenuButton
-                                asChild
-                                isActive={here && pathname === spacePath(space.id)}
-                                tooltip={space.name}
-                                className="h-auto min-h-8"
-                            >
-                                <Link to={spacePath(space.id)} onClick={close}>
-                                    <BoxesIcon />
-                                    <span
-                                        className={cn(
-                                            "wrap-anywhere",
-                                            (waiting > 0 || unread) && "font-semibold",
-                                        )}
-                                    >
-                                        {space.name}
-                                    </span>
-                                </Link>
-                            </SidebarMenuButton>
-                            {waiting > 0 ? (
-                                <SidebarMenuBadge
-                                    aria-label={t("spaces.needsYou", { count: waiting })}
-                                    className="bg-info text-white"
-                                >
-                                    {waiting}
-                                </SidebarMenuBadge>
-                            ) : (
-                                unread && (
-                                    <SidebarMenuBadge>
-                                        <span
-                                            role="img"
-                                            aria-label={t("spaces.attention.unread")}
-                                            className="size-2 rounded-full bg-brand"
-                                        />
-                                    </SidebarMenuBadge>
-                                )
-                            )}
-                            {here && <GoalsNav space={space} close={close} />}
+        <>
+            <SidebarGroup>
+                <SidebarMenu>
+                    <ForYouItem close={close} />
+                </SidebarMenu>
+            </SidebarGroup>
+            <SidebarGroup>
+                <SidebarGroupLabel>{t("spaces.list")}</SidebarGroupLabel>
+                <SidebarGroupAction asChild title={t("spaces.new")}>
+                    <Link to={NEW_SPACE} onClick={close} aria-label={t("spaces.new")}>
+                        <PlusIcon />
+                    </Link>
+                </SidebarGroupAction>
+                <SidebarMenu>
+                    {spaces.isPending && (
+                        <SidebarMenuItem>
+                            <Loading className="space-y-1">
+                                {[0, 1].map((n) => (
+                                    <div key={n} className="flex items-center gap-2 p-2">
+                                        <Skeleton className="size-4 rounded" />
+                                        <Skeleton className="h-3.5 w-28 group-data-[collapsible=icon]:hidden" />
+                                    </div>
+                                ))}
+                            </Loading>
                         </SidebarMenuItem>
-                    );
-                })}
-            </SidebarMenu>
-            {spaces.data && !list.length && (
-                <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-                    {t("spaces.none")}
-                </p>
-            )}
-        </SidebarGroup>
+                    )}
+                    {list.map((space) => {
+                        const here = open === space.id;
+                        const waiting = waitingOf(space);
+                        const unread = !here && isUnread(space);
+                        return (
+                            <SidebarMenuItem key={space.id}>
+                                <SidebarMenuButton
+                                    asChild
+                                    isActive={here && pathname === spacePath(space.id)}
+                                    tooltip={space.name}
+                                    className="h-auto min-h-8"
+                                >
+                                    <Link to={spacePath(space.id)} onClick={close}>
+                                        <BoxesIcon />
+                                        <span
+                                            className={cn(
+                                                "wrap-anywhere",
+                                                (waiting > 0 || unread) && "font-semibold",
+                                            )}
+                                        >
+                                            {space.name}
+                                        </span>
+                                    </Link>
+                                </SidebarMenuButton>
+                                {waiting > 0 ? (
+                                    <SidebarMenuBadge
+                                        aria-label={t("spaces.needsYou", { count: waiting })}
+                                        className="bg-info text-white"
+                                    >
+                                        {waiting}
+                                    </SidebarMenuBadge>
+                                ) : (
+                                    unread && (
+                                        <SidebarMenuBadge>
+                                            <span
+                                                role="img"
+                                                aria-label={t("spaces.attention.unread")}
+                                                className="size-2 rounded-full bg-brand"
+                                            />
+                                        </SidebarMenuBadge>
+                                    )
+                                )}
+                                {here && <GoalsNav space={space} close={close} />}
+                            </SidebarMenuItem>
+                        );
+                    })}
+                </SidebarMenu>
+                {spaces.data && !list.length && (
+                    <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+                        {t("spaces.none")}
+                    </p>
+                )}
+            </SidebarGroup>
+        </>
     );
 }

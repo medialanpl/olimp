@@ -9,23 +9,34 @@ import {
     cardKindKey,
     changesSince,
     chatEntries,
-    chatKey,
+    FOR_YOU,
     finishedGoals,
+    forYouCount,
     goalIdOf,
     goalPath,
+    goalTitleFrom,
+    groupRoutines,
     isChatPage,
     isSpacesPath,
     isUnread,
+    jobPath,
     lastCheck,
     legacyTarget,
     MANAGER_AGENTS,
     movable,
     NEW_SPACE,
+    phoneTab,
     routesByMessage,
+    routineState,
+    routinesPath,
+    routinesWeek,
     SPACES_HOME,
+    spaceChatPath,
     spaceIdOf,
+    spaceNameFor,
     spaceState,
     toolCall,
+    waitingHref,
     waitingIn,
     waitingItems,
 } from "../web/src/lib/spaces.ts";
@@ -33,6 +44,7 @@ import type {
     GoalState,
     GoalView,
     RouteView,
+    RoutineView,
     SpaceCard,
     SpaceMessage,
     SpaceQuestion,
@@ -212,8 +224,8 @@ test("an address of the old Manager mode leads to its goal, a new workspace or t
     assert.deepEqual(legacyTarget(`/manager/${GOAL}/settings`), { goal: GOAL, settings: true });
     assert.equal(legacyTarget("/manager/new"), NEW_SPACE);
     assert.equal(legacyTarget("/manager"), SPACES_HOME);
-    assert.equal(legacyTarget("/manager/approvals"), SPACES_HOME);
-    assert.equal(legacyTarget("/manager/now"), SPACES_HOME);
+    assert.equal(legacyTarget("/manager/approvals"), FOR_YOU);
+    assert.equal(legacyTarget("/manager/now/"), FOR_YOU);
     assert.equal(legacyTarget(`/manager/${GOAL}/other`), SPACES_HOME);
 });
 
@@ -227,15 +239,13 @@ test("a workspace waits for the person before it works, and is quiet otherwise",
 });
 
 test("only what the agent or OLIMP wrote after the last one seen is unread", () => {
-    const latest = (seq: number, role: SpaceMessage["role"]) =>
-        ({ latest: { seq, role, notice: null, createdAt: at(0) } }) as SpaceView;
-    assert.ok(!isUnread({ latest: null }, undefined));
-    assert.ok(isUnread(latest(3, "manager"), undefined));
-    assert.ok(isUnread(latest(3, "notice"), 2));
-    assert.ok(!isUnread(latest(3, "manager"), 3));
-    assert.ok(!isUnread(latest(4, "person"), 3));
-    assert.equal(chatKey(SPACE), SPACE);
-    assert.equal(chatKey(SPACE, GOAL), `${SPACE}:${GOAL}`);
+    const latest = (seq: number, role: SpaceMessage["role"], seen: number) =>
+        ({ latest: { seq, role, notice: null, createdAt: at(0) }, seen }) as SpaceView;
+    assert.ok(!isUnread({ latest: null, seen: 0 }));
+    assert.ok(isUnread(latest(3, "manager", 0)));
+    assert.ok(isUnread(latest(3, "notice", 2)));
+    assert.ok(!isUnread(latest(3, "manager", 3)));
+    assert.ok(!isUnread(latest(4, "person", 3)));
     const sorted = byCreation([
         space({ id: "b", createdAt: at(5) }),
         space({ id: "a", createdAt: at(1) }),
@@ -419,4 +429,144 @@ test("the last look: at work, never yet, failed, told something, or quiet", () =
 
 test("the panel offers the agents the API takes for a workspace", () => {
     assert.deepEqual(MANAGER_AGENTS, API_AGENTS);
+});
+
+test("the For you, routines and phone addresses, and the tab of the phone's bar they belong to", () => {
+    assert.ok(isSpacesPath(FOR_YOU));
+    assert.equal(spaceIdOf(FOR_YOU), null);
+    assert.ok(!isChatPage(FOR_YOU));
+    assert.equal(routinesPath(SPACE), `/spaces/${SPACE}/routines`);
+    assert.equal(spaceIdOf(routinesPath(SPACE)), SPACE);
+    assert.ok(!isChatPage(routinesPath(SPACE)));
+    assert.equal(spaceChatPath(SPACE), `/spaces/${SPACE}?chat=1`);
+    assert.equal(phoneTab(FOR_YOU), "forYou");
+    assert.equal(phoneTab(routinesPath(SPACE)), "routines");
+    assert.equal(phoneTab(`/spaces/${SPACE}`), "spaces");
+    assert.equal(phoneTab(goalPath(SPACE, GOAL)), "spaces");
+    assert.equal(phoneTab(SPACES_HOME), "spaces");
+    assert.equal(phoneTab(`/spaces/routines/routines`), "spaces");
+    assert.equal(waitingHref(SPACE, null), `/spaces/${SPACE}?chat=1`);
+    assert.equal(waitingHref(SPACE, null, "question-q1"), `/spaces/${SPACE}?chat=1#question-q1`);
+    assert.equal(waitingHref(SPACE, GOAL, "card-c1"), `${goalPath(SPACE, GOAL)}#card-c1`);
+    assert.equal(jobPath({ id: "t1" }), "/tasks/t1");
+});
+
+test("a goal card asking to pause names its own kind", () => {
+    assert.equal(cardKindKey({ kind: "goal", state: "paused" }), "goal.paused");
+});
+
+test("a new workspace is named by its repository, the owner most share, or the first one", () => {
+    const p = (id: string, github: string | null = null) => ({ id, github });
+    assert.deepEqual(spaceNameFor([]), { name: "", why: null });
+    assert.deepEqual(spaceNameFor([p("shop", "acme/shop")]), { name: "shop", why: "repository" });
+    assert.deepEqual(spaceNameFor([p("shop", "acme/shop"), p("api", "acme/api")]), {
+        name: "acme",
+        why: "owner",
+    });
+    assert.deepEqual(
+        spaceNameFor([p("shop", "acme/shop"), p("api", "acme/api"), p("blog", "me/blog")]),
+        { name: "acme", why: "ownerOfMost" },
+    );
+    assert.deepEqual(spaceNameFor([p("shop", "acme/shop"), p("blog", "me/blog"), p("local")]), {
+        name: "shop",
+        why: "first",
+    });
+});
+
+test("a first goal's title is the first line of what the person wrote, without its period", () => {
+    assert.equal(
+        goalTitleFrom("  Ship the checkout.\nWith tests and a review."),
+        "Ship the checkout",
+    );
+    assert.equal(goalTitleFrom("Fix it!!"), "Fix it");
+    assert.equal(goalTitleFrom("..."), "...");
+    const long = goalTitleFrom("x".repeat(500));
+    assert.ok(long.length <= 200 && long.endsWith("…"), long);
+});
+
+const routine = (
+    id: string,
+    name: string,
+    goal: string | null,
+    fields: Partial<RoutineView> = {},
+): RoutineView =>
+    ({
+        id,
+        name,
+        goal,
+        enabled: true,
+        last: null,
+        week: { runs: 0, failed: 0, costUsd: 0 },
+        ...fields,
+    }) as RoutineView;
+
+const job = (status: string) =>
+    ({
+        kind: "task",
+        id: "t",
+        status,
+        costUsd: null,
+        error: null,
+        createdAt: at(0),
+        updatedAt: at(0),
+    }) as RoutineView["last"];
+
+test("routines go by the goals they serve, open goals first, those under none last", () => {
+    const goals = [
+        goal("done1", "done", 0, 9),
+        goal("paused1", "paused", 1),
+        goal("open1", "open", 2),
+    ];
+    const groups = groupRoutines(
+        [
+            routine("a", "Zeta", "open1"),
+            routine("b", "Alpha", "open1"),
+            routine("c", "Nightly", "paused1"),
+            routine("d", "Old", "done1"),
+            routine("e", "Loose", null),
+            routine("f", "Gone", "deleted0000"),
+        ],
+        goals,
+    );
+    assert.deepEqual(
+        groups.map((g) => [g.goal?.id ?? null, g.routines.map((r) => r.id)]),
+        [
+            ["open1", ["b", "a"]],
+            ["paused1", ["c"]],
+            ["done1", ["d"]],
+            [null, ["f", "e"]],
+        ],
+    );
+    assert.deepEqual(groupRoutines([], goals), []);
+});
+
+test("a routine is off, never ran, at work, or as its latest run ended; the week adds up", () => {
+    assert.equal(routineState(routine("a", "A", null)), "never");
+    assert.equal(routineState(routine("a", "A", null, { enabled: false })), "off");
+    assert.equal(
+        routineState(routine("a", "A", null, { enabled: false, last: job("running") })),
+        "running",
+    );
+    assert.equal(routineState(routine("a", "A", null, { last: job("waiting") })), "running");
+    assert.equal(routineState(routine("a", "A", null, { last: job("queued") })), "running");
+    assert.equal(routineState(routine("a", "A", null, { last: job("failed") })), "failed");
+    assert.equal(routineState(routine("a", "A", null, { last: job("done") })), "done");
+    assert.deepEqual(
+        routinesWeek([
+            routine("a", "A", null, { week: { runs: 3, failed: 1, costUsd: 0.5 } }),
+            routine("b", "B", null, { week: { runs: 2, failed: 0, costUsd: 0.25 } }),
+        ]),
+        { runs: 5, failed: 1, costUsd: 0.75 },
+    );
+});
+
+test("For you counts the cards, questions and failing routines; an unread chat is no count", () => {
+    assert.equal(forYouCount(undefined), 0);
+    assert.equal(
+        forYouCount({
+            items: [{}, {}] as never,
+            failing: [{}] as never,
+        }),
+        3,
+    );
 });

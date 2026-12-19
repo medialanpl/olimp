@@ -194,11 +194,11 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
         "olimp_set_goal_state",
         {
             description:
-                "Pause an open goal of your workspace at once (it waits, its automations turn " +
-                "off), or propose to mark a goal done (reached) or closed (dropped; its queued " +
-                "and running tasks are cancelled): a card in the goal's chat that your person " +
-                "approves or rejects, and OLIMP tells you the outcome. Only an open goal takes " +
-                "messages and new work; reopening one is your person's.",
+                "Propose to pause an open goal of your workspace (it waits, its automations turn " +
+                "off), to mark a goal done (reached) or closed (dropped; its queued and running " +
+                "tasks are cancelled): a card in the goal's chat that your person approves or " +
+                "rejects, and OLIMP tells you the outcome. Only an open goal takes messages and " +
+                "new work; reopening one is your person's.",
             inputSchema: {
                 goal: id.describe("The goal (olimp_manager_overview)"),
                 state: z.enum(["paused", "done", "closed"]),
@@ -206,7 +206,7 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                     .string()
                     .max(MANAGER_REASON_MAX)
                     .optional()
-                    .describe("Why, for the person who decides a done or closed proposal"),
+                    .describe("Why, for the person who decides the proposal"),
             },
         },
         ({ goal, state, reason }) => call("PATCH", `/api/manager/goals/${goal}`, { state, reason }),

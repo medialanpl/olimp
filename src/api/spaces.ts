@@ -55,12 +55,13 @@ import type {
     User,
 } from "../store.ts";
 import { userHome } from "../users.ts";
+import { scheduled } from "./automations.ts";
 import { moveRoute, routesView, sayInSpace, settleAsked } from "./say.ts";
 import { type Answer, agentOf, effortOf, modelOf, oneLineText, registered } from "./shared.ts";
 
 const ID = "([0-9a-f]{12})";
 const SPACE_PATH = new RegExp(
-    `^/api/spaces/${ID}(?:/(messages|stop|check|goals|cards/${ID}/(approve|reject|dismiss)|questions/${ID}/answer|routes/${ID}/move))?$`,
+    `^/api/spaces/${ID}(?:/(messages|stop|check|goals|seen|visit|routines|cards/${ID}/(approve|reject|dismiss)|questions/${ID}/answer|routes/${ID}/move))?$`,
 );
 const GOAL_PATH = new RegExp(
     `^/api/goals/${ID}(?:/(messages|memory(?:/([^/]+))?|tasks/${ID}|automations/${ID}))?$`,
@@ -216,12 +217,29 @@ export async function chatState(store: Store, space: string, scope: ChatScope) {
     };
 }
 
+// Whose marks of what was seen a request reads and writes: the account's, '' without accounts.
+const viewerOf = (actor: User | null) => actor?.id ?? "";
+
+// What the viewer saw in each chat of a space (`""` the space's own) and when it last opened it.
+async function seenOf(store: Store, space: string, actor: User | null) {
+    const rows = await store.spaceSeen(viewerOf(actor), space);
+    const seq = new Map(rows.map((row) => [row.goal ?? "", row.seq]));
+    return {
+        seq: (goal: string | null) => seq.get(goal ?? "") ?? 0,
+        visitedAt: rows.find((row) => row.goal === null)?.visitedAt ?? null,
+    };
+}
+
+type Seen = Awaited<ReturnType<typeof seenOf>>;
+
 // A space as people see it: its goals counted, and what waits in all its chats; `latest` is of
-// its own chat.
-async function spaceView(store: Store, space: Space) {
+// its own chat, `seen` the latest message the viewer read there and `visitedAt` when the viewer
+// last opened the space.
+async function spaceView(store: Store, space: Space, actor: User | null, known?: Seen) {
     const goals = await store.goals(space.id);
     const own = await chatState(store, space.id, { goal: null });
     const all = await chatState(store, space.id, {});
+    const seen = known ?? (await seenOf(store, space.id, actor));
     return {
         ...space,
         goalCount: goals.length,
@@ -230,6 +248,8 @@ async function spaceView(store: Store, space: Space) {
         pendingCards: all.pendingCards,
         openQuestions: all.openQuestions,
         latest: own.latest,
+        seen: seen.seq(null),
+        visitedAt: seen.visitedAt,
     };
 }
 
@@ -245,12 +265,14 @@ export type GoalDetail = Omit<GoalView, "tasks" | "memory"> & {
     memory: GoalMemoryEntry[];
 };
 
-async function goalView(store: Store, goal: Goal) {
+// A goal as people see it; `seen` is the latest message of its chat the viewer read.
+async function goalView(store: Store, goal: Goal, seen: Seen) {
     return {
         ...goal,
         ...(await chatState(store, goal.space, { goal: goal.id })),
         tasks: (await store.spaceTasks(goal.space, { goal: goal.id })).length,
         memory: (await store.goalMemory(goal.id)).length,
+        seen: seen.seq(goal.id),
     };
 }
 
@@ -282,6 +304,161 @@ async function goalAutomations(store: Store, goal: Goal) {
     }
     return list;
 }
+
+// ---- What the viewer saw, the routines and what waits ----
+
+// The latest message the viewer read in a chat of the space (`goal` null for its own); the mark
+// only moves forward.
+async function markSeen(
+    store: Store,
+    space: Space,
+    body: Record<string, unknown>,
+    actor: User | null,
+) {
+    const goal = body.goal ?? null;
+    if (goal !== null && typeof goal !== "string") throw new HttpError(400, "space.invalidSeen");
+    if (goal !== null && (await store.goal(goal))?.space !== space.id)
+        throw new HttpError(404, "goal.notFound", { goal });
+    const seq = body.seq;
+    if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0)
+        throw new HttpError(400, "space.invalidSeen");
+    const marked = await store.markSpaceSeen(viewerOf(actor), space.id, goal, seq);
+    return { goal, seq: marked.seq };
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+// The routines of a space, as in Cezar: every automation of its projects that serves no other
+// workspace's goal, and those serving its goals wherever they run, each with the goal it serves
+// (null: none yet), its latest task or run and what the last seven days cost.
+// Every automation with its project, the goal it serves anywhere and, read once when first
+// asked, its week: For you reads the routines of every workspace from one of these.
+async function automationsOnce(store: Store) {
+    const since = new Date(Date.now() - WEEK_MS).toISOString();
+    const list = [];
+    for (const automation of await store.automations()) {
+        let activity: ReturnType<Store["automationActivity"]> | undefined;
+        list.push({
+            automation,
+            repo: await automationRepo(store, automation),
+            served: !!(await store.goalAutomation(automation.id)),
+            activity: () => {
+                activity ??= store.automationActivity(automation.id, since);
+                return activity;
+            },
+        });
+    }
+    return list;
+}
+
+async function routinesView(
+    store: Store,
+    space: Space,
+    every?: Awaited<ReturnType<typeof automationsOnce>>,
+) {
+    const links = new Map(
+        (await store.goalAutomations(space.id)).map((link) => [link.automation, link]),
+    );
+    const routines = [];
+    for (const { automation, repo, served, activity: week } of every ??
+        (await automationsOnce(store))) {
+        const link = links.get(automation.id);
+        if (!link && (!repo || !accessOf(space, repo) || served)) continue;
+        const activity = await week();
+        routines.push({
+            ...scheduled(automation),
+            repo,
+            goal: link?.goal ?? null,
+            pausedWithGoal: link?.pausedWithGoal ?? false,
+            last: activity.last,
+            week: { runs: activity.runs, failed: activity.failed, costUsd: activity.costUsd },
+        });
+    }
+    return routines;
+}
+
+export type RoutineView = Awaited<ReturnType<typeof routinesView>>[number];
+
+// What waits for the person in all their workspaces at once, as Cezar's For you: the cards to
+// decide and questions to answer (the oldest first), the chats where the agent or OLIMP wrote
+// since the person last read them, the routines whose latest run failed, and the goals by title.
+async function waitingView(store: Store, actor: User | null) {
+    const items = [];
+    const unread = [];
+    const failing = [];
+    // Every goal by its title, for the cards that name another goal (a move).
+    const named: { id: string; title: string; space: string }[] = [];
+    const listed = new Set<string>();
+    let every: Awaited<ReturnType<typeof automationsOnce>> | undefined;
+    for (const space of (await store.spaces()).filter((s) => sees(s, actor))) {
+        const goals = await store.goals(space.id);
+        const seen = await seenOf(store, space.id, actor);
+        const where = { id: space.id, name: space.name };
+        named.push(...goals.map((g) => ({ id: g.id, title: g.title, space: g.space })));
+        const goalOf = (id: string | null) => {
+            const goal = id ? goals.find((g) => g.id === id) : undefined;
+            return goal
+                ? { id: goal.id, title: goal.title, character: goal.character, state: goal.state }
+                : null;
+        };
+        for (const card of await store.spaceCards(space.id, {}, ["pending"]))
+            items.push({
+                kind: "card" as const,
+                at: card.createdAt,
+                space: where,
+                goal: goalOf(card.goal),
+                card,
+            });
+        for (const question of await store.spaceQuestions(space.id, {}, true))
+            items.push({
+                kind: "question" as const,
+                at: question.createdAt,
+                space: where,
+                goal: goalOf(question.goal),
+                question,
+            });
+        for (const chat of [null, ...goals.filter((g) => g.state !== "closed").map((g) => g.id)]) {
+            const latest = await store.latestSpaceMessage(space.id, { goal: chat }, TOLD_ROLES);
+            if (!latest || latest.seq <= seen.seq(chat)) continue;
+            unread.push({
+                space: where,
+                goal: goalOf(chat),
+                latest: {
+                    seq: latest.seq,
+                    role: latest.role,
+                    notice: latest.notice,
+                    text: latest.text.slice(0, 300),
+                    createdAt: latest.createdAt,
+                },
+            });
+        }
+        // A routine of projects two workspaces share shows once, under the first.
+        every ??= await automationsOnce(store);
+        for (const routine of await routinesView(store, space, every)) {
+            if (!routine.enabled || routine.last?.status !== "failed" || listed.has(routine.id))
+                continue;
+            listed.add(routine.id);
+            failing.push({
+                space: where,
+                goal: goalOf(routine.goal),
+                automation: { id: routine.id, name: routine.name },
+                last: routine.last,
+            });
+        }
+    }
+    return {
+        items: items.sort((a, b) => a.at.localeCompare(b.at)),
+        // The newest first; `seq` orders two written in the same millisecond.
+        unread: unread.sort(
+            (a, b) =>
+                b.latest.createdAt.localeCompare(a.latest.createdAt) || b.latest.seq - a.latest.seq,
+        ),
+        failing,
+        goals: named,
+    };
+}
+
+export type WaitingView = Awaited<ReturnType<typeof waitingView>>;
 
 const ownerKey = (actor: User | null) => actor?.id ?? null;
 
@@ -445,6 +622,8 @@ export async function spacesRoute(
 ): Promise<Answer | undefined> {
     const path = url.pathname;
     if (path === "/api/spaces/say" && req.method === "POST") return sayNew(store, cfg, req, actor);
+    if (path === "/api/spaces/waiting" && req.method === "GET")
+        return [200, await waitingView(store, actor)];
     if (path === "/api/spaces" || SPACE_PATH.test(path))
         return spaceRoute(store, cfg, req, url, actor);
     if (GOAL_PATH.test(path)) return goalRoute(store, cfg, req, url, actor);
@@ -464,11 +643,14 @@ async function spaceRoute(
     if (path === "/api/spaces") {
         if (method === "GET") {
             const spaces = (await store.spaces()).filter((s) => sees(s, actor));
-            return [200, await Promise.all(spaces.map((s) => spaceView(store, s)))];
+            return [200, await Promise.all(spaces.map((s) => spaceView(store, s, actor)))];
         }
         if (method === "POST") {
             const input = await spaceInput(store, cfg, home, await readJson(req));
-            return [201, await spaceView(store, await store.createSpace(input, ownerKey(actor)))];
+            return [
+                201,
+                await spaceView(store, await store.createSpace(input, ownerKey(actor)), actor),
+            ];
         }
         return undefined;
     }
@@ -478,18 +660,20 @@ async function spaceRoute(
     if (!action) {
         if (method === "GET") {
             const goals = await store.goals(id);
+            const seen = await seenOf(store, id, actor);
             return [
                 200,
                 {
-                    ...(await spaceView(store, space)),
-                    goals: await Promise.all(goals.map((g) => goalView(store, g))),
+                    ...(await spaceView(store, space, actor, seen)),
+                    goals: await Promise.all(goals.map((g) => goalView(store, g, seen))),
                     tasks: await trackedTasks(store, id),
                 },
             ];
         }
         if (method === "PATCH") {
             const input = await spaceInput(store, cfg, home, await readJson(req), space);
-            return [200, await spaceView(store, (await store.updateSpace(id, input)) as Space)];
+            const updated = (await store.updateSpace(id, input)) as Space;
+            return [200, await spaceView(store, updated, actor)];
         }
         if (method === "DELETE") {
             await dropSpace(store, cfg, id);
@@ -529,15 +713,20 @@ async function spaceRoute(
             const raw = url.searchParams.get("state");
             const states = raw ? raw.split(",").map(stateOf) : undefined;
             const goals = await store.goals(id, states);
-            return [200, await Promise.all(goals.map((g) => goalView(store, g)))];
+            const seen = await seenOf(store, id, actor);
+            return [200, await Promise.all(goals.map((g) => goalView(store, g, seen)))];
         }
         if (method === "POST") {
             const goal = await store.createGoal(id, goalInput(await readJson(req)));
-            return [201, await goalView(store, goal)];
+            return [201, await goalView(store, goal, await seenOf(store, id, actor))];
         }
         return undefined;
     }
+    if (action === "routines")
+        return method === "GET" ? [200, await routinesView(store, space)] : undefined;
     if (method !== "POST") return undefined;
+    if (action === "seen") return [200, await markSeen(store, space, await readJson(req), actor)];
+    if (action === "visit") return [200, { previous: await store.visitSpace(viewerOf(actor), id) }];
     if (action === "stop") return [200, { stopped: stopSpace(id) }];
     if (action === "check") {
         wakeSpace(store, cfg, id, true);
@@ -592,7 +781,10 @@ async function sayNew(
         actor,
         localeFrom(req.headers["accept-language"]),
     );
-    return [found ? 200 : 201, { space: await spaceView(store, space), created: !found, message }];
+    return [
+        found ? 200 : 201,
+        { space: await spaceView(store, space, actor), created: !found, message },
+    ];
 }
 
 async function goalRoute(
@@ -610,7 +802,7 @@ async function goalRoute(
             return [
                 200,
                 {
-                    ...(await goalView(store, goal)),
+                    ...(await goalView(store, goal, await seenOf(store, space.id, actor))),
                     tasks: await trackedTasks(store, space.id, { goal: id }),
                     automations: await goalAutomations(store, goal),
                     memory: await store.goalMemory(id),
@@ -632,9 +824,13 @@ async function goalRoute(
                       )
                     : undefined;
             const now = (await store.goal(id)) as Goal;
+            const seen = await seenOf(store, space.id, actor);
             return [
                 200,
-                { ...(await goalView(store, now)), pausedAutomations: changed?.automations ?? [] },
+                {
+                    ...(await goalView(store, now, seen)),
+                    pausedAutomations: changed?.automations ?? [],
+                },
             ];
         }
         if (method === "DELETE") {

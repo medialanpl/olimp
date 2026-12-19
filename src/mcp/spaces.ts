@@ -283,14 +283,73 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
         },
         ({ space }) => call("POST", `/api/spaces/${space}/check`),
     );
+    server.registerTool(
+        "olimp_list_waiting",
+        {
+            description:
+                "What waits for the calling account in all its workspaces at once (the panel's " +
+                "For you): items, the cards to decide and the questions to answer, the oldest " +
+                "first, each with its workspace and goal (null: the workspace's own chat); " +
+                "unread, the chats where the agent or OLIMP wrote since the account last read " +
+                "them (olimp_mark_space_seen), with the latest message; and failing, the " +
+                "routines that are on and whose latest task or run failed; goals names every goal " +
+                "by its title.",
+            inputSchema: {},
+        },
+        () => call("GET", "/api/spaces/waiting"),
+    );
+    server.registerTool(
+        "olimp_list_space_routines",
+        {
+            description:
+                "List a workspace's routines: every automation of its projects that serves no " +
+                "other workspace's goal, and those serving its goals, each with goal (the goal " +
+                "it serves, null for none: link one with olimp_link_goal_automation), " +
+                "pausedWithGoal, nextRunAt, last (its latest task or run: kind, id, status, " +
+                "costUsd, error) and week (runs, failed and costUsd over the last seven days). " +
+                "Run one now with olimp_run_automation.",
+            inputSchema: { space },
+        },
+        ({ space }) => call("GET", `/api/spaces/${space}/routines`),
+    );
+    server.registerTool(
+        "olimp_mark_space_seen",
+        {
+            description:
+                "Mark a chat of a workspace read up to a message, for the calling account: what " +
+                "the agent or OLIMP writes after it counts as unread (seen on the workspace and " +
+                "its goals, olimp_list_waiting). The mark only moves forward. Replies with the " +
+                "goal and the seq now marked.",
+            inputSchema: {
+                space,
+                goal: goal
+                    .nullable()
+                    .optional()
+                    .describe("The goal's chat; null or left out " + "for the workspace's own"),
+                seq: z.number().int().min(0).describe("The seq of the latest message read"),
+            },
+        },
+        ({ space, ...rest }) => call("POST", `/api/spaces/${space}/seen`, rest),
+    );
+    server.registerTool(
+        "olimp_visit_space",
+        {
+            description:
+                "Record that the calling account opens a workspace now. Replies with previous, " +
+                "when it opened it before (null the first time): what changed since is what " +
+                "is new to it (visitedAt on the workspace).",
+            inputSchema: { space },
+        },
+        ({ space }) => call("POST", `/api/spaces/${space}/visit`),
+    );
     for (const [decision, what] of [
         [
             "approve",
             "Approve a card of a workspace: OLIMP reads GitHub again and merges the pull " +
                 "request at the head the card names with its method, turns the automation on " +
                 "as it was proposed (and files it under the card's goal), sets the goal's state " +
-                "the card asks for (done, or closed, which cancels the tasks the workspace started " +
-                "there that are at work), or moves " +
+                "the card asks for (paused, which turns its automations off; done; or closed, " +
+                "which cancels the tasks the workspace started there that are at work), or moves " +
                 "the task to the goal it names (none when toGoal is null). A card that went " +
                 "stale meanwhile is closed instead (status dismissed, closed says why); a " +
                 "refused merge ends failed with GitHub's reason. Replies with the card.",

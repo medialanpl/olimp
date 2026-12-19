@@ -4,7 +4,7 @@ import { headers, reportUnauthorized } from "./api";
 import { useMe } from "./auth";
 import { notifyEnabled } from "./notify";
 import { keys, type Trace, taskSource } from "./queries";
-import { spaceKeys } from "./space-queries";
+import { rereadWaiting, spaceKeys } from "./space-queries";
 import type {
     AgentEvent,
     BusEvent,
@@ -151,6 +151,16 @@ function finished<T extends { id: string; status: string }>(
     );
 }
 
+// A task or run an automation queued changes what the routines show.
+const rereadRoutines = (client: QueryClient) => {
+    void client.invalidateQueries({
+        predicate: (query) =>
+            query.queryKey[0] === spaceKeys.list[0] && query.queryKey[2] === "routines",
+    });
+    // A routine that failed is in For you too.
+    rereadWaiting(client);
+};
+
 // `viewer` is the signed-in account ("" without accounts): a Now change of another one's own
 // view (a read, a dismissal) is not this tab's.
 function apply(
@@ -184,6 +194,7 @@ function apply(
                             tracked.prUrl !== task.prUrl),
                 ),
         });
+        if (task.automation) rereadRoutines(client);
         client.setQueryData<Task>(keys.task(task.id), (old) => (old ? { ...old, ...task } : old));
         void client.invalidateQueries({ queryKey: keys.thread(task.thread ?? task.id) });
         if (task.parent) void client.invalidateQueries({ queryKey: keys.subtasks(task.parent) });
@@ -207,6 +218,7 @@ function apply(
                 status: run.status as Finished["status"],
             });
         client.setQueryData<RunSummary[]>(keys.runs, (list) => upsert(list, run));
+        if (run.automation) rereadRoutines(client);
         void client.invalidateQueries({ queryKey: keys.run(run.id) });
         void client.invalidateQueries({ queryKey: keys.runThread(run.thread ?? run.id) });
         if (FINISHED.has(run.status))
@@ -221,6 +233,17 @@ function apply(
         // Another account's workspace is not this tab's; one made before accounts has no owner.
         if (event.user && event.user !== viewer) return;
         void client.invalidateQueries({ queryKey: spaceKeys.list, exact: true });
+        rereadWaiting(client);
+        // What was read elsewhere moves only the unread marks, not the chats.
+        if (event.what === "seen") {
+            void client.invalidateQueries({ queryKey: spaceKeys.detail(event.id) });
+            if (event.goal)
+                void client.invalidateQueries({
+                    queryKey: spaceKeys.goal(event.id, event.goal),
+                    exact: true,
+                });
+            return;
+        }
         if (event.what === "deleted") client.removeQueries({ queryKey: spaceKeys.space(event.id) });
         else if (event.what === "goalDeleted" && event.goal)
             client.removeQueries({ queryKey: spaceKeys.goal(event.id, event.goal) });

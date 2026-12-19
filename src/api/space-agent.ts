@@ -18,7 +18,6 @@ import {
     accessOf,
     automationRepo,
     automationVersion,
-    changeGoalState,
     countTurnGoal,
     countTurnTask,
     mayServe,
@@ -43,9 +42,9 @@ function replay(req: IncomingMessage, body: Record<string, unknown>): IncomingMe
     }) as unknown as IncomingMessage;
 }
 
-// The states the agent may ask for: it pauses a goal at once, and proposes to finish or close
-// one with a card the person approves, as in Cezar ("close, done and move still confirm");
-// reopening one, and turning its automations on again, is the person's.
+// The states the agent may ask for: it proposes to pause, finish or close a goal with a card the
+// person approves, as in Cezar, where every change of a goal's state confirms; reopening one,
+// and turning its automations on again, is the person's.
 const AGENT_GOAL_STATES: GoalState[] = ["paused", "done", "closed"];
 
 const forbidden = (): never => {
@@ -277,15 +276,7 @@ export async function spaceAgentRoute(
             throw new HttpError(400, "goal.invalidState", { states: AGENT_GOAL_STATES.join(", ") });
         if (goal.state === state || goal.state === "done" || goal.state === "closed")
             throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
-        if (state === "paused") {
-            const changed = await changeGoalState(store, goal.id, state, {
-                actor: null,
-                agent: true,
-            });
-            if (!changed) throw new HttpError(404, "goal.notFound", { goal: goal.id });
-            return [200, { ...changed.goal, pausedAutomations: changed.automations }];
-        }
-        // Finishing and closing wait for the person's approval, in the goal's own chat.
+        // Pausing, finishing and closing wait for the person's approval, in the goal's own chat.
         return created(
             await store.proposeSpaceCard(space.id, goal.id, {
                 ...NO_CARD,

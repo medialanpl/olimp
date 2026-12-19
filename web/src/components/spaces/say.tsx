@@ -284,7 +284,8 @@ export function SayDialog() {
     }, [current.open]);
     return (
         <Dialog open={current.open} onOpenChange={(open) => !open && closeSay()}>
-            <DialogContent className="sm:max-w-2xl">
+            {/* On a phone it is a sheet from the bottom, as Cezar's Say. */}
+            <DialogContent className="sm:max-w-2xl max-sm:top-auto max-sm:bottom-0 max-sm:max-h-[90dvh] max-sm:w-full max-sm:max-w-none max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-3xl max-sm:pb-[env(safe-area-inset-bottom)] max-sm:data-open:slide-in-from-bottom-10 max-sm:data-open:zoom-in-100">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <MessageSquarePlusIcon className="size-5" />

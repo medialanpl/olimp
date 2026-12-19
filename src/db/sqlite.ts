@@ -11,7 +11,9 @@ import type {
     AgentEventInput,
     AuthLink,
     Automation,
+    AutomationActivity,
     AutomationInput,
+    AutomationJob,
     Builtin,
     ChatScope,
     CostGroup,
@@ -54,6 +56,7 @@ import type {
     SpaceQuestion,
     SpaceRoute,
     SpaceRouteInput,
+    SpaceSeen,
     SpaceTask,
     SpaceTurnKind,
     Task,
@@ -440,7 +443,7 @@ export class SqliteDatabase {
                 .prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'")
                 .get() as Row;
             if (user.role === "admin" && Number(admins.n) <= 1) return "lastAdmin";
-            for (const table of ["tokens", "sessions", "auth_links"])
+            for (const table of ["tokens", "sessions", "auth_links", "space_seen"])
                 this.db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(id);
             this.db.prepare("DELETE FROM users WHERE id = ?").run(id);
             return "deleted";
@@ -1921,6 +1924,7 @@ export class SqliteDatabase {
                 "space_questions",
                 "space_tasks",
                 "space_routes",
+                "space_seen",
                 "goal_automations",
                 "goals",
             ])
@@ -2218,6 +2222,7 @@ export class SqliteDatabase {
                 "space_questions",
                 "goal_automations",
                 "goal_memory",
+                "space_seen",
             ])
                 this.db.prepare(`DELETE FROM ${table} WHERE goal = ?`).run(id);
             this.db.prepare("UPDATE space_tasks SET goal = NULL WHERE goal = ?").run(id);
@@ -2776,6 +2781,109 @@ export class SqliteDatabase {
             )
             .all(space, ...(goal ? [goal] : [])) as Row[];
         return rows.map(toGoalAutomation);
+    }
+
+    // What one account (`user` '' without accounts) saw of a workspace's chats.
+    async spaceSeen(user: string, space: string): Promise<SpaceSeen[]> {
+        const rows = this.db
+            .prepare("SELECT * FROM space_seen WHERE user_id = ? AND space = ? ORDER BY goal")
+            .all(user, space) as Row[];
+        return rows.map((r) => ({
+            goal: (r.goal as string) || null,
+            seq: Number(r.seq),
+            visitedAt: (r.visited_at as string | null) ?? null,
+        }));
+    }
+
+    // The latest message the account read in a chat: it only moves forward, and never past the
+    // chat's newest message, so a mark cannot hide what is still to come. `moved` says whether it
+    // changed.
+    async markSpaceSeen(
+        user: string,
+        space: string,
+        goal: string | null,
+        seq: number,
+    ): Promise<{ seq: number; moved: boolean }> {
+        return this.transaction(() => {
+            const newest = this.db
+                .prepare(
+                    "SELECT COALESCE(MAX(seq), 0) AS seq FROM space_messages WHERE space = ? AND " +
+                        "goal IS ?",
+                )
+                .get(space, goal) as Row;
+            const before = this.db
+                .prepare("SELECT seq FROM space_seen WHERE user_id = ? AND space = ? AND goal = ?")
+                .get(user, space, goal ?? "") as Row | undefined;
+            const known = before ? Number(before.seq) : 0;
+            const next = Math.min(seq, Number(newest.seq));
+            if (next <= known) return { seq: known, moved: false };
+            this.db
+                .prepare(
+                    "INSERT INTO space_seen (user_id, space, goal, seq, updated_at) " +
+                        "VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, space, goal) DO UPDATE SET " +
+                        "seq = excluded.seq, updated_at = excluded.updated_at",
+                )
+                .run(user, space, goal ?? "", next, new Date().toISOString());
+            return { seq: next, moved: true };
+        });
+    }
+
+    // The account opens the workspace now: when it did before (null the first time).
+    async visitSpace(user: string, space: string): Promise<string | null> {
+        return this.transaction(() => {
+            const before = this.db
+                .prepare(
+                    "SELECT visited_at FROM space_seen WHERE user_id = ? AND space = ? AND goal = ''",
+                )
+                .get(user, space) as Row | undefined;
+            const now = new Date().toISOString();
+            this.db
+                .prepare(
+                    "INSERT INTO space_seen (user_id, space, goal, visited_at, updated_at) " +
+                        "VALUES (?, ?, '', ?, ?) ON CONFLICT (user_id, space, goal) DO UPDATE " +
+                        "SET visited_at = excluded.visited_at, updated_at = excluded.updated_at",
+                )
+                .run(user, space, now, now);
+            return (before?.visited_at as string | null | undefined) ?? null;
+        });
+    }
+
+    // An automation's latest task or run, and what it queued since `since`.
+    async automationActivity(automation: string, since: string): Promise<AutomationActivity> {
+        const jobs = (table: string, kind: AutomationJob["kind"]) =>
+            `SELECT '${kind}' AS kind, id, status, cost_usd, error, created_at, updated_at ` +
+            `FROM ${table} WHERE automation = ?`;
+        const last = this.db
+            .prepare(
+                `SELECT * FROM (${jobs("tasks", "task")} UNION ALL ${jobs("workflow_runs", "run")}) ` +
+                    "ORDER BY created_at DESC, id LIMIT 1",
+            )
+            .get(automation, automation) as Row | undefined;
+        const week = this.db
+            .prepare(
+                "SELECT COUNT(*) AS runs, COALESCE(SUM(status = 'failed'), 0) AS failed, " +
+                    "COALESCE(SUM(cost_usd), 0) AS cost FROM (" +
+                    "SELECT status, cost_usd FROM tasks WHERE automation = ? AND created_at >= ? " +
+                    "UNION ALL SELECT status, cost_usd FROM workflow_runs " +
+                    "WHERE automation = ? AND created_at >= ?)",
+            )
+            .get(automation, since, automation, since) as Row;
+        return {
+            last: last
+                ? {
+                      kind: last.kind as AutomationJob["kind"],
+                      id: last.id as string,
+                      status: last.status as AutomationJob["status"],
+                      costUsd: last.cost_usd === null ? null : Number(last.cost_usd),
+                      error: (last.error as string | null) ?? null,
+                      createdAt: last.created_at as string,
+                      updatedAt: last.updated_at as string,
+                  }
+                : null,
+            runs: Number(week.runs),
+            failed: Number(week.failed),
+            costUsd: Number(week.cost),
+        };
     }
 }
 

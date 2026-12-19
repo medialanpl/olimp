@@ -41,7 +41,9 @@ export type SpaceChange =
     | "memory"
     | "automations"
     // What became of the requests of a person's message in the space's own chat (its routes).
-    | "routes";
+    | "routes"
+    // What its owner read in a chat: only the unread marks change.
+    | "seen";
 
 type Listener = (event: BusEvent) => void;
 
@@ -185,6 +187,10 @@ export function publishing(store: Store, bus: EventBus): Store {
         // The whole space: the goal the automation moved from changes too.
         linkGoalAutomation: ([id], done) => done && space(id as string, null, "automations"),
         unlinkGoalAutomation: ([goal], done) => done && ofGoal(goal as string, "automations"),
+        // Only a mark that moved: a repeated one would make every tab read again for nothing.
+        markSpaceSeen: ([, id, goal], result) =>
+            (result as { moved: boolean }).moved &&
+            space(id as string, goal as string | null, "seen"),
         unmarkNow: ([user, repo], done) => {
             if (done) bus.publish({ type: "now", repo: repo as string, user: user as string });
         },

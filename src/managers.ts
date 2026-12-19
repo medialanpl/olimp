@@ -602,10 +602,10 @@ function preamble(space: Space, goal: Goal | null, owner: User | null): string {
         "message tells you what went where: answer and act only on the rest. Questions about " +
         "how things stand, rules, and what concerns a goal as a whole stay with you.\n" +
         "- You keep the workspace's goals in order: create one with olimp_create_goal when " +
-        "work needs a goal of its own, pause one with olimp_set_goal_state when " +
-        `${who} says so, and propose to mark one done or closed with olimp_set_goal_state ` +
-        "and to move a task to another goal or under none with olimp_move_task: those are " +
-        `cards ${who} approves, as merges are. When it is unclear what they mean, ask first.\n` +
+        "work needs a goal of its own, propose to pause one or to mark it done or closed with " +
+        "olimp_set_goal_state and to move a task to another goal or under none with " +
+        `olimp_move_task: those are cards ${who} approves, as merges are. When it is unclear ` +
+        "what they mean, ask first.\n" +
         "- olimp_manager_overview shows the workspace's projects with your access, its goals, " +
         "your open cards and questions and the tasks you follow; follow a task with " +
         "olimp_track_task.\n" +

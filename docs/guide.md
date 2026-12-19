@@ -1176,7 +1176,8 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
   `404 space.notFound`), each with `turn` (what its agent does now, `{kind, goal, startedAt}`, or
   null), `goalCount`, `openGoals`, and over all its chats `queued` (messages that wait),
   `pendingCards` and `openQuestions`, and `latest` of its own chat (the `seq`, `role`, `notice`
-  and `createdAt` of the newest `manager` or `notice` message; null until then). `POST` creates
+  and `createdAt` of the newest `manager` or `notice` message; null until then) and `seen`, the
+  newest message you read there. `POST` creates
   one (`name`, `projects`, and optionally `instructions`, `cadence`, `agent`, `model`, `effort`);
   `GET`, `PATCH` and `DELETE /api/spaces/:id` read it (with its `goals` and the `tasks` it started
   or follows), change and delete it, goals and all. Only `claude` runs a manager for now
@@ -1196,7 +1197,7 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
   to `open` turns them on again only with `"resumeAutomations": true`. Leaving `open` also ends
   the wait of your messages and answers no turn took yet: they stay unanswered, under an
   `unanswered` notice. Every change of state leaves a notice in the goal's chat (`state`, with who
-  made it, or `agentState` when its agent paused it). Closing a goal cancels the tasks the
+  made it and the card approved; `agentState` is a pause by its agent in older chats). Closing a goal cancels the tasks the
   workspace started under it, in projects it may write to, that are queued or running
   (`cancelled: goal closed`); a task it only follows is left alone, and finishing a goal lets them
   end. A goal that is not open takes no message, no answer to its questions, no
@@ -1236,8 +1237,8 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
   Failed looks space the next ones out (up to 16 times the cadence), and the chat hears of it at
   the third in a row.
 - Cards: a merge pinned to the head commit the manager looked at and a method (`squash` by
-  default), turning an automation on pinned to its settings, finishing or closing a goal (`kind:
-  goal`, `state` `done` or `closed`) or moving a task (`kind: move`, `task`, and `toGoal`, null for
+  default), turning an automation on pinned to its settings, pausing, finishing or closing a goal
+  (`kind: goal`, `state` `paused`, `done` or `closed`) or moving a task (`kind: move`, `task`, and `toGoal`, null for
   under none), each in the chat of the goal it serves or in the workspace's.
   `POST /api/spaces/:id/cards/:card/approve` reads GitHub again and merges at that head with that
   method, turns the automation on (and links it to the card's goal), sets the goal's state as
@@ -1252,8 +1253,8 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
   /api/spaces/:id/questions/:question/answer` with `answer`, one option's label, answers it once
   (`409 manager.questionAnswered`) and starts a turn in the question's chat. A question OLIMP
   asked itself about where a request goes (see below) starts no turn: OLIMP does what you picked.
-- Goals by the manager: its agent may create goals in its workspace (at most 3 a turn) and pause
-  one at once; finishing or closing a goal and moving a task it follows to another open goal or
+- Goals by the manager: its agent may create goals in its workspace (at most 3 a turn); pausing,
+  finishing or closing a goal and moving a task it follows to another open goal or
   under none are cards you approve, as merges are (reopening is yours), always in its own
   workspace and its projects (`429 manager.turnGoalsLimit`, `404 manager.taskNotFollowed`, `409
   manager.taskThere` for a task already there). It is told to propose them when you say it, and
@@ -1262,7 +1263,25 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
 - Every change is published as `event: space` with the workspace's `id`, the `goal` it concerns
   (null for the workspace as a whole), its owner (`user`) and `what` changed (`space`, `deleted`,
   `goal`, `goalDeleted`, `turn`, `messages`, `cards`, `questions`, `tasks`, `memory`,
-  `automations`, `routes`), without any content: read it again through the API.
+  `automations`, `routes`, `seen`), without any content: read it again through the API.
+- Read and visited, per account, so every browser and the phone agree: `POST
+  /api/spaces/:id/seen` with `{goal, seq}` (`goal` null for the workspace's own chat) marks the
+  chat read up to that message, never back and never past the chat's newest message
+  (`400 space.invalidSeen`, `404 goal.notFound` for a
+  goal of another workspace); every workspace and goal carries its `seen`. `POST
+  /api/spaces/:id/visit` records that you opened the workspace and answers `{previous}`, the
+  visit before, for "Since your last visit" (`visitedAt` in the workspace).
+- Routines: `GET /api/spaces/:id/routines` lists the automations the workspace runs, those linked
+  to its goals and those of its projects that serve no goal elsewhere, OLIMP's own included; each
+  with `goal`, `pausedWithGoal`, `last` (its latest task or run: `kind`, `id`, `status`,
+  `costUsd`, `error`, `createdAt`) and `week` (`runs`, `failed`, `costUsd` over 7 days). Run one now
+  with `POST /api/automations/:id/run`, turn it on or off with `PATCH /api/automations/:id`, and
+  add it to a goal with `PUT /api/goals/:goal/automations/:id`.
+- For you: `GET /api/spaces/waiting` is what waits for you in all your workspaces at once:
+  `items` (pending cards and open questions, the oldest first, each with its `space` and `goal`),
+  `unread` (chats where the manager or OLIMP wrote after what you read, with that message, the
+  newest first), `failing` (enabled routines whose latest task or run failed) and `goals` (every
+  goal's id, title and workspace, to name a move card's target).
 
 #### Say something
 
@@ -1322,23 +1341,42 @@ tasks moved with them. Their agents start new sessions, and the old `OLIMP_HOME/
 goes at the next start.
 
 In the panel, the switch under the logo moves between Projects and Workspaces (every page under
-`/spaces`; an old `/manager/...` address leads to the goal that manager became, or to the
-workspaces). The sidebar lists your workspaces, each with how many cards and questions wait for
-you and a dot for what is unread (kept per browser), and under the open one its goals at work
-(open, then paused) and its finished goals. "Say something" (the button at the top, or S) writes
-to a workspace you pick, the last one by default, or with none yet makes one for the project you
-pick: the answer says in one line what became of each request, with a link to its goal and Move
-to send its task elsewhere. `/spaces` lists the workspaces in a table; `/spaces/new` makes one from
-its projects and a name. A workspace's page is its own chat, with beside it what waits for you,
-what changed since your last visit (in this browser), its goals and the quick tasks under none,
-and its settings: projects and access, instructions, model and level, cadence. A goal's page is
-its chat with the answers in Markdown, the tool calls of each turn folded above them, the tasks,
-the cards with Approve, Reject and Set aside and the questions to answer, a bar that jumps to the
-first thing that waits for you, and its state: Pause at once, Resume, Mark done, Close and Reopen
-after a word of what follows. Beside it are its purpose, its tasks (each can be moved to another
-goal), its memory and its automations. Finished goals have a page of their own. The composer's
-model and level change the workspace's own, and Stop ends the turn at work. The event stream
-keeps all of it live.
+`/spaces`; an old `/manager/...` address leads to the goal that manager became, its Approvals and
+Now to For you, the rest to the workspaces). The sidebar starts with For you and how many things
+wait for you in all your workspaces, then lists the workspaces, each with how many cards and
+questions wait for you and a dot for what is unread, and under the open one its goals at work
+(open, then paused), its finished goals and its routines. What you read and your last visit are
+kept on the server for your account, so another browser or the phone sees the same. "Say
+something" (the button at the top, or S) writes to a workspace you pick, the last one by default,
+or with none yet makes one for the project you pick: the answer says in one line what became of
+each request, with a link to its goal and Move to send its task elsewhere.
+
+With no workspace yet, `/spaces` shows one sentence and "Say something": what you write makes the
+workspace for your project. Beside it, "Set up a workspace step by step" (`/spaces/new`) goes
+through the agent (whether its login works, connecting it if not), the projects with read or
+write access and the base branch each one's tasks start from, then the name, suggested from the
+repositories, and an optional first goal, whose text becomes its first message. With workspaces,
+`/spaces` lists them in a table.
+
+For you (`/spaces/for-you`) gathers what waits in every workspace: cards to approve and questions
+to answer right there, routines whose latest run failed, and chats with news since you read them.
+A workspace's routines (`/spaces/:id/routines`) are its automations as one list by the goals they
+serve, each with how its latest run went, the week's runs and cost, a switch, Run now and the goal
+it serves, where one under none can be added to a goal.
+
+A workspace's page is its own chat, with beside it what waits for you, what changed since your
+last visit, its goals, its routines and the quick tasks under none, and its settings: projects and
+access, instructions, model and level, cadence. A goal's page is its chat with the answers in
+Markdown, the tool calls of each turn folded above them, the tasks, the cards with Approve, Reject
+and Set aside and the questions to answer, a bar that jumps to the first thing that waits for you,
+and its state: Pause at once, Resume, Mark done, Close and Reopen after a word of what follows.
+Beside it are its purpose, its tasks (each can be moved to another goal), its memory and its
+automations. Finished goals have a page of their own. The composer's model and level change the
+workspace's own, and Stop ends the turn at work. The event stream keeps all of it live.
+
+On a phone (below 768 px) a bar at the bottom holds For you with its count, the open workspace,
+its routines and "Say something", which opens as a sheet from the bottom. A workspace opens on what
+waits for you and its goals; its own chat is one row further.
 
 What a manager may do is narrow. Its agent runs with no built-in tool (no shell, no reading or
 editing files) in a folder of each chat, `OLIMP_HOME/spaces/<id>/work` for the workspace's and

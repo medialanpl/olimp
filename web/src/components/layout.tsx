@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation, useMatch, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 import { AppSidebar } from "@/components/app-sidebar";
 import { OlimpLogo } from "@/components/logo";
+import { SpacesTabBar } from "@/components/spaces/phone";
 import { openSay, SayDialog, useSayShortcut } from "@/components/spaces/say";
 import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
@@ -47,7 +48,11 @@ function MobileBar() {
                 <OlimpLogo className="h-10" />
             </Link>
             {spaces ? (
-                <Button className="ml-auto" onClick={() => openSay(spaceIdOf(pathname))}>
+                // On a phone the tab bar holds it.
+                <Button
+                    className="ml-auto max-md:hidden"
+                    onClick={() => openSay(spaceIdOf(pathname))}
+                >
                     <MessageSquarePlusIcon />
                     {t("spaces.say.title")}
                 </Button>
@@ -73,7 +78,8 @@ export function AppLayout() {
     const memory = useMatch("/project/:id/memory/*");
     const skills = useMatch("/project/:id/skills");
     const apiDocs = useMatch("/docs/api");
-    const chat = isChatPage(useLocation().pathname);
+    const { pathname } = useLocation();
+    const chat = isChatPage(pathname);
     const bleed = Boolean(task || editor || memory || skills || apiDocs || chat);
     useLiveNotifications();
     useSayShortcut();
@@ -91,6 +97,7 @@ export function AppLayout() {
                 >
                     <Outlet />
                 </div>
+                {isSpacesPath(pathname) && <SpacesTabBar />}
             </SidebarInset>
             <SayDialog />
         </SidebarProvider>

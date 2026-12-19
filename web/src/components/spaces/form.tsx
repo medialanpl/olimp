@@ -1,8 +1,10 @@
+import { GitBranchIcon } from "lucide-react";
+import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 import { agentLabel } from "@/components/agent-mark";
 import { AgentSelect, EffortSelect, ModelSelect } from "@/components/agent-select";
 import { CharacterAvatar } from "@/components/character-avatar";
-import { Loading } from "@/components/page";
+import { FormError, Loading } from "@/components/page";
 import { useCadenceLabel } from "@/components/spaces/labels";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -14,12 +16,13 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CHARACTERS } from "@/lib/characters";
-import { useRepos } from "@/lib/queries";
+import { useBranches, useRepos, useSetBaseBranch } from "@/lib/queries";
 import type { SpaceFields } from "@/lib/space-queries";
 import { CADENCES, MANAGER_AGENTS } from "@/lib/spaces";
-import type { SpaceAccess, SpaceProject } from "@/lib/types";
+import type { Repo, SpaceAccess, SpaceProject } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // The nine looks of a goal's chat, as a group of radio tiles: a face, not a job.
@@ -64,21 +67,58 @@ export function CharacterGallery({
     );
 }
 
+// The branch a picked project's tasks start from and their pull requests go to: the project's
+// base, as on a new task, so changing it here changes it for the project.
+function BaseBranch({ repo }: { repo: Repo }) {
+    const t = useTranslations("web");
+    const branches = useBranches(repo.id);
+    const set = useSetBaseBranch();
+    const list = branches.data?.branches.length ? branches.data.branches : [repo.defaultBranch];
+    return (
+        <div className="flex basis-full items-center gap-2 pl-7 sm:basis-auto sm:pl-0">
+            <GitBranchIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            <Select
+                value={repo.defaultBranch}
+                disabled={branches.isPending || set.isPending}
+                onValueChange={(branch) => set.mutate({ repo: repo.id, branch })}
+            >
+                <SelectTrigger
+                    size="sm"
+                    aria-label={t("spaces.form.branchOf", { repo: repo.id })}
+                    className="max-w-48 font-mono text-xs"
+                >
+                    {set.isPending ? <Spinner /> : <SelectValue />}
+                </SelectTrigger>
+                <SelectContent>
+                    {list.map((branch) => (
+                        <SelectItem key={branch} value={branch} className="font-mono">
+                            <span className="break-all">{branch}</span>
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+            <FormError error={set.error} />
+        </div>
+    );
+}
+
 // The projects a workspace watches, each with write access (its agent may start tasks) or
-// read-only.
+// read-only; with `branches`, each picked project with git shows its base branch to change.
 export function ProjectsPicker({
     value,
     onChange,
+    branches = false,
 }: {
     value: SpaceProject[];
     onChange: (projects: SpaceProject[]) => void;
+    branches?: boolean;
 }) {
     const t = useTranslations("web");
     const repos = useRepos();
     // A project deleted since it was attached stays on the list, to be unchecked.
     const known = new Set((repos.data ?? []).map((repo) => repo.id));
-    const rows = [
-        ...(repos.data ?? []).map((repo) => ({ id: repo.id, gone: false })),
+    const rows: { id: string; gone: boolean; repo?: Repo }[] = [
+        ...(repos.data ?? []).map((repo) => ({ id: repo.id, gone: false, repo })),
         ...value.filter((p) => !known.has(p.repo)).map((p) => ({ id: p.repo, gone: true })),
     ];
     const toggle = (repo: string, on: boolean) =>
@@ -142,14 +182,27 @@ export function ProjectsPicker({
                                         </ToggleGroupItem>
                                     </ToggleGroup>
                                 )}
+                                {branches && picked && repo.repo?.git && (
+                                    <BaseBranch repo={repo.repo} />
+                                )}
                             </li>
                         );
                     })}
                 </ul>
             ) : (
-                <p className="text-sm text-muted-foreground">{t("spaces.form.noRepos")}</p>
+                <p className="text-sm text-muted-foreground">
+                    {t("spaces.form.noRepos")}{" "}
+                    <Link
+                        to="/settings/general/projects"
+                        className="font-medium text-foreground underline underline-offset-4"
+                    >
+                        {t("spaces.form.addRepo")}
+                    </Link>
+                </p>
             )}
-            <p className="text-xs text-muted-foreground">{t("spaces.form.projectsHint")}</p>
+            <p className="text-xs text-muted-foreground">
+                {t(branches ? "spaces.form.projectsBranchHint" : "spaces.form.projectsHint")}
+            </p>
         </fieldset>
     );
 }

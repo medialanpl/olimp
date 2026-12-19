@@ -1359,6 +1359,11 @@ test("changes are published as space events of the goals they touch", async () =
     assert.deepEqual(await after(() => store.setGoalMemory(a.id, "k", "v", null, false, 40)), [
         ["space", a.id, "memory"],
     ]);
+    // A read mark is published when it moves, not when it is sent again.
+    const read = await store.latestSpaceMessage(space.id, { goal: a.id }, ["person"]);
+    const mark = () => store.markSpaceSeen("", space.id, a.id, read?.seq ?? 0);
+    assert.deepEqual(await after(mark), [["space", a.id, "seen"]]);
+    assert.deepEqual(await after(mark), []);
     assert.deepEqual(await after(() => store.deleteGoal(b.id)), [["space", b.id, "goalDeleted"]]);
     assert.deepEqual(await after(() => store.deleteSpace(space.id)), [["space", null, "deleted"]]);
 });
@@ -2071,11 +2076,14 @@ test("Say something without a workspace makes one for the project and routes the
     assert.equal(read.body.code, "space.invalidAccess");
 });
 
-test("the agent creates and pauses goals at once, and asks the person to finish, close and move", async () => {
+test("the agent creates goals at once, and asks the person to pause, finish, close and move", async () => {
     const s = await setup();
     const { space, goal } = await s.create();
     const b = await s.addGoal(space.id, { title: "B" });
     const c = await s.addGoal(space.id, { title: "C" });
+    const d = await s.addGoal(space.id, { title: "D" });
+    // B rests: the person paused it.
+    await s.api("PATCH", `/api/goals/${b.id}`, { state: "paused" });
     const { goal: foreign } = await s.create({ name: "Foreign" });
     // A task a request of the workspace's chat started: its route follows the move.
     const said = await say(s, space.id, "Bump vite in storefront");
@@ -2116,8 +2124,9 @@ test("the agent creates and pauses goals at once, and asks the person to finish,
                 goalCall("Two"),
                 goalCall("Three"),
                 goalCall("Four"),
-                state(b.id, "paused"),
-                state(b.id, "open"),
+                state(d.id, "paused"),
+                state(d.id, "open"),
+                state(d.id, "paused"),
                 state(b.id, "paused"),
                 state(foreign.id, "closed"),
                 moveCall(mine.id, null),
@@ -2144,8 +2153,9 @@ test("the agent creates and pauses goals at once, and asks the person to finish,
             [201, null],
             [201, null],
             [429, "manager.turnGoalsLimit"],
-            [200, null],
+            [201, null],
             [400, "goal.invalidState"],
+            [200, null],
             [409, "goal.notOpen"],
             [404, "goal.notFound"],
             [201, null],
@@ -2161,7 +2171,7 @@ test("the agent creates and pauses goals at once, and asks the person to finish,
             [201, null],
         ],
     );
-    // Pausing is at once, with the agent's notice; finishing, closing and moving wait.
+    // Pausing, finishing, closing and moving wait for the person, as in Cezar.
     const goals = await s.store.goals(space.id);
     assert.deepEqual(
         goals.map((g) => [g.title, g.state]),
@@ -2169,16 +2179,15 @@ test("the agent creates and pauses goals at once, and asks the person to finish,
             ["Ship", "open"],
             ["B", "paused"],
             ["C", "open"],
+            ["D", "open"],
             ["One", "open"],
             ["Two", "open"],
             ["Three", "open"],
         ],
     );
     assert.deepEqual(
-        (await chat(s.store, space.id, b.id))
-            .filter((m) => m.role === "notice")
-            .map((m) => [m.notice, m.text, m.author]),
-        [["agentState", "paused", null]],
+        (await chat(s.store, space.id, d.id)).filter((m) => m.role === "notice"),
+        [],
     );
     assert.equal((await s.store.goal(foreign.id))?.state, "open");
     assert.equal(
@@ -2203,6 +2212,11 @@ test("the agent creates and pauses goals at once, and asks the person to finish,
     assert.deepEqual([unfile?.toGoal, tasks.some((t) => t.task === loose.id)], [null, true]);
     const done = cards.find((card) => card.kind === "goal" && card.state === "done");
     const close = cards.find((card) => card.kind === "goal" && card.state === "closed");
+    const pause = cards.filter((card) => card.kind === "goal" && card.state === "paused");
+    assert.deepEqual(
+        pause.map((card) => [card.goal, card.target, card.reason]),
+        [[d.id, `goal:${d.id}`, "It shipped"]],
+    );
     assert.deepEqual(
         [move?.goal, move?.task, move?.toGoal, move?.target, move?.reason],
         [goal.id, mine.id, null, `task:${mine.id}`, "Belongs there"],
@@ -2219,6 +2233,15 @@ test("the agent creates and pauses goals at once, and asks the person to finish,
     assert.equal((await s.store.goal(goal.id))?.state, "done");
     const notice = (await chat(s.store, space.id, goal.id)).find((m) => m.notice === "state");
     assert.deepEqual([notice?.text, notice?.ref], ["done", done?.id]);
+    // The approved pause rests the goal with the person's notice naming the card.
+    assert.equal((await decide(pause[0]?.id as string, "approve")).body.status, "done");
+    assert.equal((await s.store.goal(d.id))?.state, "paused");
+    assert.deepEqual(
+        (await chat(s.store, space.id, d.id))
+            .filter((m) => m.role === "notice")
+            .map((m) => [m.notice, m.text, m.ref]),
+        [["state", "paused", pause[0]?.id]],
+    );
     // A card on a goal that changed meanwhile closes without effect.
     await s.api("PATCH", `/api/goals/${c.id}`, { state: "closed" });
     const stale = await decide(close?.id as string, "approve");
@@ -2244,4 +2267,202 @@ test("closing a goal cancels the queued tasks it started, finishing it does not"
     const task = await s.store.task(queued.id);
     assert.deepEqual([task?.status, task?.error], ["cancelled", "cancelled: goal closed"]);
     assert.equal((await s.store.task(followed.id))?.status, "queued");
+});
+
+test("what the person read and when they last opened a workspace is kept on the server", async () => {
+    const s = await setup();
+    const { space, goal } = await s.create();
+    const { goal: foreign } = await s.create({ name: "Foreign" });
+    const own = await s.store.addSpaceMessage(space.id, null, { role: "manager", text: "Hi" });
+    const said = await s.store.addSpaceMessage(space.id, goal.id, { role: "manager", text: "Yo" });
+    const view = async () => (await s.api("GET", `/api/spaces/${space.id}`)).body;
+    assert.deepEqual([(await view()).seen, (await view()).visitedAt], [0, null]);
+    const seen = (body: object) => s.api("POST", `/api/spaces/${space.id}/seen`, body);
+    assert.deepEqual((await seen({ seq: own.seq })).body, { goal: null, seq: own.seq });
+    // The mark only moves forward, and never past the chat's newest message.
+    assert.deepEqual((await seen({ goal: null, seq: 1 })).body.seq, own.seq);
+    assert.deepEqual((await seen({ goal: null, seq: 1e12 })).body.seq, own.seq);
+    assert.equal((await seen({ goal: goal.id, seq: said.seq })).status, 200);
+    assert.equal((await seen({ goal: foreign.id, seq: 1 })).status, 404);
+    assert.equal((await seen({ seq: -1 })).body.code, "space.invalidSeen");
+    assert.equal((await seen({ goal: 5, seq: 1 })).body.code, "space.invalidSeen");
+    const detail = await view();
+    assert.equal(detail.seen, own.seq);
+    assert.deepEqual(
+        (detail.goals as { id: string; seen: number }[]).map((g) => [g.id, g.seen]),
+        [[goal.id, said.seq]],
+    );
+    // A visit tells when the one before was.
+    const first = await s.api("POST", `/api/spaces/${space.id}/visit`);
+    assert.deepEqual(first.body, { previous: null });
+    const second = await s.api("POST", `/api/spaces/${space.id}/visit`);
+    assert.match(String(second.body.previous), /^\d{4}-\d\d-\d\dT/);
+    assert.equal((await view()).visitedAt !== null, true);
+    // For you lists the chats with something unread, and none read up to their latest.
+    const unread = async () =>
+        (
+            (await s.api("GET", "/api/spaces/waiting")).body.unread as {
+                space: { id: string };
+                goal: { id: string } | null;
+            }[]
+        ).map((u) => [u.space.id, u.goal?.id ?? null]);
+    assert.deepEqual(await unread(), []);
+    await s.store.addSpaceMessage(space.id, goal.id, { role: "manager", text: "News" });
+    await s.store.addSpaceMessage(foreign.space, null, {
+        role: "notice",
+        text: "",
+        notice: "failed",
+    });
+    assert.deepEqual(await unread(), [
+        [foreign.space, null],
+        [space.id, goal.id],
+    ]);
+    // Deleting a goal or the workspace takes their marks with them.
+    await s.api("DELETE", `/api/goals/${goal.id}`);
+    assert.deepEqual(
+        (await s.store.spaceSeen("", space.id)).map((row) => row.goal),
+        [null],
+    );
+    await s.api("DELETE", `/api/spaces/${space.id}`);
+    assert.deepEqual(await s.store.spaceSeen("", space.id), []);
+});
+
+test("routines list a workspace's automations by goal, with the latest run and the week's cost", async () => {
+    const s = await setup();
+    const { space, goal } = await s.create();
+    const { goal: foreign } = await s.create({ name: "Foreign" });
+    const served = await nightly(s.store);
+    const loose = await nightly(s.store, "other");
+    const outside = await nightly(s.store, "secret");
+    const elsewhere = await nightly(s.store);
+    assert.equal(
+        (await s.api("PUT", `/api/goals/${goal.id}/automations/${served.id}`)).status,
+        200,
+    );
+    assert.equal(
+        (await s.api("PUT", `/api/goals/${foreign.id}/automations/${elsewhere.id}`)).status,
+        200,
+    );
+    await turnOn(s.store, served.id);
+    const job = (await s.store.runAutomation(served.id)) as { id: string };
+    await s.store.update(job.id, { status: "failed", error: "boom", costUsd: 0.25 });
+    const routines = (await s.api("GET", `/api/spaces/${space.id}/routines`)).body as unknown as {
+        id: string;
+        goal: string | null;
+        enabled: boolean;
+        nextRunAt: string | null;
+        last: { kind: string; id: string; status: string; costUsd: number } | null;
+        week: { runs: number; failed: number; costUsd: number };
+    }[];
+    assert.deepEqual(
+        routines.map((r) => [r.id, r.goal]).sort(),
+        [
+            [loose.id, null],
+            [served.id, goal.id],
+        ].sort(),
+    );
+    assert.equal(
+        routines.some((r) => r.id === outside.id || r.id === elsewhere.id),
+        false,
+    );
+    const mine = routines.find((r) => r.id === served.id);
+    assert.deepEqual(
+        [mine?.enabled, !!mine?.nextRunAt, mine?.last?.kind, mine?.last?.id, mine?.last?.status],
+        [true, true, "task", job.id, "failed"],
+    );
+    assert.deepEqual(mine?.week, { runs: 1, failed: 1, costUsd: 0.25 });
+    assert.deepEqual(routines.find((r) => r.id === loose.id)?.last, null);
+    // For you names the routine that is on and failed last.
+    const waiting = (await s.api("GET", "/api/spaces/waiting")).body as {
+        failing: {
+            space: { id: string };
+            goal: { id: string } | null;
+            automation: { id: string };
+        }[];
+    };
+    assert.deepEqual(
+        waiting.failing.map((f) => [f.space.id, f.goal?.id, f.automation.id]),
+        [[space.id, goal.id, served.id]],
+    );
+});
+
+test("For you lists every workspace's cards and questions, the oldest first", async () => {
+    const s = await setup();
+    const { space, goal } = await s.create();
+    const { space: second } = await s.create({ name: "Second" });
+    await s.store.addSpaceQuestion(space.id, goal.id, "Which?", [
+        { label: "A", description: "" },
+        { label: "B", description: "" },
+    ]);
+    // Apart in time, so the oldest first is one order.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await s.store.proposeSpaceCard(second.id, null, {
+        kind: "goal",
+        repo: "",
+        target: `goal:${goal.id}`,
+        title: "Ship",
+        reason: "",
+        number: null,
+        url: null,
+        sha: null,
+        method: null,
+        automation: null,
+        version: null,
+        state: "done",
+        task: null,
+        toGoal: null,
+    });
+    const { items } = (await s.api("GET", "/api/spaces/waiting")).body as {
+        items: { kind: string; space: { id: string; name: string }; goal: { id: string } | null }[];
+    };
+    assert.deepEqual(
+        items.map((i) => [i.kind, i.space.name, i.goal?.id ?? null]),
+        [
+            ["question", "Ops", goal.id],
+            ["card", "Second", null],
+        ],
+    );
+});
+
+test("migration 38 starts each owner with every chat read, as the browser kept it before", async () => {
+    const home = mkdtempSync(join(root, "seen-"));
+    const store = await Store.open(home);
+    const space = await store.createSpace(
+        {
+            name: "S",
+            instructions: "",
+            projects: [],
+            cadence: 15,
+            agent: "claude",
+            model: null,
+            effort: null,
+        },
+        "u1",
+    );
+    const goal = await store.createGoal(space.id, {
+        title: "G",
+        purpose: "",
+        instructions: "",
+        character: "zeus",
+    });
+    await store.addSpaceMessage(space.id, null, { role: "manager", text: "a" });
+    const own = await store.addSpaceMessage(space.id, null, { role: "notice", text: "b" });
+    const said = await store.addSpaceMessage(space.id, goal.id, { role: "manager", text: "c" });
+    await store.close();
+    // Back to before migration 38, then open again.
+    const db = new DatabaseSync(join(home, "olimp.db"));
+    db.exec(
+        "DROP TABLE space_seen; DROP INDEX tasks_automation; DROP INDEX workflow_runs_automation; " +
+            "DELETE FROM schema_migrations WHERE version = 38;",
+    );
+    db.close();
+    const again = await Store.open(home);
+    assert.deepEqual(
+        (await again.spaceSeen("u1", space.id)).map((row) => [row.goal, row.seq]),
+        [
+            [null, own.seq],
+            [goal.id, said.seq],
+        ],
+    );
+    await again.close();
 });
