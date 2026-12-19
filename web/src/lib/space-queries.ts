@@ -376,16 +376,18 @@ export function useMarkSeen(space: string, goal: string | null) {
 // The person opens a workspace: when they opened it before (null the first time, undefined
 // until the server answers), so its page shows what changed since. Once per page.
 export function useVisit(space: string): string | null | undefined {
-    const [previous, setPrevious] = useState<string | null | undefined>(undefined);
+    // Kept with the workspace it answers for, so another one opened meanwhile never shows it.
+    const [visit, setVisit] = useState<{ space: string; previous: string | null } | null>(null);
+    // In an effect, once per workspace: StrictMode runs effects twice, the ref keeps one visit.
     const asked = useRef<string | null>(null);
     useEffect(() => {
         if (asked.current === space) return;
         asked.current = space;
         api<{ previous: string | null }>(`/api/spaces/${space}/visit`, { method: "POST" })
-            .then((answer) => setPrevious(answer.previous))
-            .catch(() => setPrevious(null));
+            .then((answer) => setVisit({ space, previous: answer.previous }))
+            .catch(() => setVisit({ space, previous: null }));
     }, [space]);
-    return previous;
+    return visit?.space === space ? visit.previous : undefined;
 }
 
 // The workspace open last, where the switch to the workspaces returns: this browser's.

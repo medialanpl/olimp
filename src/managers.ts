@@ -1033,19 +1033,18 @@ export async function changeGoalState(
 }
 
 // OLIMP tells the agent about a card in the card's chat; it reads it in its next turn there or
-// in its next look.
-// A goal deleted meanwhile leaves it to the space's own chat.
-const tellCard = async (store: Store, card: SpaceCard, text: string) =>
-    store.addSpaceMessage(
-        card.space,
-        card.goal && (await store.goal(card.goal)) ? card.goal : null,
-        {
-            role: "event",
-            text,
-            ref: card.id,
-            queued: true,
-        },
-    );
+// in its next look. A goal that is not open (paused, finished or closed, perhaps by this very
+// card) gets no turn of its own, and one deleted meanwhile has no chat: then it goes to the
+// space's own chat, as a move the agent proposes there does.
+const tellCard = async (store: Store, card: SpaceCard, text: string) => {
+    const goal = card.goal ? await store.goal(card.goal) : undefined;
+    return store.addSpaceMessage(card.space, goal?.state === "open" ? goal.id : null, {
+        role: "event",
+        text,
+        ref: card.id,
+        queued: true,
+    });
+};
 
 // Closes the undecided cards that went stale, telling the agent in its next turn.
 export async function closeStaleCards(store: Store, cfg: Config, space: Space): Promise<void> {

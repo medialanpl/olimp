@@ -5,7 +5,7 @@ import {
     PlayIcon,
     RotateCcwIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "use-intl";
 import { FormError, Loading } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,8 @@ import {
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { useGoal, useUpdateGoal } from "@/lib/space-queries";
+import { useGoal, useSpace, useUpdateGoal } from "@/lib/space-queries";
+import { cancelledOnClose } from "@/lib/spaces";
 import type { GoalState, GoalView } from "@/lib/types";
 
 const STATE_ICON: Record<GoalState, typeof PauseIcon> = {
@@ -68,13 +69,20 @@ export function GoalStateDialog({
     const t = useTranslations("web");
     const label = useStateLabel();
     const detail = useGoal(space, goal.id, asked !== null);
+    // The workspace's projects as they are now, read again when the dialog opens: a task in one
+    // it may only read is not cancelled. Until then the count waits and so does the button.
+    const detailOfSpace = useSpace(space);
+    const { refetch } = detailOfSpace;
+    const open = asked !== null;
+    useEffect(() => {
+        if (open) void refetch();
+    }, [open, refetch]);
+    const projects = detailOfSpace.data?.projects;
+    const counting = detail.isPending || detailOfSpace.isFetching || !projects;
     const update = useUpdateGoal(space, goal.id);
     const [resume, setResume] = useState(true);
     const paused = detail.data?.automations.filter((a) => a.pausedWithGoal).length ?? 0;
-    const running =
-        detail.data?.tasks.filter(
-            (task) => task.started && (task.status === "queued" || task.status === "running"),
-        ).length ?? 0;
+    const running = cancelledOnClose(detail.data?.tasks ?? [], projects ?? []);
     const close = () => {
         update.reset();
         onClose();
@@ -91,7 +99,7 @@ export function GoalStateDialog({
             <DialogContent>
                 <DialogHeader>
                     <DialogTitle>{asked && label(goal.state, asked)}</DialogTitle>
-                    {detail.isPending ? (
+                    {counting ? (
                         <Loading className="space-y-2">
                             <Skeleton className="h-4 w-full" />
                             <Skeleton className="h-4 w-2/3" />
@@ -118,14 +126,14 @@ export function GoalStateDialog({
                         </Label>
                     </div>
                 )}
-                <FormError error={update.error ?? detail.error} />
+                <FormError error={update.error ?? detail.error ?? detailOfSpace.error} />
                 <DialogFooter>
                     <Button variant="outline" onClick={close}>
                         {t("common.cancel")}
                     </Button>
                     <Button
                         variant={asked === "closed" ? "destructive" : "default"}
-                        disabled={update.isPending || detail.isPending}
+                        disabled={update.isPending || counting}
                         onClick={confirm}
                     >
                         {update.isPending ? (
