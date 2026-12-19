@@ -4,7 +4,6 @@ import type { Config } from "../config.ts";
 import { HttpError, readJson, requireAdmin } from "../http.ts";
 import { localeFrom } from "../i18n.ts";
 import { mailReady } from "../mail.ts";
-import { forgetManager, removeManagerFiles } from "../managers.ts";
 import type { Role, Session, Store, Token, User } from "../store.ts";
 import {
     createUserHome,
@@ -17,6 +16,7 @@ import {
 } from "../users.ts";
 import { email, meRoute, password, sendLink, userName } from "./auth.ts";
 import type { Answer } from "./shared.ts";
+import { dropSpace } from "./spaces.ts";
 
 function roleOf(value: unknown): Role {
     const role = value === undefined ? "member" : value;
@@ -136,12 +136,9 @@ export async function usersRoute(
                 throw new HttpError(409, "account.lastAdmin", { account: account.name });
             if (deleted === "missing")
                 throw new HttpError(404, "account.notFound", { account: account.id });
-            // A manager is its account's agent: it stops and goes with it, before its home does.
-            for (const manager of await store.managers(account.id)) {
-                await forgetManager(manager.id);
-                await store.deleteManager(manager.id);
-                removeManagerFiles(cfg, manager.id);
-            }
+            // A space's agent is its account's: it stops and goes with it, before its home does.
+            for (const space of await store.spaces(account.id))
+                await dropSpace(store, cfg, space.id);
             removeUserHome(cfg, account.id);
             return [200, account];
         }

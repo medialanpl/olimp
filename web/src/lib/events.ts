@@ -222,6 +222,9 @@ function apply(
         if (event.what === "deleted")
             client.removeQueries({ queryKey: managerKeys.manager(event.id) });
         else void client.invalidateQueries({ queryKey: managerKeys.manager(event.id) });
+    } else if (event.type === "space") {
+        // The panel reads goals through /api/managers, which has its own `manager` events.
+        return;
     } else {
         applyActivity(client, event.event);
         const { task, run } = event.event;

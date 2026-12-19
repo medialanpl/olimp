@@ -1,3 +1,6 @@
+import { randomBytes } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+
 export const automationsTable = (name: string) => `CREATE TABLE IF NOT EXISTS ${name} (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -344,9 +347,16 @@ CREATE INDEX tasks_variant_group ON tasks (variant_group);
 CREATE INDEX tasks_parent ON tasks (parent);
 `;
 
+// What a migration moves that SQL alone cannot: `run` goes after `sql`, in the same transaction.
+export interface Migration {
+    version: number;
+    sql: string;
+    run?: (db: DatabaseSync) => void;
+}
+
 // Applied in order, each in one transaction with its row in schema_migrations; never reordered or
 // rewritten.
-export const MIGRATIONS: { version: number; sql: string }[] = [
+export const MIGRATIONS: Migration[] = [
     { version: 1, sql: V1 },
     { version: 2, sql: V2 },
     { version: 3, sql: V3 },
@@ -555,4 +565,232 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
         version: 33,
         sql: "ALTER TABLE manager_messages ADD COLUMN tools TEXT;",
     },
+    // Spaces (workspaces in the panel) and goals: an account's space has one agent, its projects
+    // and its looks; the goals inside it have their own chat, session, memory, tasks and
+    // automations. Messages, cards and questions belong to the space and to a goal (null: the
+    // space's own chat); a task the agent follows is filed under at most one goal of a space
+    // (null: not yet), an automation serves at most one. Every manager becomes a goal
+    // (managersToGoals).
+    {
+        version: 34,
+        sql:
+            "CREATE TABLE spaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, " +
+            "instructions TEXT NOT NULL, projects TEXT NOT NULL, cadence INTEGER NOT NULL, " +
+            "agent TEXT NOT NULL, model TEXT, effort TEXT, author TEXT, session_id TEXT, " +
+            "seen_keys TEXT NOT NULL DEFAULT '[]', failures INTEGER NOT NULL DEFAULT 0, " +
+            "next_check_at TEXT, checked_at TEXT, turn_kind TEXT, turn_goal TEXT, " +
+            "turn_started_at TEXT, turn_messages TEXT, created_at TEXT NOT NULL, " +
+            "updated_at TEXT NOT NULL);\n" +
+            "CREATE INDEX spaces_author ON spaces (author, created_at);\n" +
+            "CREATE TABLE goals (id TEXT PRIMARY KEY, space TEXT NOT NULL, " +
+            "title TEXT NOT NULL, purpose TEXT NOT NULL, instructions TEXT NOT NULL, " +
+            "character TEXT NOT NULL, state TEXT NOT NULL, session_id TEXT, " +
+            "state_changed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);\n" +
+            "CREATE INDEX goals_space ON goals (space, created_at);\n" +
+            "CREATE TABLE goal_memory (goal TEXT NOT NULL, key TEXT NOT NULL, text TEXT NOT NULL, " +
+            "author TEXT, by_agent INTEGER NOT NULL, updated_at TEXT NOT NULL, " +
+            "PRIMARY KEY (goal, key));\n" +
+            "CREATE TABLE space_messages (seq INTEGER PRIMARY KEY, " +
+            "id TEXT NOT NULL UNIQUE, space TEXT NOT NULL, goal TEXT, role TEXT NOT NULL, " +
+            "text TEXT NOT NULL, notice TEXT, ref TEXT, author TEXT, status TEXT, cost_usd REAL, " +
+            "input_tokens INTEGER, output_tokens INTEGER, duration_ms INTEGER, tools TEXT, " +
+            "created_at TEXT NOT NULL);\n" +
+            "CREATE INDEX space_messages_chat ON space_messages (space, goal, seq);\n" +
+            "CREATE INDEX space_messages_queued ON space_messages (space, status) " +
+            "WHERE status = 'queued';\n" +
+            "CREATE TABLE space_cards (id TEXT PRIMARY KEY, space TEXT NOT NULL, " +
+            "goal TEXT, kind TEXT NOT NULL, repo TEXT NOT NULL, target TEXT NOT NULL, " +
+            "title TEXT NOT NULL, reason TEXT NOT NULL, number INTEGER, url TEXT, sha TEXT, " +
+            "method TEXT, automation TEXT, version TEXT, status TEXT NOT NULL, closed TEXT, " +
+            "error TEXT, decided_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);\n" +
+            "CREATE INDEX space_cards_space ON space_cards (space, created_at);\n" +
+            "CREATE UNIQUE INDEX space_cards_open ON space_cards (space, target) " +
+            "WHERE status IN ('pending', 'approved');\n" +
+            "CREATE TABLE space_questions (id TEXT PRIMARY KEY, space TEXT NOT NULL, " +
+            "goal TEXT, question TEXT NOT NULL, options TEXT NOT NULL, answer TEXT, " +
+            "answered_by TEXT, answered_at TEXT, created_at TEXT NOT NULL);\n" +
+            "CREATE INDEX space_questions_space ON space_questions " +
+            "(space, created_at);\n" +
+            "CREATE TABLE space_tasks (space TEXT NOT NULL, task TEXT NOT NULL, " +
+            "goal TEXT, started INTEGER NOT NULL, created_at TEXT NOT NULL, " +
+            "PRIMARY KEY (space, task));\n" +
+            "CREATE INDEX space_tasks_goal ON space_tasks (goal);\n" +
+            "CREATE TABLE goal_automations (space TEXT NOT NULL, automation TEXT NOT NULL, " +
+            "goal TEXT NOT NULL, paused_with_goal INTEGER NOT NULL DEFAULT 0, " +
+            "created_at TEXT NOT NULL, PRIMARY KEY (space, automation));\n" +
+            "CREATE INDEX goal_automations_goal ON goal_automations (goal);",
+        run: managersToGoals,
+    },
 ];
+
+type Row = Record<string, string | number | null>;
+
+const projectsOf = (value: unknown): { repo: string; access: string }[] => {
+    try {
+        const list = JSON.parse(String(value ?? "[]"));
+        return Array.isArray(list) ? list : [];
+    } catch {
+        return [];
+    }
+};
+
+// A space's name within what the API takes (NAME_MAX when this migration was written).
+const spaceName = (name: Row[string]) => {
+    const text = String(name ?? "");
+    return text.length > 100 ? `${text.slice(0, 99)}…` : text;
+};
+
+// Migration 34: every manager becomes a goal, keeping its id, in a space of its owner made for
+// its projects. Managers of one owner with the same projects and access share one space, which
+// takes the agent, model, level, cadence and look state of the oldest; each keeps its name (the
+// goal's title), goal (its purpose), instructions and character. Its chat, cards, questions and
+// tasks move with it; sessions start anew, since a goal's agent runs in a folder of its own. A
+// turn a restart cut off ends as recoverManagers ended it.
+export function managersToGoals(db: DatabaseSync): void {
+    const managers = db.prepare("SELECT * FROM managers ORDER BY created_at, id").all() as Row[];
+    const spaces = new Map<string, string>();
+    // The turns a restart cut off: space, goal and the messages the turn took.
+    const cut: [string, string, Row[string]][] = [];
+    const now = new Date().toISOString();
+    const addSpace = db.prepare(
+        "INSERT INTO spaces (id, name, instructions, projects, cadence, agent, model, " +
+            "effort, author, seen_keys, failures, next_check_at, checked_at, created_at, " +
+            "updated_at) VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    const addGoal = db.prepare(
+        "INSERT INTO goals (id, space, title, purpose, instructions, character, state, " +
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)",
+    );
+    const messages = db.prepare(
+        "INSERT INTO space_messages (seq, id, space, goal, role, text, notice, ref, " +
+            "author, status, cost_usd, input_tokens, output_tokens, duration_ms, tools, " +
+            "created_at) SELECT seq, id, ?, manager, role, text, notice, ref, author, status, " +
+            "cost_usd, input_tokens, output_tokens, duration_ms, tools, created_at " +
+            "FROM manager_messages WHERE manager = ?",
+    );
+    const requeue = db.prepare(
+        "UPDATE space_messages SET status = 'queued' WHERE goal = ? AND role = 'event' AND " +
+            "status = 'taken' AND id IN (SELECT value FROM json_each(?))",
+    );
+    const interrupted = db.prepare(
+        "INSERT INTO space_messages (id, space, goal, role, text, notice, created_at) " +
+            "VALUES (?, ?, ?, 'notice', '', 'interrupted', ?)",
+    );
+    const questions = db.prepare(
+        "INSERT INTO space_questions (id, space, goal, question, options, answer, " +
+            "answered_by, answered_at, created_at) SELECT id, ?, manager, question, options, " +
+            "answer, answered_by, answered_at, created_at FROM manager_questions WHERE manager = ?",
+    );
+    const tasks = db.prepare(
+        "INSERT INTO space_tasks (space, task, goal, started, created_at) " +
+            "SELECT ?, task, manager, started, created_at FROM manager_tasks WHERE manager = ? " +
+            "ON CONFLICT (space, task) DO UPDATE SET started = MAX(started, excluded.started)",
+    );
+    const cards = db.prepare(
+        "SELECT * FROM manager_cards WHERE manager = ? ORDER BY created_at, id",
+    );
+    const openCard = db.prepare(
+        "SELECT id, created_at FROM space_cards WHERE space = ? AND target = ? AND " +
+            "status IN ('pending', 'approved')",
+    );
+    const replace = db.prepare(
+        "UPDATE space_cards SET status = 'dismissed', closed = 'replaced', updated_at = ? " +
+            "WHERE id = ?",
+    );
+    const addCard = db.prepare(
+        "INSERT INTO space_cards (id, space, goal, kind, repo, target, title, reason, " +
+            "number, url, sha, method, automation, version, status, closed, error, decided_by, " +
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+            "?, ?, ?)",
+    );
+    for (const m of managers) {
+        const projects = projectsOf(m.projects);
+        const key = JSON.stringify([
+            m.author ?? null,
+            projects
+                .map((p) => [p.repo, p.access])
+                .sort((a, b) => String(a).localeCompare(String(b))),
+        ]);
+        let space = spaces.get(key);
+        if (!space) {
+            space = randomBytes(6).toString("hex");
+            spaces.set(key, space);
+            addSpace.run(
+                space,
+                spaceName(projects.length ? projects.map((p) => p.repo).join(", ") : m.name),
+                m.projects,
+                m.cadence,
+                m.agent,
+                m.model,
+                m.effort,
+                m.author,
+                m.seen_keys,
+                m.failures,
+                m.next_check_at,
+                m.checked_at,
+                m.created_at,
+                m.updated_at,
+            );
+        }
+        const id = m.id as string;
+        addGoal.run(
+            id,
+            space,
+            m.name,
+            m.goal,
+            m.instructions,
+            m.character,
+            m.created_at,
+            m.updated_at,
+        );
+        messages.run(space, id);
+        if (m.turn_started_at) cut.push([space, id, m.turn_messages]);
+        questions.run(space, id);
+        tasks.run(space, id);
+        // One undecided card per target in a space: of two managers' cards, the newer stays.
+        for (const c of cards.all(id) as Row[]) {
+            let status = c.status;
+            let closed = c.closed;
+            if (status === "pending" || status === "approved") {
+                const open = openCard.get(space, c.target) as Row | undefined;
+                if (open && String(open.created_at) <= String(c.created_at))
+                    replace.run(now, open.id);
+                else if (open) {
+                    status = "dismissed";
+                    closed = "replaced";
+                }
+            }
+            addCard.run(
+                c.id,
+                space,
+                id,
+                c.kind,
+                c.repo,
+                c.target,
+                c.title,
+                c.reason,
+                c.number,
+                c.url,
+                c.sha,
+                c.method,
+                c.automation,
+                c.version,
+                status,
+                closed,
+                c.error,
+                c.decided_by,
+                c.created_at,
+                c.updated_at,
+            );
+        }
+    }
+    // After every chat is copied, so a notice takes a number after all of them.
+    for (const [space, id, taken] of cut) {
+        requeue.run(id, taken ?? "[]");
+        interrupted.run(randomBytes(6).toString("hex"), space, id, now);
+    }
+    db.exec(
+        "DROP TABLE manager_messages; DROP TABLE manager_cards; DROP TABLE manager_questions; " +
+            "DROP TABLE manager_tasks; DROP TABLE managers;",
+    );
+}

@@ -1,0 +1,413 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import {
+    GOAL_MEMORY_KEY,
+    GOAL_MEMORY_TEXT_MAX,
+    GOAL_STATES,
+    MANAGER_CADENCE_MAX,
+    MANAGER_CADENCE_MIN,
+    MANAGER_CHARACTER,
+    MANAGER_GOAL_MAX,
+    MANAGER_INSTRUCTIONS_MAX,
+    MANAGER_MESSAGE_MAX,
+    MANAGER_MESSAGES_MAX,
+    MANAGER_OPTION_MAX,
+    MANAGER_PROJECTS_MAX,
+    NAME_MAX,
+    TITLE_MAX,
+} from "../limits.ts";
+import { type Call, effort, id, model, repo } from "./shared.ts";
+
+const space = id.describe("Workspace id (olimp_list_spaces lists them)");
+const goal = id.describe("Goal id (olimp_get_space or olimp_list_goals lists them)");
+const card = id.describe("Card id, from olimp_get_space_chat or olimp_get_goal_chat");
+const question = id.describe("Question id, from olimp_get_space_chat or olimp_get_goal_chat");
+const task = id.describe("Task id");
+const automation = id.describe("Automation id");
+const key = z
+    .string()
+    .regex(GOAL_MEMORY_KEY)
+    .describe("The entry's key: lowercase letters, digits and -, e.g. release-day");
+const before = z.number().int().min(1).optional().describe("Messages before this seq");
+const limit = z
+    .number()
+    .int()
+    .min(1)
+    .max(MANAGER_MESSAGES_MAX)
+    .optional()
+    .describe("How many messages (50 by default)");
+
+const page = (before?: number, limit?: number) => {
+    const query = new URLSearchParams();
+    if (before !== undefined) query.set("before", String(before));
+    if (limit !== undefined) query.set("limit", String(limit));
+    return query.size ? `?${query}` : "";
+};
+
+const spaceFields = {
+    name: z.string().min(1).max(NAME_MAX).describe("The workspace's name"),
+    instructions: z
+        .string()
+        .max(MANAGER_INSTRUCTIONS_MAX)
+        .describe("How its agent should work in every goal: what to watch, what to leave alone"),
+    projects: z
+        .array(
+            z.object({
+                repo,
+                access: z
+                    .enum(["write", "read"])
+                    .describe(
+                        "write: its agent may also start and continue tasks there; read: it " +
+                            "only looks, proposes and asks (the default)",
+                    ),
+            }),
+        )
+        .max(MANAGER_PROJECTS_MAX)
+        .describe("The projects it looks after, each with its access"),
+    cadence: z
+        .number()
+        .int()
+        .min(MANAGER_CADENCE_MIN)
+        .max(MANAGER_CADENCE_MAX)
+        .describe("Minutes between two looks at its projects (15 by default)"),
+    agent: z.enum(["claude"]).describe("The agent it runs on; only claude for now"),
+    model,
+    effort,
+};
+
+const goalFields = {
+    title: z.string().min(1).max(TITLE_MAX).describe("What the goal is, in a line"),
+    purpose: z
+        .string()
+        .max(MANAGER_GOAL_MAX)
+        .describe("What it should achieve and how to tell it is reached"),
+    instructions: z
+        .string()
+        .max(MANAGER_INSTRUCTIONS_MAX)
+        .describe("How the agent should work on this goal"),
+    character: z
+        .string()
+        .regex(MANAGER_CHARACTER)
+        .describe(
+            "How the panel draws it: zeus, hephaestus, athena, apollo, ares, hermes, " +
+                "themis, chronos or artemis (zeus by default)",
+        ),
+};
+
+// A person's tools: their workspaces (spaces in the API), the goals in them, the chats, cards,
+// questions, goal memory and what each goal holds.
+export function registerSpaceTools(server: McpServer, call: Call): void {
+    server.registerTool(
+        "olimp_list_spaces",
+        {
+            description:
+                "List the calling account's workspaces (every one while OLIMP has no accounts). " +
+                "A workspace has projects with access, one agent that looks at them every " +
+                "cadence minutes, and goals, each with its own chat. Each comes with turn (what " +
+                "its agent does now, or null, and in which goal's chat), goalCount, openGoals, " +
+                "queued (messages waiting for a turn), pendingCards and openQuestions across its " +
+                "chats.",
+            inputSchema: {},
+        },
+        () => call("GET", "/api/spaces"),
+    );
+    server.registerTool(
+        "olimp_create_space",
+        {
+            description:
+                "Create a workspace for the calling account. Its agent looks at its projects " +
+                "every cadence minutes (the model is called only when something new waits on " +
+                "their Now pages) and reports in the workspace's own chat; it works only through " +
+                "OLIMP's tools, with no shell or files, and never merges or turns automations " +
+                "on itself. Add goals with olimp_create_goal.",
+            inputSchema: {
+                ...spaceFields,
+                instructions: spaceFields.instructions.optional(),
+                cadence: spaceFields.cadence.optional(),
+                agent: spaceFields.agent.optional(),
+                model: model.optional(),
+                effort: effort.optional(),
+            },
+        },
+        (args) => call("POST", "/api/spaces", args),
+    );
+    server.registerTool(
+        "olimp_get_space",
+        {
+            description:
+                "Show a workspace with its goals (each with what waits in its chat) and every " +
+                "task its agent started or follows, with the goal it is filed under (null: none).",
+            inputSchema: { space },
+        },
+        ({ space }) => call("GET", `/api/spaces/${space}`),
+    );
+    server.registerTool(
+        "olimp_update_space",
+        {
+            description:
+                "Change a workspace: what is left out stays. Another agent, name or " +
+                "instructions starts new sessions in every chat.",
+            inputSchema: {
+                space,
+                name: spaceFields.name.optional(),
+                instructions: spaceFields.instructions.optional(),
+                projects: spaceFields.projects.optional(),
+                cadence: spaceFields.cadence.optional(),
+                agent: spaceFields.agent.optional(),
+                model: model.nullable().optional(),
+                effort: effort.nullable().optional(),
+            },
+        },
+        ({ space, ...rest }) => call("PATCH", `/api/spaces/${space}`, rest),
+    );
+    server.registerTool(
+        "olimp_delete_space",
+        {
+            description:
+                "Delete a workspace with its goals, chats, cards, questions and goal memory; a " +
+                "turn at work stops. Its tasks and automations stay.",
+            inputSchema: { space },
+        },
+        ({ space }) => call("DELETE", `/api/spaces/${space}`),
+    );
+    server.registerTool(
+        "olimp_get_space_chat",
+        {
+            description:
+                "Read a workspace's own chat, where its looks at the projects report: messages " +
+                "oldest first (role person, manager, answer, event or notice; a notice says a " +
+                "turn failed, stopped, was interrupted or found nothing), every card and question " +
+                "of the workspace (each with the goal it serves, null for none) and turn. before " +
+                "(a message's seq) pages back.",
+            inputSchema: { space, before, limit },
+        },
+        ({ space, before, limit }) =>
+            call("GET", `/api/spaces/${space}/messages${page(before, limit)}`),
+    );
+    server.registerTool(
+        "olimp_send_space_message",
+        {
+            description:
+                "Write in a workspace's own chat. Its agent answers in a turn there; while one " +
+                "runs, the message waits and the next turn takes every waiting message at once.",
+            inputSchema: { space, text: z.string().min(1).max(MANAGER_MESSAGE_MAX) },
+        },
+        ({ space, text }) => call("POST", `/api/spaces/${space}/messages`, { text }),
+    );
+    server.registerTool(
+        "olimp_stop_space",
+        {
+            description:
+                "Stop the turn the workspace's agent is at, in whichever chat. Messages that " +
+                "wait still get their turn. Replies with { stopped: false } when no turn ran.",
+            inputSchema: { space },
+        },
+        ({ space }) => call("POST", `/api/spaces/${space}/stop`),
+    );
+    server.registerTool(
+        "olimp_check_space",
+        {
+            description:
+                "Make the workspace's agent look at its projects now and call its model even " +
+                "when nothing new appeared; with nothing worth telling, its chat gets a short " +
+                "notice.",
+            inputSchema: { space },
+        },
+        ({ space }) => call("POST", `/api/spaces/${space}/check`),
+    );
+    for (const [decision, what] of [
+        [
+            "approve",
+            "Approve a card of a workspace: OLIMP reads GitHub again and merges the pull " +
+                "request at the head the card names with its method, or turns the automation on " +
+                "as it was proposed (and files it under the card's goal). A card that went stale " +
+                "meanwhile is closed instead (status dismissed, closed says why); a refused merge " +
+                "ends failed with GitHub's reason. Replies with the card.",
+        ],
+        ["reject", "Reject a card of a workspace; its agent learns it in its next turn."],
+        [
+            "dismiss",
+            "Set a card of a workspace aside without deciding; its agent learns it in its next " +
+                "turn.",
+        ],
+    ] as const)
+        server.registerTool(
+            `olimp_${decision}_space_card`,
+            { description: what, inputSchema: { space, card } },
+            ({ space, card }) => call("POST", `/api/spaces/${space}/cards/${card}/${decision}`),
+        );
+    server.registerTool(
+        "olimp_answer_space_question",
+        {
+            description:
+                "Answer a question of a workspace's agent with one of its options' labels. A " +
+                "question is answered once; the answer starts a turn in the chat it was asked in.",
+            inputSchema: { space, question, answer: z.string().min(1).max(MANAGER_OPTION_MAX) },
+        },
+        ({ space, question, answer }) =>
+            call("POST", `/api/spaces/${space}/questions/${question}/answer`, { answer }),
+    );
+    server.registerTool(
+        "olimp_list_goals",
+        {
+            description:
+                "List a workspace's goals, oldest first, each with its state (open, paused, " +
+                "done, closed) and what waits in its chat. state filters, e.g. open,paused.",
+            inputSchema: {
+                space,
+                state: z
+                    .string()
+                    .regex(new RegExp(`^(${GOAL_STATES.join("|")})(,(${GOAL_STATES.join("|")}))*$`))
+                    .optional()
+                    .describe("States to list, separated by commas"),
+            },
+        },
+        ({ space, state }) =>
+            call("GET", `/api/spaces/${space}/goals${state ? `?state=${state}` : ""}`),
+    );
+    server.registerTool(
+        "olimp_create_goal",
+        {
+            description:
+                "Create an open goal in a workspace: its own chat, where the workspace's agent " +
+                "works on it in a session of its own, with a memory, tasks and automations.",
+            inputSchema: {
+                space,
+                ...goalFields,
+                purpose: goalFields.purpose.optional(),
+                instructions: goalFields.instructions.optional(),
+                character: goalFields.character.optional(),
+            },
+        },
+        ({ space, ...rest }) => call("POST", `/api/spaces/${space}/goals`, rest),
+    );
+    server.registerTool(
+        "olimp_get_goal",
+        {
+            description:
+                "Show a goal with its tasks (each as it is now), the automations that serve it " +
+                "and its memory.",
+            inputSchema: { goal },
+        },
+        ({ goal }) => call("GET", `/api/goals/${goal}`),
+    );
+    server.registerTool(
+        "olimp_update_goal",
+        {
+            description:
+                "Change a goal: what is left out stays; a new title, purpose or instructions " +
+                "starts a new session in its chat. state open, paused, done (reached) or closed " +
+                "(dropped): leaving open turns its automations off, and coming back turns them on " +
+                "again only with resumeAutomations; pausedAutomations names them.",
+            inputSchema: {
+                goal,
+                title: goalFields.title.optional(),
+                purpose: goalFields.purpose.optional(),
+                instructions: goalFields.instructions.optional(),
+                character: goalFields.character.optional(),
+                state: z.enum(GOAL_STATES).optional(),
+                resumeAutomations: z
+                    .boolean()
+                    .optional()
+                    .describe("Reopening: turn on again the automations its pause turned off"),
+            },
+        },
+        ({ goal, ...rest }) => call("PATCH", `/api/goals/${goal}`, rest),
+    );
+    server.registerTool(
+        "olimp_delete_goal",
+        {
+            description:
+                "Delete a goal with its chat, cards, questions and memory. Its tasks stay in the " +
+                "workspace, filed under no goal; its automations stay as they are.",
+            inputSchema: { goal },
+        },
+        ({ goal }) => call("DELETE", `/api/goals/${goal}`),
+    );
+    server.registerTool(
+        "olimp_get_goal_chat",
+        {
+            description:
+                "Read a goal's chat: messages oldest first (as in olimp_get_space_chat), the " +
+                "goal's cards and questions, and the workspace's turn. before pages back.",
+            inputSchema: { goal, before, limit },
+        },
+        ({ goal, before, limit }) =>
+            call("GET", `/api/goals/${goal}/messages${page(before, limit)}`),
+    );
+    server.registerTool(
+        "olimp_send_goal_message",
+        {
+            description:
+                "Write in a goal's chat; only an open goal takes messages. The workspace's agent " +
+                "answers in a turn of the goal's own session.",
+            inputSchema: { goal, text: z.string().min(1).max(MANAGER_MESSAGE_MAX) },
+        },
+        ({ goal, text }) => call("POST", `/api/goals/${goal}/messages`, { text }),
+    );
+    server.registerTool(
+        "olimp_get_goal_memory",
+        {
+            description:
+                "A goal's memory: short entries by key that its agent sees at the head of every " +
+                "turn in the goal's chat, each with who wrote it (byAgent).",
+            inputSchema: { goal },
+        },
+        ({ goal }) => call("GET", `/api/goals/${goal}/memory`),
+    );
+    server.registerTool(
+        "olimp_set_goal_memory",
+        {
+            description:
+                "Write an entry of a goal's memory, or change the one under the same key; a " +
+                "goal keeps at most 40.",
+            inputSchema: { goal, key, text: z.string().min(1).max(GOAL_MEMORY_TEXT_MAX) },
+        },
+        ({ goal, key, text }) => call("PUT", `/api/goals/${goal}/memory/${key}`, { text }),
+    );
+    server.registerTool(
+        "olimp_delete_goal_memory",
+        {
+            description: "Drop an entry of a goal's memory.",
+            inputSchema: { goal, key },
+        },
+        ({ goal, key }) => call("DELETE", `/api/goals/${goal}/memory/${key}`),
+    );
+    server.registerTool(
+        "olimp_file_goal_task",
+        {
+            description:
+                "File a task of one of the workspace's projects under a goal, moving it from " +
+                "another goal of the workspace; the workspace's agent follows it from then on.",
+            inputSchema: { goal, task },
+        },
+        ({ goal, task }) => call("PUT", `/api/goals/${goal}/tasks/${task}`),
+    );
+    server.registerTool(
+        "olimp_unfile_goal_task",
+        {
+            description:
+                "Take a task out of a goal; the workspace's agent still follows it, under no goal.",
+            inputSchema: { goal, task },
+        },
+        ({ goal, task }) => call("DELETE", `/api/goals/${goal}/tasks/${task}`),
+    );
+    server.registerTool(
+        "olimp_link_goal_automation",
+        {
+            description:
+                "Let an automation of one of the workspace's projects serve a goal (moving it " +
+                "from another goal of the workspace): pausing the goal turns it off.",
+            inputSchema: { goal, automation },
+        },
+        ({ goal, automation }) => call("PUT", `/api/goals/${goal}/automations/${automation}`),
+    );
+    server.registerTool(
+        "olimp_unlink_goal_automation",
+        {
+            description: "Stop an automation serving a goal; the automation stays as it is.",
+            inputSchema: { goal, automation },
+        },
+        ({ goal, automation }) => call("DELETE", `/api/goals/${goal}/automations/${automation}`),
+    );
+}

@@ -81,6 +81,7 @@ const question = (id: string, minute: number, answer: string | null): ManagerQue
 
 const task = (id: string, minute: number, status: string): TrackedTask => ({
     task: id,
+    goal: null,
     started: true,
     createdAt: at(minute),
     repo: "demo",

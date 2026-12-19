@@ -13,22 +13,19 @@ import type {
     Automation,
     AutomationInput,
     Builtin,
+    ChatScope,
     CostGroup,
     CostRow,
     Credentials,
     EventSource,
+    Goal,
+    GoalAutomation,
+    GoalInput,
+    GoalMemoryEntry,
+    GoalState,
     Job,
     JobKind,
     JobRefs,
-    Manager,
-    ManagerCard,
-    ManagerCardInput,
-    ManagerInput,
-    ManagerMessage,
-    ManagerMessageInput,
-    ManagerQuestion,
-    ManagerTask,
-    ManagerTurnKind,
     MemoryPage,
     MemoryPageInput,
     MemorySection,
@@ -48,6 +45,15 @@ import type {
     Session,
     SessionPatch,
     SkillSource,
+    Space,
+    SpaceCard,
+    SpaceCardInput,
+    SpaceInput,
+    SpaceMessage,
+    SpaceMessageInput,
+    SpaceQuestion,
+    SpaceTask,
+    SpaceTurnKind,
     Task,
     TaskInput,
     TaskPatch,
@@ -83,12 +89,10 @@ import {
     toAutomation,
     toCostRow,
     toCredentials,
+    toGoal,
+    toGoalMemory,
     toIntegration,
     toLink,
-    toManager,
-    toManagerCard,
-    toManagerMessage,
-    toManagerQuestion,
     toMemoryPages,
     toMemorySection,
     toModelCosts,
@@ -99,6 +103,10 @@ import {
     toRun,
     toSession,
     toSource,
+    toSpace,
+    toSpaceCard,
+    toSpaceMessage,
+    toSpaceQuestion,
     toSummary,
     toTask,
     toToken,
@@ -180,6 +188,7 @@ export class SqliteDatabase {
                 // A database from before numbered migrations has tables but no version yet.
                 if (migration.version === 1 && this.columns("repos").length) this.adoptLegacy();
                 this.db.exec(migration.sql);
+                migration.run?.(this.db);
                 this.db
                     .prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)")
                     .run(migration.version, new Date().toISOString());
@@ -1114,8 +1123,14 @@ export class SqliteDatabase {
         return Number(this.db.prepare(sql).run(author, id).changes) > 0;
     }
 
+    // With the goal it served, if any.
     async deleteAutomation(id: string): Promise<boolean> {
-        return Number(this.db.prepare("DELETE FROM automations WHERE id = ?").run(id).changes) > 0;
+        return this.transaction(() => {
+            this.db.prepare("DELETE FROM goal_automations WHERE automation = ?").run(id);
+            return (
+                Number(this.db.prepare("DELETE FROM automations WHERE id = ?").run(id).changes) > 0
+            );
+        });
     }
 
     async automationsOf(workflow: string): Promise<Automation[]> {
@@ -1799,25 +1814,19 @@ export class SqliteDatabase {
         });
     }
 
-    // Managers. A manager's token is kept only as its hash; everything of a manager goes with it.
-    async createManager(
-        input: ManagerInput,
-        author: string | null,
-        tokenHash: string,
-    ): Promise<Manager> {
+    // Spaces (workspaces in the panel) and their goals. Everything of a space goes with it.
+    async createSpace(input: SpaceInput, author: string | null): Promise<Space> {
         const id = newId();
         const now = new Date().toISOString();
         this.db
             .prepare(
-                "INSERT INTO managers (id, name, character, goal, instructions, projects, " +
-                    "cadence, agent, model, effort, author, token_hash, next_check_at, " +
-                    "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO spaces (id, name, instructions, projects, cadence, agent, model, " +
+                    "effort, author, next_check_at, created_at, updated_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .run(
                 id,
                 input.name,
-                input.character,
-                input.goal,
                 input.instructions,
                 JSON.stringify(input.projects),
                 input.cadence,
@@ -1825,99 +1834,103 @@ export class SqliteDatabase {
                 input.model,
                 input.effort,
                 author,
-                tokenHash,
                 now,
                 now,
                 now,
             );
-        return (await this.manager(id)) as Manager;
+        return (await this.space(id)) as Space;
     }
 
-    async manager(id: string): Promise<Manager | undefined> {
-        const row = this.db.prepare("SELECT * FROM managers WHERE id = ?").get(id) as
-            | Row
-            | undefined;
-        return row ? toManager(row) : undefined;
+    async space(id: string): Promise<Space | undefined> {
+        const row = this.db.prepare("SELECT * FROM spaces WHERE id = ?").get(id) as Row | undefined;
+        return row ? toSpace(row) : undefined;
     }
 
-    // Every manager, or only an account's (`author`, null for those made without accounts).
-    async managers(author?: string | null): Promise<Manager[]> {
+    // Every space, or only an account's (`author`, null for those made without accounts).
+    async spaces(author?: string | null): Promise<Space[]> {
         const rows = (
             author === undefined
-                ? this.db.prepare("SELECT * FROM managers ORDER BY created_at, id").all()
+                ? this.db.prepare("SELECT * FROM spaces ORDER BY created_at, id").all()
                 : author === null
                   ? this.db
                         .prepare(
-                            "SELECT * FROM managers WHERE author IS NULL ORDER BY created_at, id",
+                            "SELECT * FROM spaces WHERE author IS NULL ORDER BY created_at, id",
                         )
                         .all()
                   : this.db
-                        .prepare("SELECT * FROM managers WHERE author = ? ORDER BY created_at, id")
+                        .prepare("SELECT * FROM spaces WHERE author = ? ORDER BY created_at, id")
                         .all(author)
         ) as Row[];
-        return rows.map(toManager);
+        return rows.map(toSpace);
     }
 
-    async managerByToken(tokenHash: string): Promise<Manager | undefined> {
-        const row = this.db.prepare("SELECT * FROM managers WHERE token_hash = ?").get(tokenHash) as
-            | Row
-            | undefined;
-        return row ? toManager(row) : undefined;
-    }
-
-    // Another agent cannot resume the session of the one before, and a session keeps the name,
-    // goal and instructions it was started with: a change of any of them starts a new one.
-    async updateManager(id: string, input: ManagerInput): Promise<Manager | undefined> {
-        this.db
-            .prepare(
-                "UPDATE managers SET name = ?, character = ?, goal = ?, instructions = ?, " +
-                    "projects = ?, cadence = ?, model = ?, effort = ?, " +
-                    "session_id = CASE WHEN agent = ? AND name = ? AND goal = ? AND " +
-                    "instructions = ? THEN session_id ELSE NULL END, agent = ?, " +
-                    "updated_at = ? WHERE id = ?",
-            )
-            .run(
-                input.name,
-                input.character,
-                input.goal,
-                input.instructions,
-                JSON.stringify(input.projects),
-                input.cadence,
-                input.model,
-                input.effort,
-                input.agent,
-                input.name,
-                input.goal,
-                input.instructions,
-                input.agent,
-                new Date().toISOString(),
-                id,
-            );
-        return this.manager(id);
-    }
-
-    // The manager as it was, or undefined when there was none.
-    async deleteManager(id: string): Promise<Manager | undefined> {
-        const manager = await this.manager(id);
-        if (!manager) return undefined;
+    // Another agent cannot resume the sessions of the one before, and every session keeps the
+    // space's name and instructions it was started with: a change of any of them starts new ones,
+    // the goals' too.
+    async updateSpace(id: string, input: SpaceInput): Promise<Space | undefined> {
         return this.transaction(() => {
+            const before = this.db
+                .prepare("SELECT agent, name, instructions FROM spaces WHERE id = ?")
+                .get(id) as Row | undefined;
+            if (!before) return undefined;
+            const fresh =
+                before.agent !== input.agent ||
+                before.name !== input.name ||
+                before.instructions !== input.instructions;
+            this.db
+                .prepare(
+                    "UPDATE spaces SET name = ?, instructions = ?, projects = ?, cadence = ?, " +
+                        "agent = ?, model = ?, effort = ?, updated_at = ?" +
+                        `${fresh ? ", session_id = NULL" : ""} WHERE id = ?`,
+                )
+                .run(
+                    input.name,
+                    input.instructions,
+                    JSON.stringify(input.projects),
+                    input.cadence,
+                    input.agent,
+                    input.model,
+                    input.effort,
+                    new Date().toISOString(),
+                    id,
+                );
+            if (fresh)
+                this.db.prepare("UPDATE goals SET session_id = NULL WHERE space = ?").run(id);
+            return toSpace(this.db.prepare("SELECT * FROM spaces WHERE id = ?").get(id) as Row);
+        });
+    }
+
+    // The space as it was with its goals, or undefined when there was none. Its tasks and
+    // automations stay.
+    async deleteSpace(id: string): Promise<(Space & { goals: Goal[] }) | undefined> {
+        const found = await this.space(id);
+        if (!found) return undefined;
+        const space = { ...found, goals: await this.goals(id) };
+        return this.transaction(() => {
+            this.db
+                .prepare(
+                    "DELETE FROM goal_memory WHERE goal IN (SELECT id FROM goals WHERE space = ?)",
+                )
+                .run(id);
             for (const table of [
-                "manager_messages",
-                "manager_cards",
-                "manager_questions",
-                "manager_tasks",
+                "space_messages",
+                "space_cards",
+                "space_questions",
+                "space_tasks",
+                "goal_automations",
+                "goals",
             ])
-                this.db.prepare(`DELETE FROM ${table} WHERE manager = ?`).run(id);
-            this.db.prepare("DELETE FROM managers WHERE id = ?").run(id);
-            return manager;
+                this.db.prepare(`DELETE FROM ${table} WHERE space = ?`).run(id);
+            this.db.prepare("DELETE FROM spaces WHERE id = ?").run(id);
+            return space;
         });
     }
 
     // What a turn or a look leaves for the next one.
-    async saveManagerState(
+    async saveSpaceState(
         id: string,
         patch: Partial<
-            Pick<Manager, "sessionId" | "seenKeys" | "failures" | "nextCheckAt" | "checkedAt">
+            Pick<Space, "sessionId" | "seenKeys" | "failures" | "nextCheckAt" | "checkedAt">
         >,
     ): Promise<void> {
         const columns: Record<string, string> = {
@@ -1935,39 +1948,301 @@ export class SqliteDatabase {
             values.push(Array.isArray(value) ? JSON.stringify(value) : value);
         }
         if (!sets.length) return;
-        this.db.prepare(`UPDATE managers SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
+        this.db.prepare(`UPDATE spaces SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
     }
 
-    // Marks a turn as running (a kind, with the ids of the messages it took) or over (null).
-    async setManagerTurn(
+    // Marks a turn as running (a kind, the goal whose chat it answers, null for the space's own,
+    // and the ids of the messages it took) or over (null).
+    async setSpaceTurn(
         id: string,
-        kind: ManagerTurnKind | null,
+        kind: SpaceTurnKind | null,
+        goal: string | null = null,
         messages: string[] = [],
     ): Promise<void> {
         this.db
             .prepare(
-                "UPDATE managers SET turn_kind = ?, turn_started_at = ?, turn_messages = ? " +
-                    "WHERE id = ?",
+                "UPDATE spaces SET turn_kind = ?, turn_goal = ?, turn_started_at = ?, " +
+                    "turn_messages = ? WHERE id = ?",
             )
             .run(
                 kind,
+                kind ? goal : null,
                 kind ? new Date().toISOString() : null,
                 kind ? JSON.stringify(messages) : null,
                 id,
             );
     }
 
-    async addManagerMessage(manager: string, input: ManagerMessageInput): Promise<ManagerMessage> {
+    // After a restart: turns that were running end with a notice in their chat, OLIMP's events
+    // they took go back to the queue (the person's messages do not: the notice asks to send them
+    // again), and cards OLIMP was carrying out are undecided again (a person's approval reads
+    // GitHub again). Returns those spaces.
+    async recoverSpaces(): Promise<string[]> {
+        const now = new Date().toISOString();
+        return this.transaction(() => {
+            const rows = this.db
+                .prepare(
+                    "SELECT id, turn_goal, turn_messages FROM spaces " +
+                        "WHERE turn_started_at IS NOT NULL",
+                )
+                .all() as Row[];
+            const requeue = this.db.prepare(
+                "UPDATE space_messages SET status = 'queued' WHERE space = ? AND " +
+                    "role = 'event' AND status = 'taken' AND " +
+                    "id IN (SELECT value FROM json_each(?))",
+            );
+            const insert = this.db.prepare(
+                "INSERT INTO space_messages (id, space, goal, role, text, notice, created_at) " +
+                    "VALUES (?, ?, ?, 'notice', '', 'interrupted', ?)",
+            );
+            for (const r of rows) {
+                requeue.run(r.id, r.turn_messages ?? "[]");
+                insert.run(newId(), r.id, r.turn_goal ?? null, now);
+            }
+            this.db
+                .prepare(
+                    "UPDATE spaces SET turn_kind = NULL, turn_goal = NULL, " +
+                        "turn_started_at = NULL, turn_messages = NULL",
+                )
+                .run();
+            this.db
+                .prepare(
+                    "UPDATE space_cards SET status = 'pending', updated_at = ? " +
+                        "WHERE status = 'approved'",
+                )
+                .run(now);
+            return rows.map((r) => r.id as string);
+        });
+    }
+
+    async createGoal(space: string, input: GoalInput): Promise<Goal> {
         const id = newId();
+        const now = new Date().toISOString();
         this.db
             .prepare(
-                "INSERT INTO manager_messages (id, manager, role, text, notice, ref, author, " +
-                    "status, cost_usd, input_tokens, output_tokens, duration_ms, tools, " +
-                    "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO goals (id, space, title, purpose, instructions, character, state, " +
+                    "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)",
             )
             .run(
                 id,
-                manager,
+                space,
+                input.title,
+                input.purpose,
+                input.instructions,
+                input.character,
+                now,
+                now,
+            );
+        return (await this.goal(id)) as Goal;
+    }
+
+    async goal(id: string): Promise<Goal | undefined> {
+        const row = this.db.prepare("SELECT * FROM goals WHERE id = ?").get(id) as Row | undefined;
+        return row ? toGoal(row) : undefined;
+    }
+
+    // A space's goals, oldest first; only those in `states` when given. Without a space, every
+    // goal.
+    async goals(space?: string, states?: GoalState[]): Promise<Goal[]> {
+        const where = [
+            ...(space !== undefined ? ["space = ?"] : []),
+            ...(states ? ["state IN (SELECT value FROM json_each(?))"] : []),
+        ];
+        const args = [
+            ...(space !== undefined ? [space] : []),
+            ...(states ? [JSON.stringify(states)] : []),
+        ];
+        const rows = this.db
+            .prepare(
+                `SELECT * FROM goals${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ` +
+                    "ORDER BY created_at, id",
+            )
+            .all(...args) as Row[];
+        return rows.map(toGoal);
+    }
+
+    // The goal's session keeps the title, purpose and instructions it was started with: a change
+    // of any of them starts a new one.
+    async updateGoal(id: string, input: GoalInput): Promise<Goal | undefined> {
+        this.db
+            .prepare(
+                "UPDATE goals SET session_id = CASE WHEN title = ? AND purpose = ? AND " +
+                    "instructions = ? THEN session_id ELSE NULL END, title = ?, purpose = ?, " +
+                    "instructions = ?, character = ?, updated_at = ? WHERE id = ?",
+            )
+            .run(
+                input.title,
+                input.purpose,
+                input.instructions,
+                input.title,
+                input.purpose,
+                input.instructions,
+                input.character,
+                new Date().toISOString(),
+                id,
+            );
+        return this.goal(id);
+    }
+
+    async saveGoalSession(id: string, sessionId: string | null): Promise<void> {
+        this.db.prepare("UPDATE goals SET session_id = ? WHERE id = ?").run(sessionId, id);
+    }
+
+    // A goal changes its state in one transaction with its automations: leaving `open` turns
+    // off those that are on (`pausedWithGoal`); coming back turns them on again only with
+    // `resume`, and forgets the mark either way. Returns the goal and the automations it paused
+    // (or found paused, coming back), or undefined when there is no goal.
+    async setGoalState(
+        id: string,
+        state: GoalState,
+        resume = false,
+    ): Promise<{ goal: Goal; automations: string[] } | undefined> {
+        return this.transaction(() => {
+            const row = this.db.prepare("SELECT * FROM goals WHERE id = ?").get(id) as
+                | Row
+                | undefined;
+            if (!row) return undefined;
+            const before = toGoal(row);
+            const now = new Date().toISOString();
+            let automations: string[] = [];
+            if (before.state === "open" && state !== "open") {
+                automations = (
+                    this.db
+                        .prepare(
+                            "SELECT a.id FROM goal_automations g JOIN automations a ON " +
+                                "a.id = g.automation WHERE g.goal = ? AND a.enabled = 1",
+                        )
+                        .all(id) as Row[]
+                ).map((r) => r.id as string);
+                const list = JSON.stringify(automations);
+                this.db
+                    .prepare(
+                        "UPDATE automations SET enabled = 0 WHERE id IN " +
+                            "(SELECT value FROM json_each(?))",
+                    )
+                    .run(list);
+                this.db
+                    .prepare(
+                        "UPDATE goal_automations SET paused_with_goal = 1 WHERE goal = ? AND " +
+                            "automation IN (SELECT value FROM json_each(?))",
+                    )
+                    .run(id, list);
+            } else if (before.state !== "open" && state === "open") {
+                automations = (
+                    this.db
+                        .prepare(
+                            "SELECT automation FROM goal_automations WHERE goal = ? AND " +
+                                "paused_with_goal = 1",
+                        )
+                        .all(id) as Row[]
+                ).map((r) => r.automation as string);
+                if (resume)
+                    this.db
+                        .prepare(
+                            "UPDATE automations SET enabled = 1 WHERE id IN " +
+                                "(SELECT value FROM json_each(?))",
+                        )
+                        .run(JSON.stringify(automations));
+                this.db
+                    .prepare("UPDATE goal_automations SET paused_with_goal = 0 WHERE goal = ?")
+                    .run(id);
+            }
+            if (before.state !== state)
+                this.db
+                    .prepare(
+                        "UPDATE goals SET state = ?, state_changed_at = ?, updated_at = ? " +
+                            "WHERE id = ?",
+                    )
+                    .run(state, now, now, id);
+            const goal = toGoal(this.db.prepare("SELECT * FROM goals WHERE id = ?").get(id) as Row);
+            return { goal, automations };
+        });
+    }
+
+    // The goal as it was, or undefined when there was none. Its chat, cards, questions, memory
+    // and automation links go with it; its tasks stay in the space, filed under no goal.
+    async deleteGoal(id: string): Promise<Goal | undefined> {
+        const goal = await this.goal(id);
+        if (!goal) return undefined;
+        return this.transaction(() => {
+            for (const table of [
+                "space_messages",
+                "space_cards",
+                "space_questions",
+                "goal_automations",
+                "goal_memory",
+            ])
+                this.db.prepare(`DELETE FROM ${table} WHERE goal = ?`).run(id);
+            this.db.prepare("UPDATE space_tasks SET goal = NULL WHERE goal = ?").run(id);
+            this.db.prepare("DELETE FROM goals WHERE id = ?").run(id);
+            return goal;
+        });
+    }
+
+    async goalMemory(goal: string): Promise<GoalMemoryEntry[]> {
+        const rows = this.db
+            .prepare("SELECT * FROM goal_memory WHERE goal = ? ORDER BY updated_at, key")
+            .all(goal) as Row[];
+        return rows.map(toGoalMemory);
+    }
+
+    // Writes an entry, or changes the one under the same key. False when it is new and the goal
+    // already holds `max` entries.
+    async setGoalMemory(
+        goal: string,
+        key: string,
+        text: string,
+        author: string | null,
+        byAgent: boolean,
+        max: number,
+    ): Promise<GoalMemoryEntry | undefined> {
+        return this.transaction(() => {
+            const exists = this.db
+                .prepare("SELECT 1 FROM goal_memory WHERE goal = ? AND key = ?")
+                .get(goal, key);
+            const count = this.db
+                .prepare("SELECT COUNT(*) AS n FROM goal_memory WHERE goal = ?")
+                .get(goal) as Row;
+            if (!exists && Number(count.n) >= max) return undefined;
+            this.db
+                .prepare(
+                    "INSERT INTO goal_memory (goal, key, text, author, by_agent, updated_at) " +
+                        "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (goal, key) DO UPDATE SET " +
+                        "text = excluded.text, author = excluded.author, " +
+                        "by_agent = excluded.by_agent, updated_at = excluded.updated_at",
+                )
+                .run(goal, key, text, author, byAgent ? 1 : 0, new Date().toISOString());
+            return toGoalMemory(
+                this.db
+                    .prepare("SELECT * FROM goal_memory WHERE goal = ? AND key = ?")
+                    .get(goal, key) as Row,
+            );
+        });
+    }
+
+    async deleteGoalMemory(goal: string, key: string): Promise<boolean> {
+        const done = this.db
+            .prepare("DELETE FROM goal_memory WHERE goal = ? AND key = ?")
+            .run(goal, key);
+        return Number(done.changes) > 0;
+    }
+
+    async addSpaceMessage(
+        space: string,
+        goal: string | null,
+        input: SpaceMessageInput,
+    ): Promise<SpaceMessage> {
+        const id = newId();
+        this.db
+            .prepare(
+                "INSERT INTO space_messages (id, space, goal, role, text, notice, ref, author, " +
+                    "status, cost_usd, input_tokens, output_tokens, duration_ms, tools, " +
+                    "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .run(
+                id,
+                space,
+                goal,
                 input.role,
                 input.text,
                 input.notice ?? null,
@@ -1981,163 +2256,152 @@ export class SqliteDatabase {
                 input.tools?.length ? JSON.stringify(input.tools) : null,
                 new Date().toISOString(),
             );
-        return toManagerMessage(
-            this.db.prepare("SELECT * FROM manager_messages WHERE id = ?").get(id) as Row,
+        return toSpaceMessage(
+            this.db.prepare("SELECT * FROM space_messages WHERE id = ?").get(id) as Row,
         );
     }
 
-    // The newest `limit` messages before `before` (a seq), oldest first.
-    async managerMessages(
-        manager: string,
+    // The newest `limit` messages of a chat before `before` (a seq), oldest first.
+    async spaceMessages(
+        space: string,
+        scope: ChatScope,
         limit: number,
         before?: number,
-    ): Promise<ManagerMessage[]> {
+    ): Promise<SpaceMessage[]> {
+        const [where, args] = scoped(scope);
         const rows = this.db
             .prepare(
-                "SELECT * FROM manager_messages WHERE manager = ? AND seq < ? " +
+                `SELECT * FROM space_messages WHERE space = ?${where} AND seq < ? ` +
                     "ORDER BY seq DESC LIMIT ?",
             )
-            .all(manager, before ?? Number.MAX_SAFE_INTEGER, limit) as Row[];
-        return rows.map(toManagerMessage).reverse();
+            .all(space, ...args, before ?? Number.MAX_SAFE_INTEGER, limit) as Row[];
+        return rows.map(toSpaceMessage).reverse();
     }
 
-    // The newest message of one of these roles, or undefined.
-    async latestManagerMessage(
-        manager: string,
+    // The newest message of one of these roles in a chat, or undefined.
+    async latestSpaceMessage(
+        space: string,
+        scope: ChatScope,
         roles: string[],
-    ): Promise<ManagerMessage | undefined> {
+    ): Promise<SpaceMessage | undefined> {
+        const [where, args] = scoped(scope);
         const row = this.db
             .prepare(
-                "SELECT * FROM manager_messages WHERE manager = ? AND " +
+                `SELECT * FROM space_messages WHERE space = ?${where} AND ` +
                     "role IN (SELECT value FROM json_each(?)) ORDER BY seq DESC LIMIT 1",
             )
-            .get(manager, JSON.stringify(roles)) as Row | undefined;
-        return row ? toManagerMessage(row) : undefined;
+            .get(space, ...args, JSON.stringify(roles)) as Row | undefined;
+        return row ? toSpaceMessage(row) : undefined;
     }
 
-    // How many queued messages of these roles wait for a turn.
-    async queuedManagerMessages(manager: string, roles: string[]): Promise<number> {
+    // How many queued messages of these roles wait for a turn in a chat.
+    async queuedSpaceMessages(space: string, scope: ChatScope, roles: string[]): Promise<number> {
+        const [where, args] = scoped(scope);
         const row = this.db
             .prepare(
-                "SELECT COUNT(*) AS n FROM manager_messages WHERE manager = ? AND " +
+                `SELECT COUNT(*) AS n FROM space_messages WHERE space = ?${where} AND ` +
                     "status = 'queued' AND role IN (SELECT value FROM json_each(?))",
             )
-            .get(manager, JSON.stringify(roles)) as Row;
+            .get(space, ...args, JSON.stringify(roles)) as Row;
         return Number(row.n);
     }
 
-    // The queued messages (of `roles` only, when given), in order, now taken by the turn that asks.
-    async takeManagerMessages(manager: string, roles?: string[]): Promise<ManagerMessage[]> {
+    // The chat of the oldest queued message of these roles: a goal's id, null for the space's
+    // own, undefined when none waits.
+    async nextQueuedChat(space: string, roles: string[]): Promise<string | null | undefined> {
+        const row = this.db
+            .prepare(
+                "SELECT goal FROM space_messages WHERE space = ? AND status = 'queued' AND " +
+                    "role IN (SELECT value FROM json_each(?)) ORDER BY seq LIMIT 1",
+            )
+            .get(space, JSON.stringify(roles)) as Row | undefined;
+        return row ? (row.goal ?? null) : undefined;
+    }
+
+    // The queued messages of a chat (of `roles` only, when given), in order, now taken by the
+    // turn that asks.
+    async takeSpaceMessages(
+        space: string,
+        scope: ChatScope,
+        roles?: string[],
+    ): Promise<SpaceMessage[]> {
+        const [where, args] = scoped(scope);
         const only = roles ? " AND role IN (SELECT value FROM json_each(?))" : "";
-        const args = roles ? [manager, JSON.stringify(roles)] : [manager];
+        const all = [space, ...args, ...(roles ? [JSON.stringify(roles)] : [])];
         return this.transaction(() => {
             const rows = this.db
                 .prepare(
-                    `SELECT * FROM manager_messages WHERE manager = ? AND status = 'queued'${only} ` +
-                        "ORDER BY seq",
+                    `SELECT * FROM space_messages WHERE space = ?${where} AND ` +
+                        `status = 'queued'${only} ORDER BY seq`,
                 )
-                .all(...args) as Row[];
+                .all(...all) as Row[];
             this.db
                 .prepare(
-                    "UPDATE manager_messages SET status = 'taken' WHERE manager = ? AND " +
+                    `UPDATE space_messages SET status = 'taken' WHERE space = ?${where} AND ` +
                         `status = 'queued'${only}`,
                 )
-                .run(...args);
-            return rows.map((r) => ({ ...toManagerMessage(r), status: "taken" as const }));
+                .run(...all);
+            return rows.map((r) => ({ ...toSpaceMessage(r), status: "taken" as const }));
         });
     }
 
     // Messages a failed turn took go back to the queue.
-    async requeueManagerMessages(ids: string[]): Promise<void> {
+    async requeueSpaceMessages(ids: string[]): Promise<void> {
         this.db
             .prepare(
-                "UPDATE manager_messages SET status = 'queued' WHERE status = 'taken' AND " +
+                "UPDATE space_messages SET status = 'queued' WHERE status = 'taken' AND " +
                     "id IN (SELECT value FROM json_each(?))",
             )
             .run(JSON.stringify(ids));
     }
 
-    // After a restart: turns that were running end with a notice, OLIMP's events they took go back
-    // to the queue (the person's messages do not: the notice asks to send them again), and cards
-    // OLIMP was carrying out are undecided again (a person's approval reads GitHub again).
-    // Returns those managers.
-    async recoverManagers(): Promise<string[]> {
-        const now = new Date().toISOString();
-        return this.transaction(() => {
-            const rows = this.db
-                .prepare("SELECT id, turn_messages FROM managers WHERE turn_started_at IS NOT NULL")
-                .all() as Row[];
-            const requeue = this.db.prepare(
-                "UPDATE manager_messages SET status = 'queued' WHERE manager = ? AND " +
-                    "role = 'event' AND status = 'taken' AND " +
-                    "id IN (SELECT value FROM json_each(?))",
-            );
-            for (const r of rows) requeue.run(r.id, r.turn_messages ?? "[]");
-            const insert = this.db.prepare(
-                "INSERT INTO manager_messages (id, manager, role, text, notice, created_at) " +
-                    "VALUES (?, ?, 'notice', '', 'interrupted', ?)",
-            );
-            for (const r of rows) insert.run(newId(), r.id, now);
-            this.db
-                .prepare(
-                    "UPDATE managers SET turn_kind = NULL, turn_started_at = NULL, " +
-                        "turn_messages = NULL",
-                )
-                .run();
-            this.db
-                .prepare(
-                    "UPDATE manager_cards SET status = 'pending', updated_at = ? " +
-                        "WHERE status = 'approved'",
-                )
-                .run(now);
-            return rows.map((r) => r.id as string);
-        });
-    }
-
-    // A new card, unless the manager has one undecided for the same target: the same proposal
-    // returns that one (`existing`), another one (a new head, method or version) replaces it.
-    // `busy` while OLIMP carries the target's card out.
-    async proposeManagerCard(
-        manager: string,
-        input: ManagerCardInput,
+    // A new card, unless the space has one undecided for the same target: the same proposal
+    // returns that one (`existing`), another one (a new head, method, version or goal) replaces
+    // it. `busy` while OLIMP carries the target's card out.
+    async proposeSpaceCard(
+        space: string,
+        goal: string | null,
+        input: SpaceCardInput,
     ): Promise<
-        | { card: ManagerCard; existing: boolean; replaced: ManagerCard | null }
-        | { busy: ManagerCard }
+        { card: SpaceCard; existing: boolean; replaced: SpaceCard | null } | { busy: SpaceCard }
     > {
         const now = new Date().toISOString();
         return this.transaction(() => {
             const open = this.db
                 .prepare(
-                    "SELECT * FROM manager_cards WHERE manager = ? AND target = ? AND " +
+                    "SELECT * FROM space_cards WHERE space = ? AND target = ? AND " +
                         "status IN ('pending', 'approved')",
                 )
-                .get(manager, input.target) as Row | undefined;
-            const before = open ? toManagerCard(open) : null;
+                .get(space, input.target) as Row | undefined;
+            const before = open ? toSpaceCard(open) : null;
             if (before?.status === "approved") return { busy: before };
             if (
                 before &&
                 before.sha === input.sha &&
                 before.method === input.method &&
-                before.version === input.version
+                before.version === input.version &&
+                before.goal === goal
             )
                 return { card: before, existing: true, replaced: null };
             if (before)
                 this.db
                     .prepare(
-                        "UPDATE manager_cards SET status = 'dismissed', closed = 'replaced', " +
+                        "UPDATE space_cards SET status = 'dismissed', closed = 'replaced', " +
                             "updated_at = ? WHERE id = ?",
                     )
                     .run(now, before.id);
             const id = newId();
             this.db
                 .prepare(
-                    "INSERT INTO manager_cards (id, manager, kind, repo, target, title, reason, " +
-                        "number, url, sha, method, automation, version, status, created_at, " +
-                        "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+                    "INSERT INTO space_cards (id, space, goal, kind, repo, target, title, " +
+                        "reason, number, url, sha, method, automation, version, status, " +
+                        "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+                        "'pending', ?, ?)",
                 )
                 .run(
                     id,
-                    manager,
+                    space,
+                    goal,
                     input.kind,
                     input.repo,
                     input.target,
@@ -2152,8 +2416,8 @@ export class SqliteDatabase {
                     now,
                     now,
                 );
-            const card = toManagerCard(
-                this.db.prepare("SELECT * FROM manager_cards WHERE id = ?").get(id) as Row,
+            const card = toSpaceCard(
+                this.db.prepare("SELECT * FROM space_cards WHERE id = ?").get(id) as Row,
             );
             const replaced = before
                 ? { ...before, status: "dismissed" as const, closed: "replaced" as const }
@@ -2162,43 +2426,40 @@ export class SqliteDatabase {
         });
     }
 
-    async managerCard(id: string): Promise<ManagerCard | undefined> {
-        const row = this.db.prepare("SELECT * FROM manager_cards WHERE id = ?").get(id) as
+    async spaceCard(id: string): Promise<SpaceCard | undefined> {
+        const row = this.db.prepare("SELECT * FROM space_cards WHERE id = ?").get(id) as
             | Row
             | undefined;
-        return row ? toManagerCard(row) : undefined;
+        return row ? toSpaceCard(row) : undefined;
     }
 
-    // A manager's cards, newest last; only those in `statuses` when given.
-    async managerCards(manager: string, statuses?: string[]): Promise<ManagerCard[]> {
-        const rows = (
-            statuses
-                ? this.db
-                      .prepare(
-                          "SELECT * FROM manager_cards WHERE manager = ? AND status IN " +
-                              "(SELECT value FROM json_each(?)) ORDER BY created_at, id",
-                      )
-                      .all(manager, JSON.stringify(statuses))
-                : this.db
-                      .prepare(
-                          "SELECT * FROM manager_cards WHERE manager = ? ORDER BY created_at, id",
-                      )
-                      .all(manager)
-        ) as Row[];
-        return rows.map(toManagerCard);
+    // A space's cards, newest last; only those of a chat and in `statuses` when given.
+    async spaceCards(
+        space: string,
+        scope: ChatScope = {},
+        statuses?: string[],
+    ): Promise<SpaceCard[]> {
+        const [where, args] = scoped(scope);
+        const only = statuses ? " AND status IN (SELECT value FROM json_each(?))" : "";
+        const rows = this.db
+            .prepare(
+                `SELECT * FROM space_cards WHERE space = ?${where}${only} ORDER BY created_at, id`,
+            )
+            .all(space, ...args, ...(statuses ? [JSON.stringify(statuses)] : [])) as Row[];
+        return rows.map(toSpaceCard);
     }
 
     // Moves a card from one of `from` to `to` in one statement, so of two decisions only one
     // lands; undefined when the card was in none of them.
-    async moveManagerCard(
+    async moveSpaceCard(
         id: string,
-        from: ManagerCard["status"][],
-        to: ManagerCard["status"],
-        patch: Partial<Pick<ManagerCard, "closed" | "error" | "decidedBy">> = {},
-    ): Promise<ManagerCard | undefined> {
+        from: SpaceCard["status"][],
+        to: SpaceCard["status"],
+        patch: Partial<Pick<SpaceCard, "closed" | "error" | "decidedBy">> = {},
+    ): Promise<SpaceCard | undefined> {
         const moved = this.db
             .prepare(
-                "UPDATE manager_cards SET status = ?, closed = ?, error = ?, " +
+                "UPDATE space_cards SET status = ?, closed = ?, error = ?, " +
                     "decided_by = COALESCE(?, decided_by), updated_at = ? " +
                     "WHERE id = ? AND status IN (SELECT value FROM json_each(?))",
             )
@@ -2211,78 +2472,141 @@ export class SqliteDatabase {
                 id,
                 JSON.stringify(from),
             );
-        return Number(moved.changes) ? this.managerCard(id) : undefined;
+        return Number(moved.changes) ? this.spaceCard(id) : undefined;
     }
 
-    async addManagerQuestion(
-        manager: string,
+    async addSpaceQuestion(
+        space: string,
+        goal: string | null,
         question: string,
-        options: ManagerQuestion["options"],
-    ): Promise<ManagerQuestion> {
+        options: SpaceQuestion["options"],
+    ): Promise<SpaceQuestion> {
         const id = newId();
         this.db
             .prepare(
-                "INSERT INTO manager_questions (id, manager, question, options, created_at) " +
-                    "VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO space_questions (id, space, goal, question, options, created_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?)",
             )
-            .run(id, manager, question, JSON.stringify(options), new Date().toISOString());
-        return (await this.managerQuestion(id)) as ManagerQuestion;
+            .run(id, space, goal, question, JSON.stringify(options), new Date().toISOString());
+        return (await this.spaceQuestion(id)) as SpaceQuestion;
     }
 
-    async managerQuestion(id: string): Promise<ManagerQuestion | undefined> {
-        const row = this.db.prepare("SELECT * FROM manager_questions WHERE id = ?").get(id) as
+    async spaceQuestion(id: string): Promise<SpaceQuestion | undefined> {
+        const row = this.db.prepare("SELECT * FROM space_questions WHERE id = ?").get(id) as
             | Row
             | undefined;
-        return row ? toManagerQuestion(row) : undefined;
+        return row ? toSpaceQuestion(row) : undefined;
     }
 
-    // A manager's questions, newest last; only the unanswered ones with `open`.
-    async managerQuestions(manager: string, open = false): Promise<ManagerQuestion[]> {
+    // A space's questions, newest last; only those of a chat when given, only the unanswered
+    // ones with `open`.
+    async spaceQuestions(
+        space: string,
+        scope: ChatScope = {},
+        open = false,
+    ): Promise<SpaceQuestion[]> {
+        const [where, args] = scoped(scope);
         const rows = this.db
             .prepare(
-                `SELECT * FROM manager_questions WHERE manager = ?${open ? " AND answer IS NULL" : ""} ` +
-                    "ORDER BY created_at, id",
+                `SELECT * FROM space_questions WHERE space = ?${where}` +
+                    `${open ? " AND answer IS NULL" : ""} ORDER BY created_at, id`,
             )
-            .all(manager) as Row[];
-        return rows.map(toManagerQuestion);
+            .all(space, ...args) as Row[];
+        return rows.map(toSpaceQuestion);
     }
 
     // The answer is written once: false when the question already has one.
-    async answerManagerQuestion(id: string, answer: string, by: string | null): Promise<boolean> {
+    async answerSpaceQuestion(id: string, answer: string, by: string | null): Promise<boolean> {
         const done = this.db
             .prepare(
-                "UPDATE manager_questions SET answer = ?, answered_by = ?, answered_at = ? " +
+                "UPDATE space_questions SET answer = ?, answered_by = ?, answered_at = ? " +
                     "WHERE id = ? AND answer IS NULL",
             )
             .run(answer, by, new Date().toISOString(), id);
         return Number(done.changes) > 0;
     }
 
-    // A task the manager started (`started`) or follows; following one it started keeps that.
-    async trackManagerTask(manager: string, task: string, started: boolean): Promise<void> {
+    // A task the space's agent started (`started`) or follows, filed under `goal` (null: under
+    // none; undefined keeps where it is). Following one it started keeps that.
+    async trackSpaceTask(
+        space: string,
+        task: string,
+        started: boolean,
+        goal?: string | null,
+    ): Promise<void> {
         this.db
             .prepare(
-                "INSERT INTO manager_tasks (manager, task, started, created_at) VALUES (?, ?, ?, ?) " +
-                    "ON CONFLICT (manager, task) DO UPDATE SET started = MAX(started, excluded.started)",
+                // A goal deleted meanwhile (or of another space) files it under none.
+                "INSERT INTO space_tasks (space, task, goal, started, created_at) " +
+                    "VALUES (?, ?, (SELECT id FROM goals WHERE id = ? AND space = ?), ?, ?) " +
+                    "ON CONFLICT (space, task) DO UPDATE SET " +
+                    "started = MAX(started, excluded.started)" +
+                    `${goal !== undefined ? ", goal = excluded.goal" : ""}`,
             )
-            .run(manager, task, started ? 1 : 0, new Date().toISOString());
+            .run(space, task, goal ?? null, space, started ? 1 : 0, new Date().toISOString());
     }
 
-    async untrackManagerTask(manager: string, task: string): Promise<boolean> {
+    async untrackSpaceTask(space: string, task: string): Promise<boolean> {
         const done = this.db
-            .prepare("DELETE FROM manager_tasks WHERE manager = ? AND task = ?")
-            .run(manager, task);
+            .prepare("DELETE FROM space_tasks WHERE space = ? AND task = ?")
+            .run(space, task);
         return Number(done.changes) > 0;
     }
 
-    async managerTasks(manager: string): Promise<ManagerTask[]> {
+    // The tasks a space follows; only those of a chat when given (`goal: null`: filed under none).
+    async spaceTasks(space: string, scope: ChatScope = {}): Promise<SpaceTask[]> {
+        const [where, args] = scoped(scope);
         const rows = this.db
-            .prepare("SELECT * FROM manager_tasks WHERE manager = ? ORDER BY created_at, task")
-            .all(manager) as Row[];
+            .prepare(`SELECT * FROM space_tasks WHERE space = ?${where} ORDER BY created_at, task`)
+            .all(space, ...args) as Row[];
         return rows.map((r) => ({
             task: r.task as string,
+            goal: r.goal ?? null,
             started: Number(r.started) === 1,
             createdAt: r.created_at as string,
         }));
     }
+
+    // An automation serves one goal of a space: linking it moves it from another.
+    async linkGoalAutomation(space: string, goal: string, automation: string): Promise<void> {
+        this.db
+            .prepare(
+                "INSERT INTO goal_automations (space, automation, goal, created_at) " +
+                    "VALUES (?, ?, ?, ?) ON CONFLICT (space, automation) DO UPDATE SET " +
+                    "goal = excluded.goal, paused_with_goal = 0",
+            )
+            .run(space, automation, goal, new Date().toISOString());
+    }
+
+    async unlinkGoalAutomation(goal: string, automation: string): Promise<boolean> {
+        const done = this.db
+            .prepare("DELETE FROM goal_automations WHERE goal = ? AND automation = ?")
+            .run(goal, automation);
+        return Number(done.changes) > 0;
+    }
+
+    // The automations serving a space's goals, or one goal's.
+    async goalAutomations(space: string, goal?: string): Promise<GoalAutomation[]> {
+        const rows = this.db
+            .prepare(
+                `SELECT * FROM goal_automations WHERE space = ?${goal ? " AND goal = ?" : ""} ` +
+                    "ORDER BY created_at, automation",
+            )
+            .all(space, ...(goal ? [goal] : [])) as Row[];
+        return rows.map((r) => ({
+            automation: r.automation as string,
+            goal: r.goal as string,
+            pausedWithGoal: Number(r.paused_with_goal) === 1,
+            createdAt: r.created_at as string,
+        }));
+    }
+}
+
+// The SQL of a chat scope (see ChatScope), to follow a `space = ?` condition.
+function scoped(scope: ChatScope): [string, string[]] {
+    if (scope.goal === undefined) return ["", []];
+    if (scope.goal === null) return [" AND goal IS NULL", []];
+    return scope.shared
+        ? [" AND (goal = ? OR goal IS NULL)", [scope.goal]]
+        : [" AND goal = ?", [scope.goal]];
 }
