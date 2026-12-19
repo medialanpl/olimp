@@ -25,8 +25,12 @@ const KEY_STEP = 24;
 
 export interface TerminalDockState {
     layout: DockLayout;
+    // The saved height fitted to this window, as the panel is drawn and the page makes room for it.
+    height: number;
+    max: number;
     toggle: () => void;
     update: (patch: Partial<DockLayout>) => void;
+    resize: (height: number) => void;
 }
 
 const storage = () => globalThis.localStorage;
@@ -45,6 +49,16 @@ export function useTerminalDock(key: string): TerminalDockState {
         writeDock(storage(), current.current.key, next);
     }, []);
     const toggle = useCallback(() => update({ open: !current.current.layout.open }), [update]);
+    const [viewport, setViewport] = useState(() => window.innerHeight);
+    useEffect(() => {
+        const onResize = () => setViewport(window.innerHeight);
+        window.addEventListener("resize", onResize);
+        return () => window.removeEventListener("resize", onResize);
+    }, []);
+    const resize = useCallback(
+        (next: number) => update({ height: clampHeight(next, viewport) }),
+        [update, viewport],
+    );
     useEffect(() => {
         const onKey = (e: globalThis.KeyboardEvent) => {
             if (!triggered(e, "terminal")) return;
@@ -54,7 +68,9 @@ export function useTerminalDock(key: string): TerminalDockState {
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, [toggle]);
-    return { layout, toggle, update };
+    const height = clampHeight(layout.height, viewport);
+    const max = clampHeight(Number.POSITIVE_INFINITY, viewport);
+    return { layout, height, max, toggle, update, resize };
 }
 
 // The button beside the page's tabs that opens and closes the terminal panel.
@@ -103,15 +119,8 @@ export function TerminalDock({
 }) {
     const t = useTranslations("web");
     const drag = useRef<{ y: number; height: number } | null>(null);
-    const [viewport, setViewport] = useState(() => window.innerHeight);
-    useEffect(() => {
-        const onResize = () => setViewport(window.innerHeight);
-        window.addEventListener("resize", onResize);
-        return () => window.removeEventListener("resize", onResize);
-    }, []);
     if (!dock.layout.open) return null;
-    const height = clampHeight(dock.layout.height, viewport);
-    const resize = (next: number) => dock.update({ height: clampHeight(next, viewport) });
+    const { height, resize } = dock;
     const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
         e.currentTarget.setPointerCapture(e.pointerId);
         drag.current = { y: e.clientY, height };
@@ -138,7 +147,7 @@ export function TerminalDock({
                 aria-label={t("terminal.resize")}
                 aria-valuenow={height}
                 aria-valuemin={0}
-                aria-valuemax={viewport}
+                aria-valuemax={dock.max}
                 tabIndex={0}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
