@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { type IncomingHttpHeaders, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { after, test } from "node:test";
 import { createApi } from "../src/api.ts";
 import { loadConfig } from "../src/config.ts";
+import { TYPES } from "../src/web.ts";
 import { openStore } from "./fixtures.ts";
 
 const root = mkdtempSync(join(tmpdir(), "olimp-web-"));
@@ -183,4 +184,19 @@ test("without a build the API works and / says how to build the panel", async ()
     }
     assert.equal(JSON.parse((await get("/tasks")).text).code, "request.notFound");
     assert.equal((await get("/api/tasks")).status, 200);
+});
+
+test("every kind of file the panel imports or copies has a content type", () => {
+    const web = join(import.meta.dirname, "..", "web");
+    const used = new Set(readdirSync(join(web, "public")).map((file) => extname(file)));
+    const sources = readdirSync(join(web, "src"), { recursive: true, encoding: "utf8" });
+    for (const file of sources.filter((name) => /\.tsx?$/.test(name)))
+        for (const [, path] of readFileSync(join(web, "src", file), "utf8").matchAll(
+            /(?:from |new URL\()"(\.[^"]+)"/g,
+        ))
+            used.add(extname(path));
+    for (const ext of used)
+        if (ext && ext !== ".ts" && ext !== ".tsx")
+            assert.ok(TYPES[ext], `no content type for ${ext}`);
+    assert.ok(used.has(".webp"), "the manager characters are found");
 });
