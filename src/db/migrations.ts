@@ -644,6 +644,21 @@ export const MIGRATIONS: Migration[] = [
             "UPDATE automations SET enabled = 0 WHERE id IN (SELECT automation FROM " +
             "goal_automations WHERE goal IN (SELECT id FROM goals WHERE state != 'open'));",
     },
+    // "Say something": what became of each request of a person's message in a workspace's own
+    // chat (src/say.ts), one row per request; the message keeps its chat and gains the goal the
+    // request went to.
+    {
+        version: 36,
+        sql:
+            "CREATE TABLE space_routes (id TEXT PRIMARY KEY, space TEXT NOT NULL, " +
+            "message TEXT NOT NULL, part INTEGER NOT NULL, text TEXT NOT NULL, " +
+            "kind TEXT NOT NULL, goal TEXT, task TEXT, question TEXT, choices TEXT, " +
+            "moved INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, " +
+            "updated_at TEXT NOT NULL);\n" +
+            "CREATE INDEX space_routes_message ON space_routes (space, message, part);\n" +
+            "CREATE INDEX space_routes_question ON space_routes (question) " +
+            "WHERE question IS NOT NULL;",
+    },
 ];
 
 type Row = Record<string, string | number | null>;

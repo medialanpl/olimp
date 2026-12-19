@@ -24,6 +24,9 @@ const card = id.describe("Card id, from olimp_get_space_chat or olimp_get_goal_c
 const question = id.describe("Question id, from olimp_get_space_chat or olimp_get_goal_chat");
 const task = id.describe("Task id");
 const automation = id.describe("Automation id");
+const route = id.describe(
+    "The id of what became of one request, from the message's routes in olimp_get_space_chat",
+);
 const key = z
     .string()
     .regex(GOAL_MEMORY_KEY)
@@ -176,9 +179,11 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
             description:
                 "Read a workspace's own chat, where its looks at the projects report: messages " +
                 "oldest first (role person, manager, answer, event or notice; a notice says a " +
-                "turn failed, stopped, was interrupted or found nothing), every card and question " +
-                "of the workspace (each with the goal it serves, null for none) and turn. before " +
-                "(a message's seq) pages back.",
+                "turn failed, stopped, was interrupted or found nothing), routes (what became " +
+                "of each request of the person's messages on the page: kind, goal with its " +
+                "title, task, question, moved), every card and question of the workspace (each " +
+                "with the goal it serves, null for none) and turn. before (a message's seq) " +
+                "pages back.",
             inputSchema: { space, before, limit },
         },
         ({ space, before, limit }) =>
@@ -188,11 +193,74 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
         "olimp_send_space_message",
         {
             description:
-                "Write in a workspace's own chat. Its agent answers in a turn there; while one " +
-                "runs, the message waits and the next turn takes every waiting message at once.",
-            inputSchema: { space, text: z.string().min(1).max(MANAGER_MESSAGE_MAX) },
+                "Say something in a workspace's own chat. OLIMP first sends each request of the " +
+                "message where it belongs, at once and without a model: a task starts in the " +
+                "open goal it clearly means (its whole title, or every topic word of it), a " +
+                "small task without a goal starts as a quick task, bigger work becomes a new " +
+                'goal named after it with the request in its chat, and a note for a goal ("for ' +
+                "search, also try…\") goes into that goal's chat. Several requests in one " +
+                "message are routed one by one. Questions, rules and what concerns a goal as a " +
+                "whole go to the workspace's agent, which answers in a turn there; a request " +
+                "bigger than one task that shares a word with a goal's title is asked: a " +
+                "question in the chat, answered with olimp_answer_space_question. Replies with " +
+                "the message and its routes (kind answer, added, task, goal, passed or asked, " +
+                "with the goal and task). route false sends it all to the agent.",
+            inputSchema: {
+                space,
+                text: z.string().min(1).max(MANAGER_MESSAGE_MAX),
+                route: z
+                    .boolean()
+                    .optional()
+                    .describe("false: no routing, the agent reads it all (true by default)"),
+            },
         },
-        ({ space, text }) => call("POST", `/api/spaces/${space}/messages`, { text }),
+        ({ space, text, route }) =>
+            call("POST", `/api/spaces/${space}/messages`, {
+                text,
+                ...(route !== undefined && { route }),
+            }),
+    );
+    server.registerTool(
+        "olimp_say",
+        {
+            description:
+                "Say something with no workspace picked: the calling account's workspace for " +
+                "the project (the one with the fewest projects, then the newest) takes the " +
+                "message, or a new workspace named after the project is made for it (access " +
+                "write by default), and the message is routed there as in " +
+                "olimp_send_space_message. Replies with the workspace, created and the message " +
+                "with its routes.",
+            inputSchema: {
+                text: z.string().min(1).max(MANAGER_MESSAGE_MAX),
+                repo,
+                access: z
+                    .enum(["write", "read"])
+                    .optional()
+                    .describe("A new workspace's access to the project (write by default)"),
+            },
+        },
+        (args) => call("POST", "/api/spaces/say", args),
+    );
+    server.registerTool(
+        "olimp_move_space_route",
+        {
+            description:
+                "Move the task a request of the workspace's chat started: to another open goal " +
+                "of the workspace (goal), under no goal (goal null) or into a new goal named " +
+                "after the request (newGoal true). The route follows it (moved true). Only a " +
+                "route with a task moves.",
+            inputSchema: {
+                space,
+                route,
+                goal: id
+                    .nullable()
+                    .optional()
+                    .describe("The open goal to move it to; null: under no goal"),
+                newGoal: z.literal(true).optional().describe("Into a new goal instead"),
+            },
+        },
+        ({ space, route, ...rest }) =>
+            call("POST", `/api/spaces/${space}/routes/${route}/move`, rest),
     );
     server.registerTool(
         "olimp_stop_space",
@@ -241,7 +309,9 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
         {
             description:
                 "Answer a question of a workspace's agent with one of its options' labels. A " +
-                "question is answered once; the answer starts a turn in the chat it was asked in.",
+                "question is answered once; the answer starts a turn in the chat it was asked in. " +
+                "A question OLIMP asked of where a request goes is carried out by OLIMP: the " +
+                "task or goal starts and the request's route shows it.",
             inputSchema: { space, question, answer: z.string().min(1).max(MANAGER_OPTION_MAX) },
         },
         ({ space, question, answer }) =>

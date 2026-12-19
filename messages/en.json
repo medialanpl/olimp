@@ -199,7 +199,7 @@
         "cardDecided": "This card was already decided (it is {status}).",
         "invalidAnswer": "answer: expected one of the options: {options}.",
         "questionAnswered": "This question already has an answer.",
-        "toolForbidden": "A manager may not do this: it reads its projects, starts and continues tasks, proposes cards and asks questions.",
+        "toolForbidden": "A manager may not do this: it reads its projects, starts and continues tasks, keeps its workspace's goals in order, proposes cards and asks questions.",
         "invalidToken": "The manager's token is invalid or its turn has ended.",
         "projectForbidden": "The manager has no access to project {repo} for this.",
         "invalidOptions": "options: expected {min} to {max} options with different labels.",
@@ -213,10 +213,17 @@
         "invalidProposal": "kind: expected merge (repo, number, sha) or automation (automation).",
         "cardBusy": "OLIMP is carrying out card {card} for the same target right now.",
         "turnTasksLimit": "One turn of a manager starts or continues at most {max} tasks.",
-        "mergeNeedsAdmin": "Only an admin merges in OLIMP and this manager's owner is not one: say in the chat that the pull request is ready, or ask with a question."
+        "mergeNeedsAdmin": "Only an admin merges in OLIMP and this manager's owner is not one: say in the chat that the pull request is ready, or ask with a question.",
+        "turnGoalsLimit": "One turn of a manager creates at most {max} goals.",
+        "taskNotFollowed": "The workspace does not follow task {task}: follow it first."
     },
     "space": {
-        "notFound": "Workspace {space} does not exist."
+        "notFound": "Workspace {space} does not exist.",
+        "invalidRoute": "route: expected true to route the message or false to send it all to the agent.",
+        "routeNotFound": "Nothing said in this workspace's chat has the id {route}.",
+        "routeNotMovable": "Only a request that started a task the workspace still follows can be moved.",
+        "invalidMove": "Expected goal (an open goal's id, or null for no goal) or newGoal true.",
+        "invalidAccess": "access: expected write or read."
     },
     "goal": {
         "notFound": "Goal {goal} does not exist in this workspace.",
@@ -230,6 +237,15 @@
         "taskNotFiled": "Task {task} is not filed under this goal.",
         "automationNotLinked": "Automation {automation} does not serve this goal.",
         "automationElsewhere": "Automation {automation} already serves a goal of another workspace: unlink it there first."
+    },
+    "say": {
+        "question": "Where should “{title}” go?",
+        "newGoal": "New goal",
+        "newGoalNote": "A goal named “{title}” plans the work and tracks it.",
+        "addTo": "Add to “{goal}”",
+        "addToNote": "A task starts in that goal.",
+        "quickTask": "Quick task",
+        "quickTaskNote": "One task, under no goal."
     },
     "integration": {
         "invalidName": "name: use 1 to {max} letters, digits, _ or -.",

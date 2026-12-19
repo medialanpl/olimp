@@ -785,6 +785,7 @@ test("the token reaches only the space's projects, and only its own set of tools
         assert.deepEqual(names, [
             "olimp_ask_question",
             "olimp_continue_task",
+            "olimp_create_goal",
             "olimp_create_task",
             "olimp_forget",
             "olimp_get_pull_request",
@@ -794,9 +795,11 @@ test("the token reaches only the space's projects, and only its own set of tools
             "olimp_list_now",
             "olimp_list_pull_requests",
             "olimp_manager_overview",
+            "olimp_move_task",
             "olimp_propose_automation",
             "olimp_propose_merge",
             "olimp_remember",
+            "olimp_set_goal_state",
             "olimp_track_task",
             "olimp_untrack_task",
         ]);
@@ -1846,4 +1849,382 @@ test("migration 35 keeps the oldest link of an automation linked in several spac
     assert.equal((await store.automation("auto3"))?.enabled, false);
     assert.equal((await store.automation("auto1"))?.enabled, true);
     await store.close();
+});
+
+// ---- "Say something": the workspace's own chat routes each request ----
+
+interface RouteView {
+    id: string;
+    message: string;
+    part: number;
+    text: string;
+    kind: string;
+    goal: string | null;
+    goalTitle: string | null;
+    task: string | null;
+    question: string | null;
+    moved: boolean;
+}
+type Said = { id: string; status: string | null; routes: RouteView[] };
+
+const say = async (s: Awaited<ReturnType<typeof setup>>, space: string, text: string) => {
+    const res = await s.api("POST", `/api/spaces/${space}/messages`, { text });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    return res.body as unknown as Said;
+};
+
+test("a message in the workspace's chat goes where it belongs at once, and only the rest to its agent", async () => {
+    const s = await setup();
+    s.plan([{ answer: "Answered" }]);
+    const { space } = await s.create();
+    const checkout = await s.addGoal(space.id, { title: "Ship the checkout redesign" });
+    const search = await s.addGoal(space.id, { title: "Make search faster" });
+    // Three requests in one message: a task in the goal it names, a quick task, a question.
+    const first = await say(
+        s,
+        space.id,
+        "Ship the checkout redesign: the coupon field rejects lowercase codes. " +
+            "Bump vite in storefront. What is blocking search?",
+    );
+    assert.deepEqual(
+        first.routes.map((r) => [r.part, r.kind, r.goal]),
+        [
+            [0, "added", checkout.id],
+            [1, "task", null],
+            // The agent answers it; the route names the goal it seems to be about.
+            [2, "answer", search.id],
+        ],
+    );
+    assert.equal(first.routes[0]?.goalTitle, "Ship the checkout redesign");
+    // Something stays with the agent, so the message waits for its turn.
+    assert.equal(first.status, "queued");
+    const [added, quick] = first.routes;
+    const task = await s.store.task(added?.task as string);
+    assert.equal(task?.repo, "demo");
+    assert.equal(
+        task?.title,
+        "Ship the checkout redesign: the coupon field rejects lowercase codes",
+    );
+    assert.equal(task?.workspace, "worktree");
+    assert.equal((await s.store.task(quick?.task as string))?.title, "Bump vite in storefront");
+    const filed = new Map((await s.store.spaceTasks(space.id)).map((t) => [t.task, t]));
+    assert.equal(filed.get(added?.task as string)?.goal, checkout.id);
+    assert.equal(filed.get(added?.task as string)?.started, true);
+    assert.equal(filed.get(quick?.task as string)?.goal, null);
+    // The goal's agent learns of the task with its next turn there.
+    const told = (await chat(s.store, space.id, checkout.id)).find((m) => m.role === "event");
+    assert.match(told?.text ?? "", new RegExp(`started task ${added?.task}`));
+    // A note for search goes into its chat; bigger work no goal owns starts a goal of its own.
+    const note = await say(s, space.id, "For search, try caching the facet counts too");
+    assert.deepEqual(
+        note.routes.map((r) => [r.kind, r.goal, r.task]),
+        [["passed", search.id, null]],
+    );
+    assert.equal(note.status, null);
+    const big = await say(
+        s,
+        space.id,
+        "We should support invoices in several currencies for business buyers",
+    );
+    assert.equal(big.routes[0]?.kind, "goal");
+    const made = await s.store.goal(big.routes[0]?.goal as string);
+    assert.equal(made?.title, "Support invoices in several currencies for business buyers");
+    assert.equal(made?.state, "open");
+    assert.equal(
+        made?.purpose,
+        "We should support invoices in several currencies for business buyers",
+    );
+    await until("three turns", () => s.calls().length >= 3);
+    await idle(space.id);
+    const prompts = s.calls().map(prompt);
+    // The workspace's agent hears what OLIMP did with the rest of the message.
+    const own = prompts.find((p) => p.includes("What is blocking search?")) ?? "";
+    assert.match(own, /OLIMP already sent parts of this message/);
+    assert.match(own, new RegExp(`started task ${added?.task} in goal ${checkout.id}`));
+    assert.match(own, /"What is blocking search\?": yours to answer/);
+    // The goals' agents read the requests passed to them, in their own chats.
+    const passed = (await chat(s.store, space.id, search.id)).find((m) => m.role === "person");
+    assert.equal(passed?.text, "For search, try caching the facet counts too");
+    assert.equal(passed?.ref, note.id);
+    assert.ok(
+        prompts.some((p) => p.includes("passed on to this goal from the workspace's own chat")),
+    );
+    const folders = s.folders();
+    assert.ok(folders.some((f) => f.endsWith(join("goals", search.id))));
+    assert.ok(folders.some((f) => f.endsWith(join("goals", made?.id as string))));
+    assert.equal(s.calls().length, 3);
+    // The chat's page carries what became of each request.
+    const page = (await s.api("GET", `/api/spaces/${space.id}/messages`)).body as {
+        routes: RouteView[];
+    };
+    assert.deepEqual(
+        page.routes.map((r) => r.kind),
+        ["added", "task", "answer", "passed", "goal"],
+    );
+    // route false sends it all to the agent.
+    const plain = await s.api("POST", `/api/spaces/${space.id}/messages`, {
+        text: "Bump react in storefront",
+        route: false,
+    });
+    assert.equal(plain.body.status, "queued");
+    assert.equal(plain.body.routes, undefined);
+    assert.equal(
+        (await s.api("POST", `/api/spaces/${space.id}/messages`, { text: "x", route: "no" })).body
+            .code,
+        "space.invalidRoute",
+    );
+    await idle(space.id);
+});
+
+test("an unclear request asks the person, and OLIMP carries out the pick without a turn", async () => {
+    const s = await setup();
+    const { space } = await s.create();
+    const search = await s.addGoal(space.id, { title: "Make search faster" });
+    const asked = await say(
+        s,
+        space.id,
+        "We should make the product pages feel faster with search on phones",
+    );
+    const [route] = asked.routes;
+    assert.equal(route?.kind, "asked");
+    assert.equal(route?.goal, search.id);
+    assert.equal(asked.status, null);
+    const question = await s.store.spaceQuestion(route?.question as string);
+    assert.equal(question?.goal, null);
+    assert.equal(
+        question?.question,
+        "Where should “Make the product pages feel faster with search on phones” go?",
+    );
+    assert.deepEqual(
+        question?.options.map((o) => o.label),
+        ["New goal", "Add to “Make search faster”", "Quick task"],
+    );
+    // A request in Polish is read the same way.
+    const pl = await s.api("POST", `/api/spaces/${space.id}/messages`, {
+        text: "Chcę żeby strony produktów działały szybciej z search na telefonach",
+    });
+    const plRoute = (pl.body as unknown as Said).routes[0];
+    assert.equal(plRoute?.kind, "asked");
+    // The person picks the goal it shares a word with: a task starts there.
+    const answered = await s.api(
+        "POST",
+        `/api/spaces/${space.id}/questions/${route?.question}/answer`,
+        { answer: "Add to “Make search faster”" },
+    );
+    assert.equal(answered.status, 200, JSON.stringify(answered.body));
+    const now = await s.store.spaceRoute(route?.id as string);
+    assert.equal(now?.kind, "added");
+    assert.equal(now?.goal, search.id);
+    const filed = (await s.store.spaceTasks(space.id)).find((t) => t.task === now?.task);
+    assert.equal(filed?.goal, search.id);
+    assert.equal(
+        (
+            await s.api("POST", `/api/spaces/${space.id}/questions/${route?.question}/answer`, {
+                answer: "New goal",
+            })
+        ).body.code,
+        "manager.questionAnswered",
+    );
+    // A new goal, picked for the other request.
+    await s.api("POST", `/api/spaces/${space.id}/questions/${plRoute?.question}/answer`, {
+        answer: (await s.store.spaceQuestion(plRoute?.question as string))?.options[0]?.label,
+    });
+    const other = await s.store.spaceRoute(plRoute?.id as string);
+    assert.equal(other?.kind, "goal");
+    assert.equal(
+        (await s.store.goal(other?.goal as string))?.title,
+        "Strony produktów działały szybciej z search na telefonach",
+    );
+    // OLIMP's answers wake no turn of the workspace's own chat; only the new goal's chat has one.
+    await idle(space.id);
+    const answers = (await chat(s.store, space.id, null)).filter((m) => m.role === "answer");
+    assert.equal(answers.length, 2);
+    assert.ok(answers.every((m) => m.status === null));
+    assert.deepEqual(
+        s.folders().map((f) => f.split("/").slice(-2).join("/")),
+        [`goals/${other?.goal}`],
+    );
+});
+
+test("the person moves the task a request started; the route follows it", async () => {
+    const s = await setup();
+    const { space, goal } = await s.create();
+    const checkout = await s.addGoal(space.id, { title: "Ship the checkout redesign" });
+    const later = await s.addGoal(space.id, { title: "Later" });
+    await s.api("PATCH", `/api/goals/${later.id}`, { state: "paused" });
+    const said = await say(s, space.id, "Bump vite in storefront");
+    const route = said.routes[0] as RouteView;
+    assert.equal(route.kind, "task");
+    const move = (body: object, id = route.id) =>
+        s.api("POST", `/api/spaces/${space.id}/routes/${id}/move`, body);
+    const filedIn = async () =>
+        (await s.store.spaceTasks(space.id)).find((t) => t.task === route.task)?.goal;
+    const toGoal = await move({ goal: checkout.id });
+    assert.equal(toGoal.status, 200, JSON.stringify(toGoal.body));
+    assert.deepEqual(
+        [toGoal.body.kind, toGoal.body.goal, toGoal.body.goalTitle, toGoal.body.moved],
+        ["added", checkout.id, "Ship the checkout redesign", true],
+    );
+    assert.equal(await filedIn(), checkout.id);
+    // The goal's agent learns it with its next turn there.
+    assert.match(
+        (await chat(s.store, space.id, checkout.id)).at(-1)?.text ?? "",
+        /The person moved task .* here from under no goal/,
+    );
+    assert.equal((await move({ goal: null })).body.kind, "task");
+    assert.equal(await filedIn(), null);
+    const fresh = await move({ newGoal: true });
+    assert.equal(fresh.body.kind, "goal");
+    assert.equal(fresh.body.goalTitle, "Bump vite in storefront");
+    assert.equal(await filedIn(), fresh.body.goal);
+    // The new goal's chat has the request, as one made from the chat would.
+    const freshChat = await chat(s.store, space.id, fresh.body.goal as string);
+    assert.deepEqual(
+        freshChat.map((m) => [m.role, m.role === "person" ? m.text : null]),
+        [
+            ["person", "Bump vite in storefront"],
+            ["event", null],
+        ],
+    );
+    await idle(space.id);
+    assert.equal((await move({ goal: later.id })).body.code, "goal.notOpen");
+    assert.equal((await move({ goal: "ffffffffffff" })).body.code, "goal.notFound");
+    assert.equal((await move({ goal: goal.id, newGoal: true })).body.code, "space.invalidMove");
+    assert.equal((await move({})).body.code, "space.invalidMove");
+    // Only a request that started a task moves, and only in its own workspace.
+    const note = await say(s, space.id, "For checkout, also try a bigger pay button");
+    assert.equal(note.routes[0]?.kind, "passed");
+    assert.equal(
+        (await move({ goal: null }, note.routes[0]?.id)).body.code,
+        "space.routeNotMovable",
+    );
+    const { space: other } = await s.create({ name: "Other" });
+    const elsewhere = await s.api("POST", `/api/spaces/${other.id}/routes/${route.id}/move`, {
+        goal: null,
+    });
+    assert.equal(elsewhere.body.code, "space.routeNotFound");
+    // A goal deleted keeps the route, without its goal.
+    await s.api("DELETE", `/api/goals/${fresh.body.goal}`);
+    assert.equal((await s.store.spaceRoute(route.id))?.goal, null);
+});
+
+test("Say something without a workspace makes one for the project and routes the message there", async () => {
+    const s = await setup();
+    const first = await s.api("POST", "/api/spaces/say", {
+        text: "Bump vite in storefront",
+        repo: "demo",
+    });
+    assert.equal(first.status, 201, JSON.stringify(first.body));
+    const made = first.body as {
+        space: Space;
+        created: boolean;
+        message: Said;
+    };
+    assert.equal(made.created, true);
+    assert.equal(made.space.name, "demo");
+    assert.deepEqual(made.space.projects, [{ repo: "demo", access: "write" }]);
+    assert.equal(made.message.routes[0]?.kind, "task");
+    // The next one goes to the same workspace.
+    const again = await s.api("POST", "/api/spaces/say", {
+        text: "What is going on?",
+        repo: "demo",
+    });
+    assert.equal(again.status, 200);
+    assert.equal((again.body.space as Space).id, made.space.id);
+    assert.equal(again.body.created, false);
+    assert.equal((await s.store.spaces()).length, 1);
+    await idle(made.space.id);
+    const bad = await s.api("POST", "/api/spaces/say", { text: "Hi", repo: "nope" });
+    assert.equal(bad.body.code, "repo.notRegistered");
+    const read = await s.api("POST", "/api/spaces/say", {
+        text: "Hi",
+        repo: "other",
+        access: "admin",
+    });
+    assert.equal(read.body.code, "space.invalidAccess");
+});
+
+test("the agent creates goals, pauses, finishes and closes them and moves tasks, in its own space only", async () => {
+    const s = await setup();
+    const { space, goal } = await s.create();
+    const b = await s.addGoal(space.id, { title: "B" });
+    const { goal: foreign } = await s.create({ name: "Foreign" });
+    // A task a request of the workspace's chat started: its route follows the agent's move.
+    const said = await say(s, space.id, "Bump vite in storefront");
+    await idle(space.id);
+    const mine = (await s.store.task(said.routes[0]?.task as string)) as { id: string };
+    await s.store.trackSpaceTask(space.id, mine.id, true, goal.id);
+    const loose = await s.store.createTask({ repo: "demo", title: "Loose", body: "" });
+    const secret = await s.store.createTask({ repo: "secret", title: "Hidden", body: "" });
+    await s.store.trackSpaceTask(space.id, secret.id, false, null);
+    const goalCall = (title: string) => ({
+        method: "POST",
+        path: "/api/manager/goals",
+        body: { title, purpose: `Reach ${title}` },
+    });
+    const state = (id: string, value: string) => ({
+        method: "PATCH",
+        path: `/api/manager/goals/${id}`,
+        body: { state: value },
+    });
+    const moveCall = (task: string, to: string | null | undefined) => ({
+        method: "POST",
+        path: `/api/manager/tasks/${task}/move`,
+        body: to === undefined ? {} : { goal: to },
+    });
+    s.plan([
+        {
+            answer: "Tidied up.",
+            calls: [
+                goalCall("One"),
+                goalCall("Two"),
+                goalCall("Three"),
+                goalCall("Four"),
+                state(b.id, "paused"),
+                state(b.id, "open"),
+                state(foreign.id, "closed"),
+                moveCall(mine.id, null),
+                moveCall(mine.id, b.id),
+                moveCall(loose.id, goal.id),
+                moveCall(secret.id, goal.id),
+                moveCall(mine.id, undefined),
+                state(goal.id, "done"),
+            ],
+        },
+    ]);
+    await send(s, goal.id, "Tidy the goals up");
+    await idle(space.id);
+    const [results] = s.results();
+    assert.deepEqual(
+        results?.map((r) => [r.status, r.body.code ?? null]),
+        [
+            [201, null],
+            [201, null],
+            [201, null],
+            [429, "manager.turnGoalsLimit"],
+            [200, null],
+            [400, "goal.invalidState"],
+            [404, "goal.notFound"],
+            [200, null],
+            [409, "goal.notOpen"],
+            [404, "manager.taskNotFollowed"],
+            [403, "manager.projectForbidden"],
+            [400, "goal.required"],
+            [200, null],
+        ],
+    );
+    const goals = await s.store.goals(space.id);
+    assert.deepEqual(
+        goals.map((g) => [g.title, g.state]),
+        [
+            ["Ship", "done"],
+            ["B", "paused"],
+            ["One", "open"],
+            ["Two", "open"],
+            ["Three", "open"],
+        ],
+    );
+    assert.equal(goals[2]?.purpose, "Reach One");
+    assert.equal((await s.store.goal(foreign.id))?.state, "open");
+    assert.equal((await s.store.spaceTasks(space.id)).find((t) => t.task === mine.id)?.goal, null);
 });

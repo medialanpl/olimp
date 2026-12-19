@@ -2,6 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { AGENT_SPECS } from "../agents.ts";
 import type { Config } from "../config.ts";
 import { HttpError, readJson, requireAdmin, text } from "../http.ts";
+import { type Locale, localeFrom } from "../i18n.ts";
 import {
     GOAL_MEMORY_KEY,
     GOAL_MEMORY_MAX,
@@ -46,15 +47,17 @@ import type {
     SpaceAccess,
     SpaceInput,
     SpaceProject,
+    SpaceRoute,
     Store,
     User,
 } from "../store.ts";
 import { userHome } from "../users.ts";
-import { type Answer, agentOf, effortOf, modelOf, oneLineText } from "./shared.ts";
+import { moveRoute, routesView, sayInSpace, settleAsked } from "./say.ts";
+import { type Answer, agentOf, effortOf, modelOf, oneLineText, registered } from "./shared.ts";
 
 const ID = "([0-9a-f]{12})";
 const SPACE_PATH = new RegExp(
-    `^/api/spaces/${ID}(?:/(messages|stop|check|goals|cards/${ID}/(approve|reject|dismiss)|questions/${ID}/answer))?$`,
+    `^/api/spaces/${ID}(?:/(messages|stop|check|goals|cards/${ID}/(approve|reject|dismiss)|questions/${ID}/answer|routes/${ID}/move))?$`,
 );
 const GOAL_PATH = new RegExp(
     `^/api/goals/${ID}(?:/(messages|memory(?:/([^/]+))?|tasks/${ID}|automations/${ID}))?$`,
@@ -310,7 +313,9 @@ export async function dropGoal(store: Store, cfg: Config, goal: Goal): Promise<v
     removeGoalFiles(cfg, goal.space, goal.id);
 }
 
-// A person's message in a chat, which starts a turn there; only an open goal takes one.
+// A person's message in a chat, which starts a turn there; only an open goal takes one. In the
+// workspace's own chat each of its requests first goes where it belongs (src/api/say.ts), and
+// only what stays with the agent starts a turn; `route: false` sends it all to the agent.
 export async function postMessage(
     store: Store,
     cfg: Config,
@@ -318,17 +323,39 @@ export async function postMessage(
     goal: Goal | null,
     body: Record<string, unknown>,
     actor: User | null,
+    locale: Locale = "en",
 ) {
     if (goal && goal.state !== "open")
         throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
+    const said = text(body.text, "text", MANAGER_MESSAGE_MAX);
+    if (body.route !== undefined && typeof body.route !== "boolean")
+        throw new HttpError(400, "space.invalidRoute");
+    // One made before accounts rests once they exist: nothing starts work for it.
+    const routing = !goal && body.route !== false && (!!space.author || !(await store.hasUsers()));
     const message = await store.addSpaceMessage(space.id, goal?.id ?? null, {
         role: "person",
-        text: text(body.text, "text", MANAGER_MESSAGE_MAX),
+        text: said,
         author: ownerKey(actor),
-        queued: true,
+        queued: !routing,
     });
+    let routes: SpaceRoute[] = [];
+    if (routing)
+        try {
+            routes = await sayInSpace(store, cfg, space, message, actor, locale);
+        } catch (error) {
+            // Never lost: what OLIMP could not route, the agent reads whole.
+            console.error(`space ${space.id}: routing a message failed: ${error}`);
+            await store.queueSpaceMessage(space.id, message.id);
+            routes = [];
+        }
     wakeSpace(store, cfg, space.id);
-    return message;
+    if (!routing) return message;
+    const left = !routes.length || routes.some((route) => route.kind === "answer");
+    return {
+        ...message,
+        status: left ? ("queued" as const) : null,
+        routes: await routesView(store, routes),
+    };
 }
 
 // A decision on a card of the space; `card.goal` must be one of `chats` when given.
@@ -365,14 +392,33 @@ export async function answer(
     const goal = found.goal ? await store.goal(found.goal) : null;
     if (goal && goal.state !== "open")
         throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
+    // OLIMP's own question of where a request goes: OLIMP carries the pick out, no turn.
+    const route = await store.spaceRouteOfQuestion(found.id);
     const answered = await answerQuestion(
         store,
         found,
         text(body.answer, "answer", MANAGER_OPTION_MAX),
         actor,
+        !route,
     );
+    if (route)
+        try {
+            await settleAsked(store, cfg, space, route, answered.question, actor);
+        } catch (error) {
+            // The pick is not lost: the agent hears it with why OLIMP could not do it.
+            console.error(`space ${space.id}: carrying out a pick failed: ${error}`);
+            await store.updateSpaceRoute(route.id, { kind: "answer" }, "asked");
+            await store.addSpaceMessage(space.id, null, {
+                role: "event",
+                text:
+                    `OLIMP could not carry out the person's pick for the request "${route.text}": ` +
+                    `${error instanceof Error ? error.message : String(error)}. It is yours now.`,
+                queued: true,
+            });
+            await store.queueSpaceMessage(space.id, answered.message.id);
+        }
     wakeSpace(store, cfg, space.id);
-    return answered;
+    return answered.question;
 }
 
 // ---- Routes ----
@@ -387,6 +433,7 @@ export async function spacesRoute(
     actor: User | null,
 ): Promise<Answer | undefined> {
     const path = url.pathname;
+    if (path === "/api/spaces/say" && req.method === "POST") return sayNew(store, cfg, req, actor);
     if (path === "/api/spaces" || SPACE_PATH.test(path))
         return spaceRoute(store, cfg, req, url, actor);
     if (GOAL_PATH.test(path)) return goalRoute(store, cfg, req, url, actor);
@@ -414,8 +461,9 @@ async function spaceRoute(
         }
         return undefined;
     }
-    const [, id = "", action, card, decision, question] = SPACE_PATH.exec(path) ?? [];
+    const [, id = "", action, card, decision, question, route] = SPACE_PATH.exec(path) ?? [];
     const space = await ownSpace(store, id, actor);
+    const locale = localeFrom(req.headers["accept-language"]);
     if (!action) {
         if (method === "GET") {
             const goals = await store.goals(id);
@@ -441,10 +489,17 @@ async function spaceRoute(
     if (action === "messages") {
         if (method === "GET") {
             const { limit, before } = pageOf(url);
+            const messages = await store.spaceMessages(id, { goal: null }, limit, before);
+            const routes = await store.spaceRoutes(
+                id,
+                messages.map((m) => m.id),
+            );
             return [
                 200,
                 {
-                    messages: await store.spaceMessages(id, { goal: null }, limit, before),
+                    messages,
+                    // What became of each request of the person's messages on this page.
+                    routes: await routesView(store, routes),
                     cards: await store.spaceCards(id),
                     questions: await store.spaceQuestions(id),
                     turn: space.turn,
@@ -452,7 +507,10 @@ async function spaceRoute(
             ];
         }
         if (method === "POST")
-            return [201, await postMessage(store, cfg, space, null, await readJson(req), actor)];
+            return [
+                201,
+                await postMessage(store, cfg, space, null, await readJson(req), actor, locale),
+            ];
         return undefined;
     }
     if (action === "goals") {
@@ -478,7 +536,52 @@ async function spaceRoute(
         return [200, await decide(store, cfg, space, card, decision as Decision, actor)];
     if (question)
         return [200, await answer(store, cfg, space, question, await readJson(req), actor)];
+    if (route) {
+        const moved = await moveRoute(store, cfg, space, route, await readJson(req), actor);
+        return [200, (await routesView(store, [moved]))[0]];
+    }
     return undefined;
+}
+
+// "Say something" with no workspace yet: the caller's workspace for the project (the one with
+// the fewest projects, then the newest), or a new one named after it, takes the message.
+async function sayNew(
+    store: Store,
+    cfg: Config,
+    req: IncomingMessage,
+    actor: User | null,
+): Promise<Answer> {
+    const body = await readJson(req);
+    const repo = await registered(store, body.repo);
+    const said = text(body.text, "text", MANAGER_MESSAGE_MAX);
+    const access = body.access ?? "write";
+    if (access !== "write" && access !== "read") throw new HttpError(400, "space.invalidAccess");
+    const home = actor ? userHome(cfg, actor.id) : cfg.installationHome;
+    const [found] = (await store.spaces())
+        .filter((s) => s.author === ownerKey(actor) && accessOf(s, repo))
+        .sort(
+            (a, b) =>
+                a.projects.length - b.projects.length || b.updatedAt.localeCompare(a.updatedAt),
+        );
+    const space =
+        found ??
+        (await store.createSpace(
+            await spaceInput(store, cfg, home, {
+                name: repo.slice(0, NAME_MAX),
+                projects: [{ repo, access }],
+            }),
+            ownerKey(actor),
+        ));
+    const message = await postMessage(
+        store,
+        cfg,
+        space,
+        null,
+        { text: said },
+        actor,
+        localeFrom(req.headers["accept-language"]),
+    );
+    return [found ? 200 : 201, { space: await spaceView(store, space), created: !found, message }];
 }
 
 async function goalRoute(

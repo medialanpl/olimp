@@ -52,6 +52,8 @@ import type {
     SpaceMessage,
     SpaceMessageInput,
     SpaceQuestion,
+    SpaceRoute,
+    SpaceRouteInput,
     SpaceTask,
     SpaceTurnKind,
     Task,
@@ -107,6 +109,7 @@ import {
     toSpaceCard,
     toSpaceMessage,
     toSpaceQuestion,
+    toSpaceRoute,
     toSummary,
     toTask,
     toToken,
@@ -1917,6 +1920,7 @@ export class SqliteDatabase {
                 "space_cards",
                 "space_questions",
                 "space_tasks",
+                "space_routes",
                 "goal_automations",
                 "goals",
             ])
@@ -2193,6 +2197,8 @@ export class SqliteDatabase {
             ])
                 this.db.prepare(`DELETE FROM ${table} WHERE goal = ?`).run(id);
             this.db.prepare("UPDATE space_tasks SET goal = NULL WHERE goal = ?").run(id);
+            // What was said in the workspace's chat stays there; the goal it went to is gone.
+            this.db.prepare("UPDATE space_routes SET goal = NULL WHERE goal = ?").run(id);
             this.db.prepare("DELETE FROM goals WHERE id = ?").run(id);
             return goal;
         });
@@ -2543,6 +2549,108 @@ export class SqliteDatabase {
             )
             .run(answer, by, new Date().toISOString(), id);
         return Number(done.changes) > 0;
+    }
+
+    // A person's message OLIMP routed without a turn, left to the agent after all: queued for
+    // the next turn of its chat. False when a turn has it already.
+    async queueSpaceMessage(space: string, id: string): Promise<boolean> {
+        const done = this.db
+            .prepare(
+                "UPDATE space_messages SET status = 'queued' WHERE space = ? AND id = ? AND " +
+                    "status IS NULL",
+            )
+            .run(space, id);
+        return Number(done.changes) > 0;
+    }
+
+    async addSpaceRoute(space: string, input: SpaceRouteInput): Promise<SpaceRoute> {
+        const id = newId();
+        const now = new Date().toISOString();
+        this.db
+            .prepare(
+                "INSERT INTO space_routes (id, space, message, part, text, kind, goal, task, " +
+                    "question, choices, created_at, updated_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .run(
+                id,
+                space,
+                input.message,
+                input.part,
+                input.text,
+                input.kind,
+                input.goal,
+                input.task,
+                input.question,
+                input.choices.length ? JSON.stringify(input.choices) : null,
+                now,
+                now,
+            );
+        return (await this.spaceRoute(id)) as SpaceRoute;
+    }
+
+    // What became of a request changes: an answered question, a moved task. `from` (when given)
+    // must be its kind now, so of two answers only one lands; undefined when it did not.
+    async updateSpaceRoute(
+        id: string,
+        patch: Partial<Pick<SpaceRoute, "kind" | "goal" | "task" | "moved">>,
+        from?: SpaceRoute["kind"],
+    ): Promise<SpaceRoute | undefined> {
+        const route = await this.spaceRoute(id);
+        if (!route) return undefined;
+        const next = { ...route, ...patch };
+        const done = this.db
+            .prepare(
+                "UPDATE space_routes SET kind = ?, goal = ?, task = ?, moved = ?, updated_at = ? " +
+                    `WHERE id = ?${from ? " AND kind = ?" : ""}`,
+            )
+            .run(
+                next.kind,
+                next.goal,
+                next.task,
+                next.moved ? 1 : 0,
+                new Date().toISOString(),
+                id,
+                ...(from ? [from] : []),
+            );
+        return Number(done.changes) ? this.spaceRoute(id) : undefined;
+    }
+
+    async spaceRoute(id: string): Promise<SpaceRoute | undefined> {
+        const row = this.db.prepare("SELECT * FROM space_routes WHERE id = ?").get(id) as
+            | Row
+            | undefined;
+        return row ? toSpaceRoute(row) : undefined;
+    }
+
+    // The routes of these messages of a space, in the order of their requests.
+    async spaceRoutes(space: string, messages: string[]): Promise<SpaceRoute[]> {
+        const rows = this.db
+            .prepare(
+                "SELECT * FROM space_routes WHERE space = ? AND message IN " +
+                    "(SELECT value FROM json_each(?)) ORDER BY created_at, part",
+            )
+            .all(space, JSON.stringify(messages)) as Row[];
+        return rows.map(toSpaceRoute);
+    }
+
+    // The newest request of a space that started this task, if one did.
+    async spaceRouteOfTask(space: string, task: string): Promise<SpaceRoute | undefined> {
+        const row = this.db
+            .prepare(
+                "SELECT * FROM space_routes WHERE space = ? AND task = ? " +
+                    "ORDER BY created_at DESC LIMIT 1",
+            )
+            .get(space, task) as Row | undefined;
+        return row ? toSpaceRoute(row) : undefined;
+    }
+
+    // The request waiting for the person's pick in this question, if it is one.
+    async spaceRouteOfQuestion(question: string): Promise<SpaceRoute | undefined> {
+        const row = this.db
+            .prepare("SELECT * FROM space_routes WHERE question = ?")
+            .get(question) as Row | undefined;
+        return row ? toSpaceRoute(row) : undefined;
     }
 
     // A task the space's agent started (`started`) or follows, filed under `goal` (null: under
