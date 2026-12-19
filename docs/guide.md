@@ -66,7 +66,9 @@ olimp service uninstall
 
 The unit runs `src/main.ts` from this checkout (`src/main.js` from the package, without `pnpm
 install` and `pnpm build`) with `.env` and the `PATH`, `OLIMP_HOME` and `OLIMP_PORT` of the shell
-that installed it, so the agents' CLIs are found; install again after moving the checkout or
+that installed it, so the agents' CLIs are found. Install from an interactive login shell: through
+`ssh host cmd` or `sudo -u` a version manager such as mise or nvm sets no `PATH`, and `olimp` stops
+at `env: 'node': No such file or directory`. Install again after moving the checkout or
 changing Node; installing from another clone moves the `olimp` link there.
 `olimp deploy`, like the update in the panel, asks the running OLIMP to update itself (with accounts
 it needs an admin's `OLIMP_TOKEN`); it exits and lets the service start the new version.
