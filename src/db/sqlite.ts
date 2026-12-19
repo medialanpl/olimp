@@ -1146,6 +1146,13 @@ export class SqliteDatabase implements Database {
         return rows.map(toRun);
     }
 
+    async openRunFolders(): Promise<string[]> {
+        const sql =
+            "SELECT DISTINCT COALESCE(thread, id) AS folder FROM workflow_runs " +
+            "WHERE status IN ('queued', 'running', 'waiting')";
+        return (this.db.prepare(sql).all() as Row[]).map((r) => String(r.folder));
+    }
+
     private patchRun(id: string, patch: RunPatch): void {
         const { sql, values } = runSets(patch);
         if (!sql) return;

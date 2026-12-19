@@ -467,17 +467,18 @@ async function releaseScratch(
     await sweepScratch(store, dirname(w.tree));
 }
 
-// Removes the scratch folders that ended more than SCRATCH_KEEP_DAYS ago, but never one a run
-// works in (held, also by a continuation of its thread, or active), nor one of a run that waits
-// (parked, or waiting in the database after a restart). After the one await the loop is
-// synchronous, so a folder held before it runs is never removed.
+// Removes the scratch folders that ended more than SCRATCH_KEEP_DAYS ago, but never one of a run
+// that has not ended in the database (queued, also a resumed one or a continuation waiting for a
+// slot, running or waiting), nor one held or active here, which covers the moment between a
+// run's start and its status. After the one await the loop is synchronous, so a folder held
+// before it runs is never removed.
 export async function sweepScratch(store: Store, dir: string, now = Date.now()): Promise<string[]> {
     if (!existsSync(dir)) return [];
-    const waiting = new Set((await store.waitingRuns()).map(runFolder));
+    const open = new Set(await store.openRunFolders());
     const gone: string[] = [];
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const name = entry.name;
-        if (!entry.isDirectory() || scratchHeld.has(name) || isActive(name) || waiting.has(name))
+        if (!entry.isDirectory() || scratchHeld.has(name) || isActive(name) || open.has(name))
             continue;
         const path = join(dir, name);
         if (now - statSync(path).mtimeMs < SCRATCH_KEEP_MS) continue;
@@ -486,6 +487,19 @@ export async function sweepScratch(store: Store, dir: string, now = Date.now()):
         gone.push(name);
     }
     return gone;
+}
+
+// A scratch run's folder starts its retention anew when the run parks or is resumed, so its age
+// counts from the last time the run touched it.
+export function touchScratch(
+    cfg: Pick<Config, "home">,
+    run: Pick<WorkflowRun, "id" | "thread" | "definition">,
+) {
+    if (!isScratch(run.definition)) return;
+    const folder = join(scratchDir(cfg), runFolder(run));
+    if (!existsSync(folder)) return;
+    const now = new Date();
+    utimesSync(folder, now, now);
 }
 
 // Where a run works: its scratch folder or its worktree, null once it is gone.

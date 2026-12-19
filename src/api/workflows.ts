@@ -206,7 +206,7 @@ export async function workflowsRoute(
             if (wait.kind === "gate" && answer !== "approve" && answer !== "reject")
                 throw new HttpError(400, "run.invalidAnswer", { answer });
             const comment = text(body.comment ?? "", "comment", TASK_BODY_MAX, false) || null;
-            if (!(await answerRun(store, found, answer, comment, actor?.id ?? null)))
+            if (!(await answerRun(store, found, answer, comment, actor?.id ?? null, cfg)))
                 throw new HttpError(409, "run.notAsking", { run: id });
             return [200, await store.run(id)];
         }
@@ -242,7 +242,7 @@ export async function workflowsRoute(
             return [201, await store.createRun(template, null, author, null, input, null, thread)];
         }
         if (action === "resume" && method === "POST") {
-            if (!(await resumeFailedRun(store, found)))
+            if (!(await resumeFailedRun(store, found, cfg)))
                 throw new HttpError(409, "run.notResumable", { run: id, status: found.status });
             return [200, await store.run(id)];
         }

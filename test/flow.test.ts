@@ -21,7 +21,7 @@ import { registerRepo, repoDir } from "../src/clones.ts";
 import { type Config, loadConfig, resolveBin } from "../src/config.ts";
 import { FileBody } from "../src/http.ts";
 import { pollIssues } from "../src/issues.ts";
-import { cancelRunning, isActive } from "../src/jobs.ts";
+import { cancelRunning, isActive, parked } from "../src/jobs.ts";
 import { stepOf } from "../src/memory.ts";
 import { outputsDir } from "../src/outputs.ts";
 import { JOB_VAR, must, run } from "../src/proc.ts";
@@ -2231,6 +2231,78 @@ esac`);
     assert.equal(readFileSync(join(folder, "notes.txt"), "utf8"), "first\nsecond\n");
     // Once it ended, the folder goes by its own age again.
     assert.deepEqual(await sweepScratch(store, scratch, Date.now() + 8 * 86_400_000), [first.id]);
+});
+
+test("a sweep keeps the folder of a scratch run queued again: a continuation, or a gate answered after a restart", async () => {
+    const s = await setup(`case "$2" in
+  *Note*) echo noted >> notes.txt; echo noted ;;
+esac`);
+    const { cfg, store, home } = s;
+    const scratch = join(home, "scratch");
+    const month = Date.now() + 30 * 86_400_000;
+    const keeps = async (id: string) =>
+        assert.equal((await sweepScratch(store, scratch, month)).includes(id), false);
+    const age = (folder: string) => {
+        const old = new Date(Date.now() - 30 * 86_400_000);
+        utimesSync(folder, old, old);
+    };
+    const notes = await store.createWorkflow({
+        name: "Notes",
+        repo: "demo",
+        definition: parseDefinition({ ...chain(step("work", "Note")), workspace: "scratch" }),
+    });
+    const first = await store.createRun(notes);
+    await runWorkflow(store, cfg, first);
+    const thread = join(scratch, first.id);
+    age(thread);
+    // A continuation waits in the queue for a slot, not claimed yet: nothing here holds it.
+    const next = await store.createRun(notes, null, null, null, "Again", null, first.id);
+    assert.equal(isActive(first.id) || isActive(next.id), false);
+    await keeps(first.id);
+    assert.ok(existsSync(thread));
+    await runWorkflow(store, cfg, next);
+    assert.equal((await again(store, next.id)).status, "done");
+    assert.equal(readFileSync(join(thread, "notes.txt"), "utf8"), "noted\nnoted\n");
+
+    const gated = await store.createWorkflow({
+        name: "Gated",
+        repo: "demo",
+        definition: parseDefinition({
+            nodes: withStart(
+                step("before", "Note"),
+                { id: "gate", type: "gate.human", message: "Go?" },
+                step("after", "Note"),
+            ),
+            edges: edges(
+                ["start.next", "before"],
+                ["before.done", "gate"],
+                ["gate.approve", "after"],
+            ),
+            workspace: "scratch",
+        }),
+    });
+    const parkedRun = await store.createRun(gated);
+    await runWorkflow(store, cfg, parkedRun);
+    const waiting = await again(store, parkedRun.id);
+    assert.equal(waiting.status, "waiting", waiting.error ?? "");
+    const folder = join(scratch, parkedRun.id);
+    // A restart forgets what this process parked; the database still knows the run.
+    parked.delete(parkedRun.id);
+    age(folder);
+    await keeps(parkedRun.id);
+    assert.equal(await answerRun(store, waiting, "approve", null, null, cfg), true);
+    assert.equal((await again(store, parkedRun.id)).status, "queued");
+    // The answer starts its retention anew, and the queued run keeps it in any case.
+    assert.ok(Date.now() - statSync(folder).mtimeMs < 60_000);
+    age(folder);
+    await keeps(parkedRun.id);
+    assert.ok(existsSync(folder));
+    await runWorkflow(store, cfg, await again(store, parkedRun.id));
+    const done = await again(store, parkedRun.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    assert.equal(readFileSync(join(folder, "notes.txt"), "utf8"), "noted\nnoted\n");
+    // Ended, it goes by its age.
+    assert.deepEqual(await sweepScratch(store, scratch, month), [parkedRun.id]);
 });
 
 test("a question that nobody answers in time leaves by its timeout port", async () => {

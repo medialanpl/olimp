@@ -63,6 +63,7 @@ import {
     reopenWorktree,
     runFolder,
     setUp,
+    touchScratch,
     type Worktree,
 } from "./worktrees.ts";
 
@@ -699,6 +700,7 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
                     });
                     waiting = true;
                     await save({ status: "waiting", currentNode: node.id });
+                    touchScratch(cfg, wr);
                     void notifyJob(store, cfg, "run", wr.id);
                     return;
                 }
@@ -793,7 +795,20 @@ async function wakeIfSettled(store: Store, cfg: Config, run: WorkflowRun): Promi
         for (const [i, child] of children.entries())
             if (!ended(statuses[i] ?? "failed"))
                 await cancelJob(store, cfg, child, "cancelled: another branch finished first");
-    await store.resumeRun(run.id, run.state);
+    await resume(store, cfg, run, run.state);
+}
+
+// Queues a waiting (or failed) run again; its scratch folder, if any, counts its age from now.
+async function resume(
+    store: Store,
+    cfg: Pick<Config, "home"> | undefined,
+    run: WorkflowRun,
+    state: RunState,
+    from?: "waiting" | "failed",
+): Promise<boolean> {
+    const resumed = await store.resumeRun(run.id, state, from);
+    if (resumed && cfg) touchScratch(cfg, run);
+    return resumed;
 }
 
 export async function settleParent(
@@ -818,11 +833,12 @@ export async function answerRun(
     answer: string,
     comment: string | null,
     by: string | null,
+    cfg?: Pick<Config, "home">,
 ): Promise<boolean> {
     const wait = run.state?.wait;
     if (run.status !== "waiting" || !run.state || (wait?.kind !== "gate" && wait?.kind !== "ask"))
         return false;
-    return store.resumeRun(run.id, {
+    return resume(store, cfg, run, {
         ...run.state,
         wait: { ...wait, answer, ...(comment && { comment }), answeredBy: by },
     });
@@ -830,10 +846,14 @@ export async function answerRun(
 
 // A failed run goes on from the step it failed at, with its outputs, loop counters and sessions;
 // false when its last step did not fail (an end node that fails is the run's answer, not an error).
-export async function resumeFailedRun(store: Store, run: WorkflowRun): Promise<boolean> {
+export async function resumeFailedRun(
+    store: Store,
+    run: WorkflowRun,
+    cfg?: Pick<Config, "home">,
+): Promise<boolean> {
     const last = run.steps.at(-1);
     if (run.status !== "failed" || !run.state || last?.status !== "failed") return false;
-    return store.resumeRun(run.id, { ...run.state, resumeAt: last.node }, "failed");
+    return resume(store, cfg, run, { ...run.state, resumeAt: last.node }, "failed");
 }
 
 export async function cancelWaitingRun(
@@ -877,7 +897,7 @@ export async function checkWait(
     const wait = run.state?.wait;
     if (run.status !== "waiting" || !wait || !run.state) return;
     if (wait.until && Date.parse(wait.until) <= Date.now()) {
-        await store.resumeRun(run.id, { ...run.state, wait: { ...wait, timedOut: true } });
+        await resume(store, cfg, run, { ...run.state, wait: { ...wait, timedOut: true } });
         return;
     }
     if (wait.kind === "children") return wakeIfSettled(store, cfg, run);
@@ -885,7 +905,7 @@ export async function checkWait(
     polled.set(run.id, Date.now() + (wait.pollMs ?? 60_000));
     const repo = await store.repo(run.repo);
     const ci = repo ? await ciState(cfg, repo, wait.pr, wait.sha) : "pending";
-    if (ci !== "pending") await store.resumeRun(run.id, { ...run.state, wait: { ...wait, ci } });
+    if (ci !== "pending") await resume(store, cfg, run, { ...run.state, wait: { ...wait, ci } });
 }
 
 export function startWaits(store: Store, cfg: Config, intervalMs = 10_000): () => void {

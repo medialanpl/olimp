@@ -1244,6 +1244,13 @@ export class MysqlDatabase implements Database {
         return (await all(this.pool, sql)).map(toRun);
     }
 
+    async openRunFolders(): Promise<string[]> {
+        const sql =
+            "SELECT DISTINCT COALESCE(thread, id) AS folder FROM workflow_runs " +
+            "WHERE status IN ('queued', 'running', 'waiting')";
+        return (await all(this.pool, sql)).map((r) => String(r.folder));
+    }
+
     private async patchRun(c: Conn, id: string, patch: RunPatch): Promise<void> {
         const { sql, values } = runSets(patch);
         if (!sql) return;

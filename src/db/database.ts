@@ -675,6 +675,8 @@ export interface Database {
     // A waiting run cancelled in one step; false when it was not waiting.
     cancelWaiting(id: string, error: string): Promise<boolean>;
     waitingRuns(): Promise<WorkflowRun[]>;
+    // The folders (thread, else id) of the runs that have not ended: queued, running or waiting.
+    openRunFolders(): Promise<string[]>;
 
     addAgentEvent(source: EventSource, event: AgentEventInput): Promise<AgentEvent>;
     // The trace of a task, or of every agent step of a run, in order.
