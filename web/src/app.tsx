@@ -4,7 +4,7 @@ import { useTranslations } from "use-intl";
 import { AppLayout } from "@/components/layout";
 import { OlimpLoader } from "@/components/logo";
 import { ErrorState } from "@/components/page";
-import { CompareSkeleton, JobPageSkeleton } from "@/components/skeletons";
+import { CompareSkeleton, JobPageSkeleton, ManagerChatSkeleton } from "@/components/skeletons";
 import { useAuth } from "@/lib/auth";
 import { ApiDocsPage } from "@/pages/api-docs";
 import { AutomationPage } from "@/pages/automation";
@@ -13,6 +13,12 @@ import { CostsPage } from "@/pages/costs";
 import { DashboardPage } from "@/pages/dashboard";
 import { GitPage } from "@/pages/git";
 import { LoginPage } from "@/pages/login";
+import { ManagersSettingsPage } from "@/pages/manager/all-settings";
+import { ManagerApprovalsPage } from "@/pages/manager/approvals";
+import { ManagersPage } from "@/pages/manager/index";
+import { NewManagerPage } from "@/pages/manager/new";
+import { ManagersNowPage } from "@/pages/manager/now";
+import { ManagerSettingsPage } from "@/pages/manager/settings";
 import { ProjectMemoryPage } from "@/pages/memory";
 import { NewTaskPage } from "@/pages/new-task";
 import { NotFoundPage } from "@/pages/not-found";
@@ -28,6 +34,10 @@ import { WorkflowsPage } from "@/pages/workflows";
 // Its own chunk: the Markdown renderer it needs would double the panel's first load.
 const TaskPage = lazy(() => import("@/pages/task").then((m) => ({ default: m.TaskPage })));
 const ComparePage = lazy(() => import("@/pages/compare").then((m) => ({ default: m.ComparePage })));
+// The chat renders Markdown too, as the task page does.
+const ManagerChatPage = lazy(() =>
+    import("@/pages/manager/chat").then((m) => ({ default: m.ManagerChatPage })),
+);
 
 export function App() {
     const t = useTranslations("web");
@@ -102,6 +112,20 @@ export function App() {
                     <Route path="project/:id/skills" element={<ProjectSkillsPage />} />
                     <Route path="project/:id/settings/:section" element={<RepoSettingsPage />} />
                     <Route path="settings/general/:section" element={<SettingsPage />} />
+                    <Route path="manager" element={<ManagersPage />} />
+                    <Route path="manager/new" element={<NewManagerPage />} />
+                    <Route path="manager/approvals" element={<ManagerApprovalsPage />} />
+                    <Route path="manager/now" element={<ManagersNowPage />} />
+                    <Route path="manager/settings" element={<ManagersSettingsPage />} />
+                    <Route
+                        path="manager/:id"
+                        element={
+                            <Suspense fallback={<ManagerChatSkeleton />}>
+                                <ManagerChatPage />
+                            </Suspense>
+                        }
+                    />
+                    <Route path="manager/:id/settings" element={<ManagerSettingsPage />} />
                     <Route path="costs" element={<CostsPage />} />
                     <Route path="docs/api" element={<ApiDocsPage />} />
                     <Route path="*" element={<NotFoundPage />} />

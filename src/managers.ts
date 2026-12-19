@@ -51,6 +51,9 @@ const SNAPSHOT_MAX = 100;
 const SUMMARY_MESSAGES = 8;
 const SUMMARY_ENTRY_MAX = 600;
 const SUMMARY_MAX = 4000;
+// The tool calls an answer keeps, each cut to a line the panel shows folded above it.
+const TOOLS_MAX = 100;
+const TOOL_MAX = 300;
 // Messages that start a turn by themselves; `event`s wait for the next one.
 export const WAKING_ROLES = ["person", "answer"];
 // A resumed session the CLI no longer has, or one that grew past what the model takes.
@@ -228,6 +231,8 @@ interface TurnResult {
     error: string | null;
     sessionId: string | null;
     usage: TurnUsage;
+    // The tool calls of the turn, as "tool: input".
+    tools: string[];
 }
 
 async function chatTurn(store: Store, cfg: Config, manager: Manager, runtime: Runtime) {
@@ -338,6 +343,7 @@ async function reply(
         inputTokens: result.usage.inputTokens,
         outputTokens: result.usage.outputTokens,
         durationMs: result.usage.durationMs,
+        tools: result.tools,
     });
     return true;
 }
@@ -392,6 +398,7 @@ async function callAgent(
         error,
         sessionId: null,
         usage: turnUsage(null),
+        tools: [],
     });
     try {
         const agent = manager.agent;
@@ -419,7 +426,11 @@ async function callAgent(
             tools: [],
             shell: false,
         });
-        const reader = new TraceReader(agent, () => {});
+        const tools: string[] = [];
+        const reader = new TraceReader(agent, (event) => {
+            if (event.type === "tool" && tools.length < TOOLS_MAX)
+                tools.push(oneLine(event.summary, TOOL_MAX));
+        });
         const started = Date.now();
         working.set(manager.id, { tasks: 0 });
         const done = await stream(runner.bin, call.args, {
@@ -452,6 +463,7 @@ async function callAgent(
             error,
             sessionId: reader.sessionId,
             usage: turnUsage(reader.usage, Date.now() - started),
+            tools,
         };
     } catch (error) {
         return failed(errorText(error));

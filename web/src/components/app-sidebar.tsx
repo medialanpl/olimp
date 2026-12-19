@@ -43,6 +43,7 @@ import { AddRepoMenu } from "@/components/add-repo";
 import { EmptyState } from "@/components/empty-state";
 import { LanguageSelect } from "@/components/language-select";
 import { OlimpLogo } from "@/components/logo";
+import { ManagerNav, ModeSwitch } from "@/components/manager/sidebar";
 import { PlanUsageMeter } from "@/components/plan-usage";
 import { RefChip, RefSummary } from "@/components/ref-chip";
 import { SearchMenu } from "@/components/search";
@@ -84,6 +85,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { VersionDialog } from "@/components/version-dialog";
 import { useAuth, useMe } from "@/lib/auth";
+import { isManagerPath, NEW_MANAGER } from "@/lib/managers";
 import {
     lastRepo,
     NEW_TASK,
@@ -858,6 +860,7 @@ export function AppSidebar() {
     const [order, setOrder] = useStoredList("olimp.repoOrder");
     const ordered = inOrder(repos.data ?? [], order);
     const active = useActiveRepo(ordered);
+    const managerMode = isManagerPath(pathname);
     const newTask = active ? `${NEW_TASK}?repo=${active}` : NEW_TASK;
     useNewTaskShortcut(newTask);
     // The menu opens on the level of the current page and follows navigation, as in the kit.
@@ -884,6 +887,7 @@ export function AppSidebar() {
                 >
                     <Logo />
                 </Link>
+                {!drill && <ModeSwitch close={close} />}
                 <SidebarMenu>
                     {drill ? (
                         <SidebarMenuItem>
@@ -893,6 +897,23 @@ export function AppSidebar() {
                             >
                                 <ChevronLeftIcon />
                                 <span>{t("nav.back")}</span>
+                            </SidebarMenuButton>
+                        </SidebarMenuItem>
+                    ) : managerMode ? (
+                        <SidebarMenuItem>
+                            <SidebarMenuButton
+                                asChild
+                                variant="active"
+                                isActive={pathname === NEW_MANAGER}
+                                tooltip={t("managers.new")}
+                                className="relative justify-center font-medium"
+                            >
+                                <Link to={NEW_MANAGER} onClick={close}>
+                                    <PlusIcon />
+                                    <span className="group-data-[collapsible=icon]:hidden">
+                                        {t("managers.new")}
+                                    </span>
+                                </Link>
                             </SidebarMenuButton>
                         </SidebarMenuItem>
                     ) : (
@@ -914,7 +935,7 @@ export function AppSidebar() {
                         </SidebarMenuItem>
                     )}
                 </SidebarMenu>
-                {!drill && active && (
+                {!drill && !managerMode && active && (
                     <SidebarMenu>
                         <SidebarMenuItem>
                             <ProjectSwitcher
@@ -933,7 +954,7 @@ export function AppSidebar() {
                 long list. A new level, project or collapse remounts it, so it opens on the active item with the fade reset. */}
             <SidebarContent
                 ref={showActive}
-                key={`${state}:${drill}:${active}`}
+                key={`${state}:${drill}:${managerMode}:${active}`}
                 className="[--scroll-fade-reveal:min(calc(var(--spacing)*24),50%)] group-data-[variant=inset]:-mx-2 group-data-[variant=inset]:px-2"
             >
                 {drill ? (
@@ -943,6 +964,8 @@ export function AppSidebar() {
                         setOrder={setOrder}
                         close={close}
                     />
+                ) : managerMode ? (
+                    <ManagerNav close={close} />
                 ) : (
                     <>
                         {repos.data && !repos.data.length && (

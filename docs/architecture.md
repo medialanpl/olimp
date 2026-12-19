@@ -278,7 +278,8 @@ The task `error` and `log` fields are raw output too.
   `manager`, `answer`, `event`, `notice`), `text`, `notice` (`failed`, `stopped`, `interrupted`,
   `quiet`), `ref` (the question an answer answers, the card an event is about), `author`, `status`
   (`queued` until a turn takes it, then `taken`; null for what the manager and OLIMP write), the
-  turn's `cost_usd`, `input_tokens`, `output_tokens` and `duration_ms` on an answer, `created_at`.
+  turn's `cost_usd`, `input_tokens`, `output_tokens` and `duration_ms` on an answer, `created_at`,
+  and `tools` (migration 31: a JSON list of the turn's tool calls on an answer, null otherwise).
   `manager_cards`: `id`, `manager`, `kind` (`merge`, `automation`), `repo`, `target` (the pull
   request's `owner/name#n` in lower case or `automation:<id>`), `title`, `reason`, for a merge
   `number`, `url`, `sha` and `method`, for an automation `automation` and `version` (its settings'
@@ -1432,6 +1433,17 @@ keys on the handle (the order kept in the browser's `localStorage`), a dot on ea
 running task. Below it the active project's tasks, memory, skills, git, automations, workflows and
 settings, its pinned and four recent threads, then Dashboard and All tasks; a header with
 breadcrumbs (repository, then section).
+
+Under the logo a switch moves between Projects and Manager; the mode is the address's (every page
+under `/manager`, `web/src/lib/managers.ts`, which also holds the pure logic of these pages: a
+manager's state, what is unread, the chat as one line in time, what waits and the managers' Now,
+tested in `test/manager-panel.test.ts`). In Manager mode the sidebar has "New manager", the
+managers with their state, age and a dot, then Approvals, Now and Manager settings; the chat
+(`web/src/pages/manager/chat.tsx`, its own chunk) reads the manager, its pages of messages and the
+cards and questions each page carries, and a `manager` event reads them again
+(`web/src/lib/manager-queries.ts`), as does a task the manager follows when its status moves.
+What was seen in a chat (the newest `seq`) and the last manager opened are kept per browser in
+`localStorage`, so the API has no route for it.
 
 A workflow run is a task in the panel: the task list shows runs beside tasks (the Workflow filter
 picks them out), and `/tasks/:id` opens either, with no Runs section. The page knows the kind from

@@ -667,6 +667,7 @@ export const toManagerMessage = (r: Row): ManagerMessage => ({
     inputTokens: num(r.input_tokens),
     outputTokens: num(r.output_tokens),
     durationMs: num(r.duration_ms),
+    tools: r.tools ? (JSON.parse(r.tools) as string[]) : [],
     createdAt: r.created_at as string,
 });
 

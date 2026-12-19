@@ -651,6 +651,8 @@ export interface ManagerMessage {
     inputTokens: number | null;
     outputTokens: number | null;
     durationMs: number | null;
+    // On the manager's answer, the tool calls of its turn ("tool: input"), in order.
+    tools: string[];
     createdAt: string;
 }
 
@@ -658,7 +660,14 @@ export type ManagerMessageInput = Pick<ManagerMessage, "role" | "text"> &
     Partial<
         Pick<
             ManagerMessage,
-            "notice" | "ref" | "author" | "costUsd" | "inputTokens" | "outputTokens" | "durationMs"
+            | "notice"
+            | "ref"
+            | "author"
+            | "costUsd"
+            | "inputTokens"
+            | "outputTokens"
+            | "durationMs"
+            | "tools"
         >
     > & { queued?: boolean };
 

@@ -535,4 +535,9 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
             "CREATE TABLE manager_tasks (manager TEXT NOT NULL, task TEXT NOT NULL, " +
             "started INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (manager, task));",
     },
+    // The tool calls of the turn a manager's answer ends, which the panel folds above the answer.
+    {
+        version: 31,
+        sql: "ALTER TABLE manager_messages ADD COLUMN tools TEXT;",
+    },
 ];

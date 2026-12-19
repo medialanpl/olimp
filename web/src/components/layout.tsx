@@ -1,11 +1,12 @@
 import { PlusIcon } from "lucide-react";
-import { Link, Outlet, useMatch, useNavigate } from "react-router";
+import { Link, Outlet, useLocation, useMatch, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 import { AppSidebar } from "@/components/app-sidebar";
 import { OlimpLogo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { useLiveEvents } from "@/lib/events";
+import { isManagerChat, isManagerPath, NEW_MANAGER } from "@/lib/managers";
 import { NEW_TASK, useCurrentRepo } from "@/lib/nav";
 import { notifyEnabled } from "@/lib/notify";
 
@@ -31,7 +32,9 @@ function useLiveNotifications() {
 function MobileBar() {
     const t = useTranslations("web");
     const repo = useCurrentRepo();
+    const { pathname } = useLocation();
     const composing = useMatch(NEW_TASK);
+    const manager = isManagerPath(pathname);
     return (
         <header className="flex h-14 shrink-0 items-center gap-1 px-2 lg:hidden">
             <SidebarTrigger />
@@ -42,14 +45,23 @@ function MobileBar() {
             >
                 <OlimpLogo className="h-10" />
             </Link>
-            {!composing && (
-                <Button asChild className="ml-auto">
-                    <Link to={repo ? `${NEW_TASK}?repo=${repo}` : NEW_TASK}>
-                        <PlusIcon />
-                        {t("nav.newTask")}
-                    </Link>
-                </Button>
-            )}
+            {manager
+                ? pathname !== NEW_MANAGER && (
+                      <Button asChild className="ml-auto">
+                          <Link to={NEW_MANAGER}>
+                              <PlusIcon />
+                              {t("managers.new")}
+                          </Link>
+                      </Button>
+                  )
+                : !composing && (
+                      <Button asChild className="ml-auto">
+                          <Link to={repo ? `${NEW_TASK}?repo=${repo}` : NEW_TASK}>
+                              <PlusIcon />
+                              {t("nav.newTask")}
+                          </Link>
+                      </Button>
+                  )}
         </header>
     );
 }
@@ -62,7 +74,8 @@ export function AppLayout() {
     const memory = useMatch("/project/:id/memory/*");
     const skills = useMatch("/project/:id/skills");
     const apiDocs = useMatch("/docs/api");
-    const bleed = Boolean(task || editor || memory || skills || apiDocs);
+    const managerChat = isManagerChat(useLocation().pathname);
+    const bleed = Boolean(task || editor || memory || skills || apiDocs || managerChat);
     useLiveNotifications();
     return (
         <SidebarProvider className="h-svh">

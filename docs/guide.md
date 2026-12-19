@@ -1161,7 +1161,8 @@ curl 'localhost:4850/api/managers/<id>/messages'          # → {messages, cards
 
 - `GET /api/managers` lists your managers (every one without accounts; another account's is
   `404 manager.notFound`), each with `turn` (what it does now, or null), `queued` (messages that
-  wait), `pendingCards` and `openQuestions`. `POST` creates one (`name`, `projects`, and optionally
+  wait), `pendingCards`, `openQuestions` and `latest` (the `seq`, `role`, `notice` and `createdAt`
+  of the newest `manager` or `notice` message, what it last told you; null until then). `POST` creates one (`name`, `projects`, and optionally
   `character`, `goal`, `instructions`, `cadence`, `agent`, `model`, `effort`); `GET`, `PATCH` and
   `DELETE /api/managers/:id` read (with `tasks`, the ones it started or follows), change and delete
   it. Only `claude` runs a manager for now (`manager.agentUnsupported`): it is the agent OLIMP can
@@ -1171,7 +1172,7 @@ curl 'localhost:4850/api/managers/<id>/messages'          # → {messages, cards
   only an admin sees it, to delete it.
 - `GET /api/managers/:id/messages` (`before`, a message's `seq`, and `limit`, 50 by default, page
   back) gives the chat oldest first: `person` (yours), `manager` (its answers, with the turn's cost
-  and tokens), `answer` (your answers to its questions), `event` (what OLIMP tells it of a card)
+  and tokens and `tools`, the tool calls of its turn as `tool: input`), `answer` (your answers to its questions), `event` (what OLIMP tells it of a card)
   and `notice` (`failed`, `stopped`, `interrupted` by a restart, or `quiet`: a look you asked for
   found nothing), with every card and question. `POST …/messages` with `text` queues a message:
   one turn runs at a time, and the next takes every message that waited. `POST …/stop` stops the
@@ -1198,6 +1199,18 @@ curl 'localhost:4850/api/managers/<id>/messages'          # → {messages, cards
 - Every change is published as `event: manager` with the manager's `id`, its owner (`user`) and
   `what` changed (`manager`, `deleted`, `turn`, `messages`, `cards`, `questions`, `tasks`), without
   any content: read it again through the API.
+
+In the panel, the switch under the logo moves between Projects and Manager (every page under
+`/manager`). Manager mode lists your managers, the latest activity first, each with what it does
+now (waiting for your answer, at work, or quiet), how long ago it last wrote and a dot for what is
+unread (kept per browser) or waits for you. Its chat (`/manager/<id>`) shows the answers in
+Markdown with the tool calls of the turn folded above them, the tasks it started or follows, the
+cards with Approve, Reject and Set aside, the questions to answer, and a bar that jumps to the
+first thing that waits for you; beside it what it watches, how its last look went and its tasks.
+The composer's model and level change the manager's own, and Stop ends the turn at work. Approvals
+gathers the undecided cards of every manager in one table, Now what they wait for and the tasks
+they run, and Manager settings all of them; `/manager/new` makes one from a look, a goal (or one
+of the suggested ones), its projects, cadence and model. The event stream keeps all of it live.
 
 What a manager may do is narrow. Its agent runs with no built-in tool (no shell, no reading or
 editing files) in its own folder, `OLIMP_HOME/managers/<id>/work`, and reaches OLIMP only through an

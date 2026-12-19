@@ -2,12 +2,14 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { headers, reportUnauthorized } from "./api";
 import { useMe } from "./auth";
+import { managerKeys } from "./manager-queries";
 import { notifyEnabled } from "./notify";
 import { keys, type Trace, taskSource } from "./queries";
 import type {
     AgentEvent,
     BusEvent,
     JobRefs,
+    ManagerDetail,
     NowList,
     Reference,
     RunSummary,
@@ -167,6 +169,19 @@ function apply(
                 status: task.status as Finished["status"],
             });
         client.setQueryData<TaskSummary[]>(keys.tasks, (list) => upsert(list, task));
+        // A manager's page shows the tasks it follows as they are: read again when one changes.
+        void client.invalidateQueries({
+            predicate: (query) =>
+                query.queryKey[0] === managerKeys.list[0] &&
+                query.queryKey.length === 2 &&
+                !!(query.state.data as ManagerDetail | undefined)?.tasks?.some(
+                    (tracked) =>
+                        tracked.task === task.id &&
+                        (tracked.status !== task.status ||
+                            tracked.title !== task.title ||
+                            tracked.prUrl !== task.prUrl),
+                ),
+        });
         client.setQueryData<Task>(keys.task(task.id), (old) => (old ? { ...old, ...task } : old));
         void client.invalidateQueries({ queryKey: keys.thread(task.thread ?? task.id) });
         if (task.parent) void client.invalidateQueries({ queryKey: keys.subtasks(task.parent) });
@@ -201,7 +216,12 @@ function apply(
     } else if (event.type === "now") {
         if (event.user === undefined || event.user === viewer) rereadNow(client, event.repo);
     } else if (event.type === "manager") {
-        // The panel has no manager pages yet; they read these when they come.
+        // Another account's manager is not this tab's; one made before accounts has no owner.
+        if (event.user && event.user !== viewer) return;
+        void client.invalidateQueries({ queryKey: managerKeys.list, exact: true });
+        if (event.what === "deleted")
+            client.removeQueries({ queryKey: managerKeys.manager(event.id) });
+        else void client.invalidateQueries({ queryKey: managerKeys.manager(event.id) });
     } else {
         applyActivity(client, event.event);
         const { task, run } = event.event;
@@ -252,6 +272,7 @@ export function useLiveEvents(onFinished: (job: Finished) => void = () => {}): L
                 void client.invalidateQueries({ queryKey: keys.runs });
                 void client.invalidateQueries({ queryKey: keys.traces });
                 void client.invalidateQueries({ queryKey: keys.nows });
+                void client.invalidateQueries({ queryKey: managerKeys.list });
                 pokeTerminals();
                 const decoder = new TextDecoder();
                 let buffer = "";
