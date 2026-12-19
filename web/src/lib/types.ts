@@ -11,8 +11,9 @@ export interface AgentConfigListing {
 }
 export type { AgentDefaults, AgentName, RepoAgents } from "../../../src/agents.ts";
 export type { AutomationView as Automation } from "../../../src/api/automations.ts";
+export type { ManagerDetail, ManagerView } from "../../../src/api/managers.ts";
 export type { RepoView as Repo } from "../../../src/api/shared.ts";
-export type { BusEvent } from "../../../src/bus.ts";
+export type { BusEvent, ManagerChange } from "../../../src/bus.ts";
 export type {
     BranchCommits,
     BranchFile,
@@ -29,6 +30,11 @@ export type {
     CostGroup,
     CostRow,
     JobRefs,
+    ManagerAccess,
+    ManagerCard,
+    ManagerMessage,
+    ManagerProject,
+    ManagerQuestion,
     MemoryPage,
     MemorySection,
     Note,

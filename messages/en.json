@@ -492,7 +492,10 @@
             "searchProjects": "Search projects…",
             "workspace": "Workspace",
             "now": "Now",
-            "nowCount": "{count, plural, one {# item waits for you} other {# items wait for you}}"
+            "nowCount": "{count, plural, one {# item waits for you} other {# items wait for you}}",
+            "mode": "Mode",
+            "projectsMode": "Projects",
+            "managerMode": "Manager"
         },
         "header": {
             "live": "Live",
@@ -2830,6 +2833,215 @@
             "access": {
                 "write": "Can start tasks",
                 "read": "Read-only"
+            },
+            "title": "Managers",
+            "description": "Long-lived agents that watch your projects, keep the work moving and ask you only what needs a person.",
+            "new": "New manager",
+            "list": "Managers",
+            "none": "No managers yet",
+            "needsYou": "{count, plural, one {# needs you} other {# need you}}",
+            "state": {
+                "waiting": "Waiting for your answer",
+                "working": "At work",
+                "quiet": "Quiet"
+            },
+            "attention": {
+                "waiting": "Waiting for you",
+                "unread": "Unread"
+            },
+            "accessShort": {
+                "write": "Write",
+                "read": "Read"
+            },
+            "age": {
+                "now": "Now",
+                "minutes": "{count} min",
+                "hours": "{count} h",
+                "days": "{count} d"
+            },
+            "cadence": {
+                "minutes": "Every {count} min",
+                "hours": "{count, plural, one {Every hour} other {Every # hours}}",
+                "days": "{count, plural, one {Once a day} other {Every # days}}"
+            },
+            "check": {
+                "running": "Looking now",
+                "never": "Not yet",
+                "failed": "{count, plural, one {The last one failed} other {Failed # times in a row}}",
+                "reported": "Told you something",
+                "quiet": "Nothing new"
+            },
+            "nav": {
+                "approvals": "Approvals",
+                "approvalsCount": "{count, plural, one {# approval waits} other {# approvals wait}}",
+                "now": "Now",
+                "nowCount": "{count, plural, one {# item waits for you} other {# items wait for you}}",
+                "settings": "Manager settings"
+            },
+            "card": {
+                "merge": "Merge of a pull request",
+                "automation": "Turning an automation on",
+                "method": "Method",
+                "methods": {
+                    "squash": "Squash",
+                    "merge": "Merge commit",
+                    "rebase": "Rebase"
+                },
+                "head": "Pinned head",
+                "version": "Version",
+                "proposed": "Proposed",
+                "approve": {
+                    "merge": "Approve and merge",
+                    "automation": "Approve and turn on"
+                },
+                "reject": "Reject",
+                "dismiss": "Set aside"
+            },
+            "question": {
+                "title": "Question",
+                "open": "Open",
+                "answered": "Answered",
+                "answer": "Your answer",
+                "placeholder": "Answer in a few words",
+                "send": "Send"
+            },
+            "task": {
+                "started": "Started this task",
+                "followed": "Follows this task"
+            },
+            "chat": {
+                "back": "Back to managers",
+                "watching": "Watching",
+                "next": "Next check {when}",
+                "checkNow": "Check now",
+                "details": "Details",
+                "settings": "Settings",
+                "waiting": "Waiting for you: {cards, plural, one {# approval} other {# approvals}}, {questions, plural, one {# question} other {# questions}}",
+                "jump": "Go to the first",
+                "earlier": "Load earlier messages",
+                "emptyTitle": "Nothing from {name} yet",
+                "empty": "Write what it should look at, or wait for its first check of your projects.",
+                "queued": "Queued",
+                "tools": "{count, plural, one {Ran # command} other {Ran # commands}}",
+                "showError": "Show the error",
+                "hideError": "Hide the error",
+                "message": "Message",
+                "placeholder": "Write to {name}",
+                "busy": "It is answering; your message will wait for the next turn",
+                "stop": "Stop",
+                "toEnd": "Go to the latest",
+                "nextSoon": "Next check soon"
+            },
+            "aside": {
+                "watching": "Watching",
+                "edit": "Edit",
+                "noProjects": "No projects yet",
+                "lastCheck": "Last check",
+                "when": "When",
+                "never": "Not yet",
+                "result": "Result",
+                "next": "Next",
+                "soon": "Soon",
+                "tasks": "Tasks",
+                "noTasks": "It has not started or followed any task yet."
+            },
+            "form": {
+                "look": "Look",
+                "lookHint": "Pick a look; the instructions decide what the manager does.",
+                "goal": "What should this manager do?",
+                "goalPlaceholder": "For example: watch my repositories and tell me when a pull request is ready to merge",
+                "name": "Name",
+                "instructions": "Instructions",
+                "instructionsPlaceholder": "How it should work: what to report, what to leave alone",
+                "instructionsHint": "The goal and the instructions go to the manager at the start of every session.",
+                "projects": "Projects",
+                "projectsHint": "With write access it may start and continue tasks; read-only lets it look and propose.",
+                "accessOf": "Access to {repo}",
+                "noRepos": "No projects in OLIMP yet.",
+                "cadence": "Check the projects",
+                "cadenceHint": "A scheduled check calls the model only when something new waits for you.",
+                "agent": "Agent and model",
+                "agentOnly": "A manager runs on {agent} for now: only it can be held to OLIMP's tools.",
+                "gone": "No longer in OLIMP"
+            },
+            "preset": {
+                "repos": {
+                    "label": "Watch my repositories",
+                    "name": "Repository watcher",
+                    "goal": "Watch my repositories. Tell me about failed tasks, work that stalled and pull requests that are ready to merge."
+                },
+                "prs": {
+                    "label": "Keep pull requests moving",
+                    "name": "Pull request manager",
+                    "goal": "Keep my pull requests moving: propose merging the ready ones, start a task to fix failing checks and tell me which wait for a review."
+                },
+                "tasks": {
+                    "label": "Run big tasks",
+                    "name": "Task manager",
+                    "goal": "Run big tasks for me: split them into tasks, follow them to the end and tell me when one needs my decision."
+                }
+            },
+            "newPage": {
+                "title": "New manager",
+                "firstTitle": "Your first manager",
+                "description": "A manager watches the projects you pick, talks with you here and proposes merges you approve.",
+                "presets": "Suggestions",
+                "options": "Options",
+                "noProjects": "Without projects the manager has nothing to watch; you can add them later in its settings.",
+                "create": "Create"
+            },
+            "settings": {
+                "title": "Settings of {name}",
+                "description": "What it looks like, what it does, which projects it watches and how often.",
+                "general": "Manager",
+                "generalHint": "Changes take effect from its next turn.",
+                "saved": "Saved",
+                "openChat": "Open chat",
+                "delete": "Delete manager",
+                "deleteHint": "Its chat, cards and questions go with it; the tasks it started stay.",
+                "deleteQuestion": "Delete {name} with its chat?"
+            },
+            "all": {
+                "title": "Manager settings",
+                "description": "Every manager of your account, its projects, cadence and model.",
+                "hint": "A manager never merges or turns an automation on by itself: it proposes, and you approve in its chat or under Approvals.",
+                "search": "Search managers…",
+                "actions": "Actions of {name}",
+                "columns": {
+                    "manager": "Manager",
+                    "projects": "Projects",
+                    "cadence": "Cadence",
+                    "model": "Model",
+                    "nextCheck": "Next check"
+                }
+            },
+            "approvals": {
+                "title": "Approvals",
+                "description": "{count, plural, =0 {Nothing waits for your decision} one {# proposal waits for your decision} other {# proposals wait for your decision}}",
+                "hint": "Approving carries the proposal out as it was made: the merge on the head the manager looked at, the automation with the settings it saw. If either changed meanwhile, the card closes by itself.",
+                "search": "Search proposals…",
+                "actions": "Actions of {title}",
+                "openChat": "Open in the chat",
+                "emptyTitle": "No approvals waiting",
+                "empty": "Merges and automations your managers propose show up here.",
+                "columns": {
+                    "proposal": "Proposal",
+                    "manager": "Manager",
+                    "project": "Project",
+                    "details": "Details",
+                    "proposed": "Proposed"
+                }
+            },
+            "now": {
+                "title": "Managers now",
+                "description": "What your managers wait for, and the tasks they run.",
+                "filter": "Manager",
+                "all": "All managers",
+                "needs": "Waiting for you",
+                "running": "Managers' tasks at work",
+                "emptyNeeds": "Nothing waits for you",
+                "emptyNeedsHint": "Proposals and questions of your managers show up here.",
+                "emptyRunning": "No task of a manager is at work."
             }
         }
     }

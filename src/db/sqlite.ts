@@ -1962,8 +1962,8 @@ export class SqliteDatabase {
         this.db
             .prepare(
                 "INSERT INTO manager_messages (id, manager, role, text, notice, ref, author, " +
-                    "status, cost_usd, input_tokens, output_tokens, duration_ms, created_at) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "status, cost_usd, input_tokens, output_tokens, duration_ms, tools, " +
+                    "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .run(
                 id,
@@ -1978,6 +1978,7 @@ export class SqliteDatabase {
                 input.inputTokens ?? null,
                 input.outputTokens ?? null,
                 input.durationMs ?? null,
+                input.tools?.length ? JSON.stringify(input.tools) : null,
                 new Date().toISOString(),
             );
         return toManagerMessage(
@@ -1998,6 +1999,20 @@ export class SqliteDatabase {
             )
             .all(manager, before ?? Number.MAX_SAFE_INTEGER, limit) as Row[];
         return rows.map(toManagerMessage).reverse();
+    }
+
+    // The newest message of one of these roles, or undefined.
+    async latestManagerMessage(
+        manager: string,
+        roles: string[],
+    ): Promise<ManagerMessage | undefined> {
+        const row = this.db
+            .prepare(
+                "SELECT * FROM manager_messages WHERE manager = ? AND " +
+                    "role IN (SELECT value FROM json_each(?)) ORDER BY seq DESC LIMIT 1",
+            )
+            .get(manager, JSON.stringify(roles)) as Row | undefined;
+        return row ? toManagerMessage(row) : undefined;
     }
 
     // How many queued messages of these roles wait for a turn.

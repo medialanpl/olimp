@@ -542,7 +542,7 @@ test("a database from before the agent column gets it with claude for old tasks"
             await migrated.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26, 27, 28, 29, 30, 31, 32,
+                24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
             ],
         );
         const before = await migrated.task("0123456789ab");
@@ -1334,7 +1334,7 @@ test("a database from before workflows keeps its automations, which can then poi
             await migrated.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26, 27, 28, 29, 30, 31, 32,
+                24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
             ],
         );
         assert.deepEqual(await migrated.automation("aaaaaaaaaaaa"), {
@@ -1748,7 +1748,7 @@ test("a database from stage 4 gets integrations and issues, its workflows keep w
             await migrated.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26, 27, 28, 29, 30, 31, 32,
+                24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
             ],
         );
         assert.equal((await migrated.repo("demo"))?.issueLabel, null);
@@ -1801,7 +1801,7 @@ test("a new SQLite database gets every migration once, a restart changes nothing
             await store.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26, 27, 28, 29, 30, 31, 32,
+                24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
             ],
         );
         const schema = tablesOf(home);
@@ -1814,7 +1814,7 @@ test("a new SQLite database gets every migration once, a restart changes nothing
             await again.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26, 27, 28, 29, 30, 31, 32,
+                24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
             ],
         );
         assert.deepEqual(tablesOf(home), schema);
@@ -1851,7 +1851,7 @@ test("a database from stage 5 keeps its data and the order of its notes", async 
             await migrated.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26, 27, 28, 29, 30, 31, 32,
+                24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
             ],
         );
         assert.equal((await migrated.repo("demo"))?.issueLabel, "olimp");

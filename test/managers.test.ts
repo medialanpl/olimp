@@ -86,6 +86,8 @@ const step = plan[n - 1] || plan[plan.length - 1] || {};
     fs.appendFileSync(dir + "/results.jsonl", JSON.stringify(results) + "\\n");
     const session = step.session || "s-1";
     console.log(JSON.stringify({ type: "system", subtype: "init", session_id: session }));
+    for (const c of step.calls || [])
+        console.log(JSON.stringify({ type: "assistant", session_id: session, message: { content: [{ type: "tool_use", name: "mcp__olimp__call", input: { method: c.method, path: c.path } }] } }));
     console.log(JSON.stringify({ type: "result", subtype: "success", result: step.answer ?? "ok", is_error: false, session_id: session, total_cost_usd: 0.01 }));
 })();
 `,
@@ -237,6 +239,44 @@ test("a message starts a turn; messages sent meanwhile wait and go into the next
     // The manager's folder holds its token file, readable by OLIMP alone; the database only its hash.
     const token = readFileSync(join(managerDir(s.cfg, manager.id), "token"), "utf8");
     assert.equal((await s.store.managerByToken(hashToken(token)))?.id, manager.id);
+});
+
+test("an answer keeps its turn's tool calls; the view names the latest the manager told", async () => {
+    const s = await setup();
+    s.plan([
+        {
+            answer: "Looked",
+            calls: [
+                { method: "GET", path: "/api/manager" },
+                { method: "GET", path: "/api/repos/demo/now" },
+            ],
+        },
+    ]);
+    const manager = await s.create();
+    const fresh = (await s.api("GET", `/api/managers/${manager.id}`)).body;
+    assert.equal(fresh.latest, null);
+    await s.api("POST", `/api/managers/${manager.id}/messages`, { text: "Look" });
+    await idle(manager.id);
+    const messages = await chat(s.store, manager.id);
+    assert.deepEqual(
+        messages.map((m) => [m.role, m.tools.length]),
+        [
+            ["person", 0],
+            ["manager", 2],
+        ],
+    );
+    assert.match(messages[1]?.tools[1] ?? "", /^mcp__olimp__call: .*\/api\/repos\/demo\/now/);
+    // An event is OLIMP's word to the manager, and the person's own answer is no news to them:
+    // the latest the manager told stays its answer.
+    await s.store.addManagerMessage(manager.id, { role: "event", text: "x", queued: false });
+    await s.store.addManagerMessage(manager.id, { role: "answer", text: "Yes", queued: false });
+    const listed = (await s.api("GET", "/api/managers")).body as unknown as {
+        latest: { seq: number; role: string } | null;
+    }[];
+    assert.deepEqual(listed[0]?.latest && [listed[0].latest.seq, listed[0].latest.role], [
+        messages[1]?.seq,
+        "manager",
+    ]);
 });
 
 test("Stop ends the turn at work, and a message that waited still gets its turn", async () => {

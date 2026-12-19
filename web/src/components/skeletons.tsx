@@ -233,3 +233,89 @@ export function TerminalSkeleton({ className }: { className?: string }) {
         </Loading>
     );
 }
+
+// A manager's chat: its header, answers and cards in the chat, the composer, and the side panel.
+export function ManagerChatSkeleton() {
+    return (
+        <Loading className="flex min-h-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-col">
+                <div className="flex shrink-0 items-center gap-3 border-b px-4 py-3 md:px-6">
+                    <Skeleton className="size-10 rounded-[22%]" />
+                    <div className="flex-1 space-y-2">
+                        <Skeleton className="h-5 w-40" />
+                        <Skeleton className="h-3.5 w-64 max-w-full" />
+                    </div>
+                    <Skeleton className="h-8 w-28 rounded-4xl" />
+                </div>
+                <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-6 md:px-6">
+                    <ManagerMessagesSkeleton />
+                </div>
+                <div className="mx-auto w-full max-w-3xl px-4 pb-4 md:px-6">
+                    <Skeleton className="h-24 w-full rounded-2xl" />
+                </div>
+            </div>
+            <div className="hidden w-80 shrink-0 space-y-6 border-l p-5 lg:block">
+                {times(3).map((block) => (
+                    <div key={block} className="space-y-2">
+                        <Skeleton className="h-3 w-24" />
+                        <SkeletonText lines={2} />
+                    </div>
+                ))}
+            </div>
+        </Loading>
+    );
+}
+
+// The messages of a manager's chat: a person's bubble, an answer beside the avatar, a card.
+export function ManagerMessagesSkeleton() {
+    return (
+        <div className="space-y-8">
+            <div className="flex justify-end">
+                <Skeleton className="h-12 w-2/3 rounded-2xl" />
+            </div>
+            <div className="flex gap-3">
+                <Skeleton className="size-8 shrink-0 rounded-[22%]" />
+                <SkeletonText lines={3} className="flex-1" />
+            </div>
+            <Skeleton className="h-36 w-full rounded-xl" />
+        </div>
+    );
+}
+
+// A list of manager cards: the avatar, the name and its state.
+export function ManagerCardsSkeleton({ count = 3 }: { count?: number }) {
+    return (
+        <Loading className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {times(count).map((card) => (
+                <div key={card} className="flex items-center gap-3 rounded-xl border bg-card p-4">
+                    <Skeleton className="size-10 rounded-[22%]" />
+                    <div className="flex-1 space-y-2">
+                        <Skeleton className="h-4 w-32" />
+                        <Skeleton className="h-3 w-40" />
+                    </div>
+                </div>
+            ))}
+        </Loading>
+    );
+}
+
+// Cards in a column, as on the managers' Now.
+export function ManagerItemsSkeleton({ count = 2 }: { count?: number }) {
+    return (
+        <Loading className="space-y-3">
+            {times(count).map((card) => (
+                <div key={card} className="space-y-3 rounded-xl border bg-card p-4">
+                    <div className="flex items-center gap-3">
+                        <Skeleton className="size-7 rounded-md" />
+                        <Skeleton className="h-4 w-56 max-w-full" />
+                    </div>
+                    <SkeletonText lines={2} />
+                    <div className="flex gap-2">
+                        <Skeleton className="h-8 w-24 rounded-4xl" />
+                        <Skeleton className="h-8 w-20 rounded-4xl" />
+                    </div>
+                </div>
+            ))}
+        </Loading>
+    );
+}

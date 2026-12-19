@@ -550,4 +550,9 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
             "ALTER TABLE github_refs ADD COLUMN asks TEXT;\n" +
             "ALTER TABLE github_refs ADD COLUMN closed_at TEXT;",
     },
+    // The tool calls of the turn a manager's answer ends, which the panel folds above the answer.
+    {
+        version: 33,
+        sql: "ALTER TABLE manager_messages ADD COLUMN tools TEXT;",
+    },
 ];

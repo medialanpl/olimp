@@ -155,15 +155,32 @@ async function managerInput(
 
 // ---- Views ----
 
-// A manager as people see it: what waits in its chat, never its token.
+// What the manager and OLIMP write to the person, not the person's own messages and answers, nor
+// the `event`s OLIMP writes to the manager.
+const TOLD_ROLES = ["manager", "notice"];
+
+// A manager as people see it: what waits in its chat and the latest it told the person (the
+// panel's time and unread mark), never its token.
 async function managerView(store: Store, manager: Manager) {
+    const latest = await store.latestManagerMessage(manager.id, TOLD_ROLES);
     return {
         ...manager,
         queued: await store.queuedManagerMessages(manager.id, WAKING_ROLES),
         pendingCards: (await store.managerCards(manager.id, ["pending"])).length,
         openQuestions: (await store.managerQuestions(manager.id, true)).length,
+        latest: latest
+            ? {
+                  seq: latest.seq,
+                  role: latest.role,
+                  notice: latest.notice,
+                  createdAt: latest.createdAt,
+              }
+            : null,
     };
 }
+
+export type ManagerView = Awaited<ReturnType<typeof managerView>>;
+export type ManagerDetail = ManagerView & { tasks: Awaited<ReturnType<typeof trackedTasks>> };
 
 // The tasks it started or follows, each as it is now; a deleted task is left out.
 async function trackedTasks(store: Store, manager: Manager) {

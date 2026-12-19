@@ -492,7 +492,10 @@
             "searchProjects": "Szukaj projektów…",
             "workspace": "Obszar roboczy",
             "now": "Teraz",
-            "nowCount": "{count, plural, one {# pozycja czeka na Ciebie} few {# pozycje czekają na Ciebie} many {# pozycji czeka na Ciebie} other {# pozycji czeka na Ciebie}}"
+            "nowCount": "{count, plural, one {# pozycja czeka na Ciebie} few {# pozycje czekają na Ciebie} many {# pozycji czeka na Ciebie} other {# pozycji czeka na Ciebie}}",
+            "mode": "Tryb",
+            "projectsMode": "Projekty",
+            "managerMode": "Manager"
         },
         "header": {
             "live": "Na żywo",
@@ -2830,6 +2833,215 @@
             "access": {
                 "write": "Może zaczynać zadania",
                 "read": "Tylko odczyt"
+            },
+            "title": "Managerowie",
+            "description": "Długo żyjący agenci, którzy pilnują Twoich projektów, popychają pracę i pytają Cię tylko o to, co wymaga człowieka.",
+            "new": "Nowy manager",
+            "list": "Managerowie",
+            "none": "Nie masz jeszcze managerów",
+            "needsYou": "{count, plural, one {# czeka na Ciebie} few {# czekają na Ciebie} many {# czeka na Ciebie} other {# czeka na Ciebie}}",
+            "state": {
+                "waiting": "Czeka na Twoją odpowiedź",
+                "working": "Pracuje",
+                "quiet": "Cisza"
+            },
+            "attention": {
+                "waiting": "Czeka na Ciebie",
+                "unread": "Nieprzeczytane"
+            },
+            "accessShort": {
+                "write": "Zapis",
+                "read": "Odczyt"
+            },
+            "age": {
+                "now": "Teraz",
+                "minutes": "{count} min",
+                "hours": "{count} h",
+                "days": "{count} d"
+            },
+            "cadence": {
+                "minutes": "Co {count} min",
+                "hours": "{count, plural, one {Co godzinę} few {Co # godziny} many {Co # godzin} other {Co # godziny}}",
+                "days": "{count, plural, one {Raz dziennie} few {Co # dni} many {Co # dni} other {Co # dnia}}"
+            },
+            "check": {
+                "running": "Właśnie sprawdza",
+                "never": "Jeszcze nie",
+                "failed": "{count, plural, one {Ostatnie się nie udało} few {Nieudane # razy z rzędu} many {Nieudane # razy z rzędu} other {Nieudane # razy z rzędu}}",
+                "reported": "Coś Ci przekazał",
+                "quiet": "Nic nowego"
+            },
+            "nav": {
+                "approvals": "Zatwierdzenia",
+                "approvalsCount": "{count, plural, one {# zatwierdzenie czeka} few {# zatwierdzenia czekają} many {# zatwierdzeń czeka} other {# zatwierdzenia czeka}}",
+                "now": "Teraz",
+                "nowCount": "{count, plural, one {# pozycja czeka na Ciebie} few {# pozycje czekają na Ciebie} many {# pozycji czeka na Ciebie} other {# pozycji czeka na Ciebie}}",
+                "settings": "Ustawienia managerów"
+            },
+            "card": {
+                "merge": "Scalenie pull requesta",
+                "automation": "Włączenie automatyzacji",
+                "method": "Metoda",
+                "methods": {
+                    "squash": "Squash",
+                    "merge": "Merge commit",
+                    "rebase": "Rebase"
+                },
+                "head": "Przypięty head",
+                "version": "Wersja",
+                "proposed": "Zaproponowano",
+                "approve": {
+                    "merge": "Zatwierdź i scal",
+                    "automation": "Zatwierdź i włącz"
+                },
+                "reject": "Odrzuć",
+                "dismiss": "Odłóż"
+            },
+            "question": {
+                "title": "Pytanie",
+                "open": "Otwarte",
+                "answered": "Odpowiedziane",
+                "answer": "Twoja odpowiedź",
+                "placeholder": "Odpowiedz w kilku słowach",
+                "send": "Wyślij"
+            },
+            "task": {
+                "started": "Rozpoczął to zadanie",
+                "followed": "Śledzi to zadanie"
+            },
+            "chat": {
+                "back": "Wróć do managerów",
+                "watching": "Obserwuje",
+                "next": "Następne sprawdzenie {when}",
+                "checkNow": "Sprawdź teraz",
+                "details": "Szczegóły",
+                "settings": "Ustawienia",
+                "waiting": "Czeka na Ciebie: {cards, plural, one {# zatwierdzenie} few {# zatwierdzenia} many {# zatwierdzeń} other {# zatwierdzenia}}, {questions, plural, one {# pytanie} few {# pytania} many {# pytań} other {# pytania}}",
+                "jump": "Przejdź do pierwszej",
+                "earlier": "Wczytaj wcześniejsze wiadomości",
+                "emptyTitle": "{name} jeszcze nic nie napisał",
+                "empty": "Napisz, czemu ma się przyjrzeć, albo poczekaj na pierwsze sprawdzenie Twoich projektów.",
+                "queued": "W kolejce",
+                "tools": "{count, plural, one {Uruchomiono # polecenie} few {Uruchomiono # polecenia} many {Uruchomiono # poleceń} other {Uruchomiono # polecenia}}",
+                "showError": "Pokaż błąd",
+                "hideError": "Ukryj błąd",
+                "message": "Wiadomość",
+                "placeholder": "Napisz do: {name}",
+                "busy": "Odpowiada; Twoja wiadomość poczeka na następną turę",
+                "stop": "Zatrzymaj",
+                "toEnd": "Przejdź do najnowszych",
+                "nextSoon": "Następne sprawdzenie wkrótce"
+            },
+            "aside": {
+                "watching": "Obserwowane",
+                "edit": "Edytuj",
+                "noProjects": "Brak projektów",
+                "lastCheck": "Ostatnie sprawdzenie",
+                "when": "Kiedy",
+                "never": "Jeszcze nie",
+                "result": "Wynik",
+                "next": "Następne",
+                "soon": "Wkrótce",
+                "tasks": "Zadania",
+                "noTasks": "Nie rozpoczął jeszcze ani nie śledzi żadnego zadania."
+            },
+            "form": {
+                "look": "Wygląd",
+                "lookHint": "Wybierz wygląd, instrukcje decydują, co manager robi.",
+                "goal": "Co ma robić ten manager?",
+                "goalPlaceholder": "Na przykład: pilnuj moich repozytoriów i daj znać, gdy pull request będzie gotowy do scalenia",
+                "name": "Nazwa",
+                "instructions": "Instrukcje",
+                "instructionsPlaceholder": "Jak ma pracować: o czym meldować, czego nie ruszać",
+                "instructionsHint": "Cel i instrukcje trafiają do managera na początku każdej sesji.",
+                "projects": "Projekty",
+                "projectsHint": "Z zapisem może zaczynać i kontynuować zadania; tylko odczyt pozwala patrzeć i proponować.",
+                "accessOf": "Dostęp do {repo}",
+                "noRepos": "W OLIMP nie ma jeszcze projektów.",
+                "cadence": "Sprawdzaj projekty",
+                "cadenceHint": "Zaplanowane sprawdzenie woła model tylko wtedy, gdy czeka na Ciebie coś nowego.",
+                "agent": "Agent i model",
+                "agentOnly": "Na razie manager działa na {agent}: tylko jego da się ograniczyć do narzędzi OLIMP-a.",
+                "gone": "Nie ma go już w OLIMP"
+            },
+            "preset": {
+                "repos": {
+                    "label": "Pilnuj moich repozytoriów",
+                    "name": "Strażnik repozytoriów",
+                    "goal": "Pilnuj moich repozytoriów. Daj znać o nieudanych zadaniach, pracy, która utknęła, i pull requestach gotowych do scalenia."
+                },
+                "prs": {
+                    "label": "Popychaj PR-y",
+                    "name": "Manager PR-ów",
+                    "goal": "Popychaj moje pull requesty: proponuj scalenie gotowych, zlecaj zadanie naprawy czerwonych checków i mów, które czekają na review."
+                },
+                "tasks": {
+                    "label": "Prowadź duże zadania",
+                    "name": "Manager zadań",
+                    "goal": "Prowadź za mnie duże zadania: podziel je na zadania, doprowadź do końca i daj znać, gdy któreś wymaga mojej decyzji."
+                }
+            },
+            "newPage": {
+                "title": "Nowy manager",
+                "firstTitle": "Twój pierwszy manager",
+                "description": "Manager pilnuje wybranych projektów, rozmawia z Tobą tutaj i proponuje scalenia, które zatwierdzasz.",
+                "presets": "Propozycje",
+                "options": "Opcje",
+                "noProjects": "Bez projektów manager nie ma czego pilnować; dodasz je później w jego ustawieniach.",
+                "create": "Utwórz"
+            },
+            "settings": {
+                "title": "Ustawienia: {name}",
+                "description": "Jak wygląda, co robi, których projektów pilnuje i jak często.",
+                "general": "Manager",
+                "generalHint": "Zmiany działają od jego następnej tury.",
+                "saved": "Zapisano",
+                "openChat": "Otwórz czat",
+                "delete": "Usuń managera",
+                "deleteHint": "Jego czat, karty i pytania znikną razem z nim; rozpoczęte zadania zostają.",
+                "deleteQuestion": "Usunąć {name} razem z czatem?"
+            },
+            "all": {
+                "title": "Ustawienia managerów",
+                "description": "Wszyscy managerowie Twojego konta, ich projekty, kadencja i model.",
+                "hint": "Manager nigdy sam nie scala ani nie włącza automatyzacji: proponuje, a Ty zatwierdzasz w jego czacie albo w Zatwierdzeniach.",
+                "search": "Szukaj managerów…",
+                "actions": "Akcje: {name}",
+                "columns": {
+                    "manager": "Manager",
+                    "projects": "Projekty",
+                    "cadence": "Kadencja",
+                    "model": "Model",
+                    "nextCheck": "Następne sprawdzenie"
+                }
+            },
+            "approvals": {
+                "title": "Zatwierdzenia",
+                "description": "{count, plural, =0 {Nic nie czeka na Twoją decyzję} one {# propozycja czeka na Twoją decyzję} few {# propozycje czekają na Twoją decyzję} many {# propozycji czeka na Twoją decyzję} other {# propozycji czeka na Twoją decyzję}}",
+                "hint": "Zatwierdzenie wykonuje propozycję dokładnie tak, jak ją złożono: scalenie na headzie, który widział manager, automatyzację z ustawieniami, które widział. Jeśli coś się w międzyczasie zmieniło, karta zamyka się sama.",
+                "search": "Szukaj propozycji…",
+                "actions": "Akcje: {title}",
+                "openChat": "Otwórz w czacie",
+                "emptyTitle": "Nic nie czeka na zatwierdzenie",
+                "empty": "Tu pojawią się scalenia i automatyzacje proponowane przez Twoich managerów.",
+                "columns": {
+                    "proposal": "Propozycja",
+                    "manager": "Manager",
+                    "project": "Projekt",
+                    "details": "Szczegóły",
+                    "proposed": "Zaproponowano"
+                }
+            },
+            "now": {
+                "title": "Teraz managerów",
+                "description": "Na co czekają Twoi managerowie i jakie zadania prowadzą.",
+                "filter": "Manager",
+                "all": "Wszyscy managerowie",
+                "needs": "Czeka na Ciebie",
+                "running": "Zadania managerów w toku",
+                "emptyNeeds": "Nic na Ciebie nie czeka",
+                "emptyNeedsHint": "Tu pojawią się propozycje i pytania Twoich managerów.",
+                "emptyRunning": "Żadne zadanie managera teraz nie pracuje."
             }
         }
     }
