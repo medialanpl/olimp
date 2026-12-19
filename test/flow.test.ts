@@ -6,7 +6,9 @@ import {
     mkdtempSync,
     readFileSync,
     rmSync,
+    statSync,
     symlinkSync,
+    utimesSync,
     writeFileSync,
 } from "node:fs";
 import type { IncomingMessage } from "node:http";
@@ -2157,6 +2159,78 @@ esac`);
     assert.equal(gone.status, "failed");
     assert.match(gone.error ?? "", /scratch folder is gone/);
     assert.equal(existsSync(join(scratch, second.id)), false);
+});
+
+test("a sweep while a scratch thread's continuation works leaves the thread's folder alone", async () => {
+    const s = await setup(`case "$2" in
+  *Note*) echo first >> notes.txt; echo noted ;;
+  *Wait*) touch started; while [ ! -f go ]; do sleep 0.02; done; echo second >> notes.txt ;;
+esac`);
+    const { cfg, store, home } = s;
+    const definition = (name: string) =>
+        parseDefinition({ ...chain(step("work", name)), workspace: "scratch" });
+    const workflow = await store.createWorkflow({
+        name: "Campaign",
+        repo: "demo",
+        definition: definition("Note"),
+    });
+    const first = await store.createRun(workflow);
+    await runWorkflow(store, cfg, first);
+    assert.equal((await again(store, first.id)).status, "done");
+    const scratch = join(home, "scratch");
+    const folder = join(scratch, first.id);
+    // The thread's folder ended long ago, as far as its age tells.
+    const old = new Date(Date.now() - 30 * 86_400_000);
+    utimesSync(folder, old, old);
+    await store.updateWorkflow(workflow.id, {
+        name: "Campaign",
+        repo: "demo",
+        definition: definition("Wait"),
+    });
+    const next = await store.createRun(
+        (await store.workflow(workflow.id)) ?? workflow,
+        null,
+        null,
+        null,
+        "Again",
+        null,
+        first.id,
+    );
+    // The race: a sweep of another run's end lands after the claim, before the folder is opened.
+    const startJob = store.startJob.bind(store);
+    let swept: string[] | null = null;
+    const claimed = mock.method(
+        store,
+        "startJob",
+        async (...args: Parameters<Store["startJob"]>) => {
+            const started = await startJob(...args);
+            swept = await sweepScratch(store, scratch);
+            return started;
+        },
+    );
+    const running = runWorkflow(store, cfg, next);
+    try {
+        for (let i = 0; i < 500 && !existsSync(join(folder, "started")); i++)
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        assert.ok(existsSync(join(folder, "started")), "the continuation's agent started");
+        assert.deepEqual(swept, []);
+        // Taking the folder again starts its retention anew.
+        assert.ok(Date.now() - statSync(folder).mtimeMs < 60_000);
+        // Neither by its age nor even a month later: a run works in it.
+        assert.deepEqual(await sweepScratch(store, scratch), []);
+        assert.deepEqual(await sweepScratch(store, scratch, Date.now() + 30 * 86_400_000), []);
+        assert.ok(existsSync(folder));
+    } finally {
+        claimed.mock.restore();
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(join(folder, "go"), "");
+        await running;
+    }
+    const done = await again(store, next.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    assert.equal(readFileSync(join(folder, "notes.txt"), "utf8"), "first\nsecond\n");
+    // Once it ended, the folder goes by its own age again.
+    assert.deepEqual(await sweepScratch(store, scratch, Date.now() + 8 * 86_400_000), [first.id]);
 });
 
 test("a question that nobody answers in time leaves by its timeout port", async () => {

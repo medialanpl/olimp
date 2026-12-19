@@ -56,6 +56,7 @@ import {
 } from "./workflow-nodes.ts";
 import {
     branchOf,
+    holdScratch,
     openScratch,
     openWorktree,
     releaseWorktree,
@@ -563,8 +564,14 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
     const def = wr.definition;
     // A scratch run has no branch: nothing is committed or pushed.
     const scratch = isScratch(def);
+    // Held before the claim: a sweep meanwhile must not remove the thread's folder of a
+    // continuation, which is tracked by its own id.
+    const release = scratch ? holdScratch(folder) : () => {};
     const job = await claim(store, "run", wr.id, scratch ? null : (wr.branch ?? branchOf(folder)));
-    if (!job) return;
+    if (!job) {
+        release();
+        return;
+    }
     const state = wr.state ?? newState();
     // What the run leaves in a shared project folder's .olimp-out/ is what changed after this: a
     // run that waited began before.
@@ -737,6 +744,8 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
                 ).catch((error) => console.error(`run ${wr.id}: autosave ${error}`));
             await releaseWorktree(store, cfg, w, { folder, since: started });
         }
+        // A parked run's folder stays protected as a waiting run's.
+        release();
         job.done();
         if (!waiting) {
             parked.delete(folder);

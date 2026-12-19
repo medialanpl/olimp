@@ -410,6 +410,23 @@ export const scratchDir = (cfg: Pick<Config, "home">) => join(cfg.home, "scratch
 
 const SCRATCH_KEEP_MS = SCRATCH_KEEP_DAYS * 24 * 60 * 60 * 1000;
 
+// Scratch folders a run works in now, by folder name, counted. A continuation is tracked as a job
+// by its own id while it works in its thread's folder, so `isActive` alone does not cover it.
+const scratchHeld = new Map<string, number>();
+
+// Keeps a scratch folder from the sweep until the returned function is called (once is enough).
+export function holdScratch(folder: string): () => void {
+    scratchHeld.set(folder, (scratchHeld.get(folder) ?? 0) + 1);
+    let held = true;
+    return () => {
+        if (!held) return;
+        held = false;
+        const left = (scratchHeld.get(folder) ?? 1) - 1;
+        if (left > 0) scratchHeld.set(folder, left);
+        else scratchHeld.delete(folder);
+    };
+}
+
 // A new run gets an empty folder; a continuation of its thread, or a parked run, the one it left.
 export async function openScratch(
     store: Store,
@@ -423,6 +440,9 @@ export async function openScratch(
     const reused = existsSync(tree);
     if (reused) rmSync(join(tree, OLIMP_DIR), { recursive: true, force: true });
     mkdirSync(tree, { recursive: true });
+    // A thread's folder taken again starts its retention anew, as one just made.
+    const now = new Date();
+    utimesSync(tree, now, now);
     const clone = repoDir(cfg, repo);
     // The project's personal agent settings (git-ignored there) apply here as in a worktree.
     if (!reused && isGitFolder(clone)) await seedLocalLayer(clone, tree);
@@ -447,19 +467,23 @@ async function releaseScratch(
     await sweepScratch(store, dirname(w.tree));
 }
 
-// Removes the scratch folders that ended more than SCRATCH_KEEP_DAYS ago, but never one of a job
-// that runs or a run that waits (parked, or waiting in the database after a restart).
+// Removes the scratch folders that ended more than SCRATCH_KEEP_DAYS ago, but never one a run
+// works in (held, also by a continuation of its thread, or active), nor one of a run that waits
+// (parked, or waiting in the database after a restart). After the one await the loop is
+// synchronous, so a folder held before it runs is never removed.
 export async function sweepScratch(store: Store, dir: string, now = Date.now()): Promise<string[]> {
     if (!existsSync(dir)) return [];
     const waiting = new Set((await store.waitingRuns()).map(runFolder));
     const gone: string[] = [];
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (!entry.isDirectory() || isActive(entry.name) || waiting.has(entry.name)) continue;
-        const path = join(dir, entry.name);
+        const name = entry.name;
+        if (!entry.isDirectory() || scratchHeld.has(name) || isActive(name) || waiting.has(name))
+            continue;
+        const path = join(dir, name);
         if (now - statSync(path).mtimeMs < SCRATCH_KEEP_MS) continue;
         closeTerminalsIn(path);
         rmSync(path, { recursive: true, force: true });
-        gone.push(entry.name);
+        gone.push(name);
     }
     return gone;
 }
