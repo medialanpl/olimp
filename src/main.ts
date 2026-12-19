@@ -18,6 +18,7 @@ import { reportMemoryLimit, startHeartbeat, startLoadMonitor, takeNotifyEnv } fr
 import { currentVersion, startUpdateCheck } from "./machine.ts";
 import { loadMail } from "./mail.ts";
 import { ensureUpkeep } from "./memory-upkeep.ts";
+import { startNowClock } from "./now.ts";
 import { closeAllPreviews } from "./preview.ts";
 import { killAgents, startJobs } from "./proc.ts";
 import { startReferences } from "./references.ts";
@@ -191,6 +192,7 @@ export async function start(folder: string | null = null): Promise<void> {
     startGithubPoller(store, cfg);
     startAutoMerge(store, cfg);
     startReferences(store, cfg);
+    startNowClock(store, bus);
     startEventPurge(store);
     startUpdateCheck();
     startLoadMonitor();

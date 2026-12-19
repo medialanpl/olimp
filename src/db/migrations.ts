@@ -489,4 +489,17 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
             "title TEXT NOT NULL, checks TEXT, review TEXT, merge_state TEXT, merged_at TEXT, " +
             "checked_at TEXT NOT NULL);",
     },
+    // The Now page: since when a pull request has its state (a new state is a new item), and
+    // what each account dismissed or snoozed there, by project and the item's key ("" is the
+    // installation); two projects on one GitHub repository show its pull requests apart.
+    {
+        version: 29,
+        sql:
+            "ALTER TABLE github_refs ADD COLUMN changed_at TEXT;\n" +
+            "UPDATE github_refs SET changed_at = checked_at;\n" +
+            "CREATE TABLE now_marks (user_id TEXT NOT NULL, item TEXT NOT NULL, " +
+            "repo TEXT NOT NULL, until TEXT, created_at TEXT NOT NULL, " +
+            "PRIMARY KEY (user_id, repo, item));\n" +
+            "CREATE INDEX now_marks_until ON now_marks (until) WHERE until IS NOT NULL;",
+    },
 ];

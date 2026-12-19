@@ -692,7 +692,8 @@ async function readEvents(res: Response, count: number) {
                     .find((l) => l.startsWith(`${name}: `))
                     ?.slice(name.length + 2);
             const data = field("data");
-            if (data)
+            // Each change of a task also tells its project's Now page (test/now.test.ts).
+            if (data && field("event") !== "now")
                 events.push({
                     id: field("id") ?? "",
                     event: field("event") ?? "",
@@ -722,10 +723,12 @@ test("the event stream delivers task changes and agent events in order, with a t
     const running = runTask(store, cfg, task);
     const events = await readEvents(res, 12);
     await running;
+    const ids = events.map((e) => Number(e.id));
     assert.deepEqual(
-        events.map((e) => e.id),
-        Array.from({ length: 12 }, (_, i) => String(i + 1)),
+        ids,
+        [...ids].sort((a, b) => a - b),
     );
+    assert.equal(new Set(ids).size, 12);
     const shown = events.map(({ event, data }) =>
         event === "task"
             ? `task ${(data.task as Task).status}`

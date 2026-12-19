@@ -280,8 +280,10 @@ curl -s localhost:4850/api/tasks
 | `PUT /api/tasks/:id/archive`, `DELETE …/archive` | archive a finished task (out of the active lists, `archivedAt` set; `task.notFinished` while queued or running), restore it |
 | `GET /api/pins`, `PUT /api/tasks/:id/pin`, `DELETE …/pin` | your pinned task ids in the order you pinned them (the installation's while there are no accounts); pin, unpin, each replying with the list |
 | `GET /api/reads`, `PUT /api/tasks/:id/read`, `DELETE …/read`, the same under `/api/workflow-runs/:id/read` | the tasks and runs you have read, `{ tasks, runs }` (the installation's while there are no accounts; a finished one missing is unread); mark read, mark unread, each replying with the lists |
+| `GET /api/repos/:repo/now` | the project's Now page for you (see [Now](#now)): `{repo, needs, progress, settled, snoozed, dismissed}` |
+| `POST /api/repos/:repo/now/dismiss` `{key}`, `POST …/now/snooze` `{key, until}`, `POST …/now/restore` `{key}` | dismiss an item of the page, snooze it until `until` (an ISO time in the next 60 days; `now.invalidUntil`), bring it back; yours alone (the installation's while there are no accounts), each replying with the page; a key that is no item's key is `now.invalidKey` |
 | `GET /api/costs?by=day\|repo\|agent\|author\|model&days=30` | usage of tasks and runs queued in the last `days` (1 to 366): `total` and `groups` |
-| `GET /api/events` | Server-Sent Events: changes of tasks and runs, agent events and new states of their pull requests and issues as they happen |
+| `GET /api/events` | Server-Sent Events: changes of tasks and runs, agent events, new states of their pull requests and issues, and `now` (`{repo, user?}`) when a project's Now page may have changed, as they happen |
 | `GET /api/skill-sources`, `POST /api/skill-sources` `{repo}` | list, register a skills repository |
 | `DELETE /api/skill-sources/:owner/:name` | unregister a skills repository and delete its clone |
 | `GET /api/skills?repo=` | skills of all sources: `id` (`owner/repo:name`), `name`, `description`, `source`; with `repo` the project's own skills first (`id` `./name`, `source` `.`) |
@@ -1069,7 +1071,8 @@ OLIMP keeps the last known state of every pull request and issue its tasks and r
 pull request a task or run opened, the one a review task reviews, and the issue a task came from.
 Every task and run in the API (lists and one) carries it in `refs`: `refs.pr` and `refs.issue`
 (always null for a run), each `{github, kind, number, url, state, title, checks, review, merge,
-mergedAt, checkedAt}` or null when the job has none:
+mergedAt, checkedAt, changedAt}` or null when the job has none (`changedAt`: since when its state,
+checks, review and merge are as they are):
 
 - `state`: `open`, `draft`, `merged` or `closed` (an issue is `open` or `closed`); null, with
   `checkedAt`, until OLIMP read it once.
@@ -1090,6 +1093,44 @@ and the project's Git page. A change of state is published on `GET /api/events` 
 pull request and issue of a task show as a chip: its number, the state by icon and colour, a dot
 for the checks (green, red, pulsing while they run) and a sign for the review or a conflict, the
 rest on hover.
+
+### Now
+
+Each project's first page in the panel, `/project/<id>/now`, is Now: one place with what waits for
+you and what is at work. The sidebar counts what waits for you beside it. OLIMP works the items out
+in the API, so `GET /api/repos/:repo/now` and `olimp_list_now` give the same page:
+
+- `needs`, waits for you: a run waiting at a gate or a question (`answer`, with `wait`: its
+  `kind`, `question` and `options`), answered on the card itself (Approve or Reject with a comment,
+  or the question's options and an answer of your own); a pull request of a task or run that is
+  ready to merge, has failing checks or a conflict (`pr`: `ready`, `failing`, `conflict`; read
+  from [the stored state](#pull-request-and-issue-states)); a task or run whose newest step failed
+  (`failed`); and one that finished and you have not read (`done`). A pull request that waits for
+  you stands for its task's unread answer. Answers come first, then pull requests in trouble,
+  failures, pull requests to merge and unread answers, the newest first in each.
+- `progress`, in progress: queued and running tasks and runs, and runs waiting for CI or their
+  subtasks, with the newest line of the agent's trace (`job.activity`), live.
+- `settled`, probably handled, folded and not counted: a failure or unread answer whose pull request
+  was merged or closed after it, also outside OLIMP (the background read sees it), and a question
+  that stopped waiting without your answer: someone else answered it, or its time ran out.
+
+A failure or an unread answer stays 7 days; an open pull request and work stay while they last.
+The subtasks of a dispatched task and of a run report to it and show only while they work. An
+archived task leaves the page.
+
+Every item has a key: its kind, what it is and the moment its state began, e.g.
+`pr:acme/demo#7:<since>`, so the same thing in a new state is a new item: a new red check after a
+fix, a continuation that fails again, a run's next question. Each card has ✕ (dismiss) and a menu:
+Open, Snooze (an hour, until tomorrow at 9:00, a week, in your time zone), Copy link, and for a
+task Archive, for a job at work Stop. Every action shows a toast with Undo for 5 seconds (hovering
+holds it); Stop is sent only once the toast goes, so Undo never has to stop a stop. On a phone a
+card slides left to show Snooze and Dismiss. Dismissals and snoozes are yours (the installation's
+without accounts), kept by key: a dismissal lapses after 30 days, and an item still there then
+comes back once; a snooze ends at its time, and the item comes back by itself if it still holds its
+key; one that changed meanwhile is back at once under its new key, and one that is gone stays gone.
+Snoozed items wait in a folded list with the time each comes back and Bring back. Every change that
+may move an item (a task or run, a pull request's state, a read, a dismissal, a snooze that ended)
+is published as `event: now` with the project, and the page reads itself again.
 
 ### Composer
 
@@ -1263,6 +1304,7 @@ picked stays marked. A block that is not valid JSON of that shape shows as code.
 `olimp_list_notes`, `olimp_add_note`, `olimp_delete_note`, `olimp_get_memory_map`,
 `olimp_get_memory_page`, `olimp_search_memory`, `olimp_create_memory_page`, `olimp_update_memory_page`,
 `olimp_add_memory_section`, `olimp_update_memory_section`, `olimp_list_unwoven_notes`,
+`olimp_list_now`, `olimp_dismiss_now_item`, `olimp_snooze_now_item`, `olimp_restore_now_item`,
 `olimp_list_integrations`, `olimp_add_integration`, `olimp_update_integration`,
 `olimp_delete_integration`, `olimp_enable_issues`, `olimp_disable_issues`, `olimp_set_commands`
 and `olimp_clear_commands`. It calls the running

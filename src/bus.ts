@@ -7,7 +7,10 @@ export type BusEvent =
     // A pull request or issue of a task or run changed on GitHub; the jobs that name it carry it.
     | { type: "reference"; reference: Reference }
     // Only which terminal changed: its output is read through the API, by those who may.
-    | { type: "terminal"; owner: string; id: string };
+    | { type: "terminal"; owner: string; id: string }
+    // A project's Now page may have changed (GET /api/repos/:repo/now tells how); `user` when
+    // only that account's view changed ("" is the installation without accounts).
+    | { type: "now"; repo: string; user?: string };
 
 type Listener = (event: BusEvent) => void;
 
@@ -42,14 +45,30 @@ const summaryOf = ({ log: _, ...task }: Task): Omit<Task, "log"> => task;
 export function publishing(store: Store, bus: EventBus): Store {
     const task = async (id: string) => {
         const found = await store.task(id);
-        if (found) bus.publish({ type: "task", task: summaryOf(found) });
+        if (found) {
+            bus.publish({ type: "task", task: summaryOf(found) });
+            bus.publish({ type: "now", repo: found.repo });
+        }
     };
     const run = async (id: string) => {
         const found = await store.run(id);
         if (found) {
             const { definition: _, steps: __, ...summary } = found;
             bus.publish({ type: "run", run: summary });
+            bus.publish({ type: "now", repo: found.repo });
         }
+    };
+    // The projects on that GitHub repository, whose pages show its pull requests.
+    const projectsOf = async (references: Reference[]) => {
+        const githubs = new Set(references.map((ref) => ref.github.toLowerCase()));
+        if (!githubs.size) return;
+        for (const repo of await store.repos())
+            if (repo.github && githubs.has(repo.github.toLowerCase()))
+                bus.publish({ type: "now", repo: repo.id });
+    };
+    const reader = async (user: string, kind: JobKind, id: string) => {
+        const found = kind === "task" ? await store.task(id) : await store.run(id);
+        if (found) bus.publish({ type: "now", repo: found.repo, user });
     };
     const job = (kind: JobKind, id: string) => (kind === "task" ? task(id) : run(id));
     const created = (result: unknown) => {
@@ -69,9 +88,16 @@ export function publishing(store: Store, bus: EventBus): Store {
         startJob: ([kind, id], result) => result && job(kind as JobKind, id as string),
         cancelQueued: ([kind, id], result) => result && job(kind as JobKind, id as string),
         addAgentEvent: (_, result) => bus.publish({ type: "agent", event: result as AgentEvent }),
-        saveReferences: (_, result) => {
+        saveReferences: async (_, result) => {
             for (const reference of result as Reference[])
                 bus.publish({ type: "reference", reference });
+            await projectsOf(result as Reference[]);
+        },
+        markRead: ([user, kind, id]) => reader(user as string, kind as JobKind, id as string),
+        markNow: ([user, repo]) =>
+            bus.publish({ type: "now", repo: repo as string, user: user as string }),
+        unmarkNow: ([user, repo], done) => {
+            if (done) bus.publish({ type: "now", repo: repo as string, user: user as string });
         },
     };
     return new Proxy(store, {

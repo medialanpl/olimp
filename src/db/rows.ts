@@ -353,6 +353,7 @@ export const toRef = (r: Row): Reference => ({
     merge: (r.merge_state ?? null) as RefMerge | null,
     mergedAt: r.merged_at ?? null,
     checkedAt: r.checked_at as string,
+    changedAt: (r.changed_at ?? r.checked_at) as string,
 });
 
 export const toRun = (r: Row): WorkflowRun => ({

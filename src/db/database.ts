@@ -239,6 +239,8 @@ export interface Reference {
     merge: RefMerge | null;
     mergedAt: string | null;
     checkedAt: string | null;
+    // Since when its state, checks, review and merge state are as they are; null until read once.
+    changedAt: string | null;
 }
 
 // A job's pull request (the one it opened, or the one a review task reviews) and its issue.
@@ -513,6 +515,14 @@ export type JobKind = Job["kind"];
 export interface Reads {
     tasks: string[];
     runs: string[];
+}
+
+// An item of the Now page an account dismissed (`until` null) or snoozed until a moment.
+export interface NowMark {
+    item: string;
+    repo: string;
+    until: string | null;
+    createdAt: string;
 }
 
 // What a run copies from its workflow when queued.

@@ -1,11 +1,14 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { headers, reportUnauthorized } from "./api";
+import { useMe } from "./auth";
 import { notifyEnabled } from "./notify";
 import { keys, type Trace, taskSource } from "./queries";
 import type {
+    AgentEvent,
     BusEvent,
     JobRefs,
+    NowList,
     Reference,
     RunSummary,
     Task,
@@ -73,6 +76,41 @@ function applyRef(client: QueryClient, ref: Reference): void {
     );
 }
 
+// A burst of changes (a task's every update, several pull requests read at once) reads a
+// project's Now page once, and at least every NOW_WAIT_MAX_MS while the burst goes on.
+const NOW_DEBOUNCE_MS = 400;
+const NOW_WAIT_MAX_MS = 2000;
+const nowTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; first: number }>();
+
+function rereadNow(client: QueryClient, repo: string): void {
+    if (!client.getQueryState(keys.now(repo))) return;
+    const pending = nowTimers.get(repo);
+    const first = pending?.first ?? Date.now();
+    clearTimeout(pending?.timer);
+    const delay = Math.max(0, Math.min(NOW_DEBOUNCE_MS, first + NOW_WAIT_MAX_MS - Date.now()));
+    const timer = setTimeout(() => {
+        nowTimers.delete(repo);
+        void client.invalidateQueries({ queryKey: keys.now(repo) });
+    }, delay);
+    nowTimers.set(repo, { timer, first });
+}
+
+// The newest line of an agent's trace on the Now cards of the job at work, without a read.
+function applyActivity(client: QueryClient, event: AgentEvent): void {
+    if (event.type !== "text" && event.type !== "tool") return;
+    const step = event.task ?? event.run;
+    if (!step) return;
+    client.setQueriesData<NowList>({ queryKey: keys.nows }, (list) => {
+        if (!list?.progress.some((item) => item.job.step === step)) return list;
+        const progress = list.progress.map((item) =>
+            item.job.step === step
+                ? { ...item, job: { ...item.job, activity: event.summary.slice(0, 300) } }
+                : item,
+        );
+        return { ...list, progress };
+    });
+}
+
 const terminalListeners = new Map<string, Set<() => void>>();
 
 // A terminal's view reads its output again when the stream says it changed, and after a reconnect.
@@ -111,7 +149,14 @@ function finished<T extends { id: string; status: string }>(
     );
 }
 
-function apply(client: QueryClient, event: BusEvent, onFinished: (job: Finished) => void): void {
+// `viewer` is the signed-in account ("" without accounts): a Now change of another one's own
+// view (a read, a dismissal) is not this tab's.
+function apply(
+    client: QueryClient,
+    event: BusEvent,
+    onFinished: (job: Finished) => void,
+    viewer: string,
+): void {
     if (event.type === "task") {
         const task = event.task;
         if (finished(client.getQueryData<TaskSummary[]>(keys.tasks), task))
@@ -153,7 +198,10 @@ function apply(client: QueryClient, event: BusEvent, onFinished: (job: Finished)
         pokeTerminals(event.id);
     } else if (event.type === "reference") {
         applyRef(client, event.reference);
+    } else if (event.type === "now") {
+        if (event.user === undefined || event.user === viewer) rereadNow(client, event.repo);
     } else {
+        applyActivity(client, event.event);
         const { task, run } = event.event;
         const key = task ? keys.trace("task", task) : run ? keys.trace("run", run) : null;
         if (key)
@@ -174,6 +222,8 @@ export function useLiveEvents(onFinished: (job: Finished) => void = () => {}): L
     const [state, setState] = useState<LiveState>("connecting");
     const finishedRef = useRef(onFinished);
     finishedRef.current = onFinished;
+    const viewer = useRef("");
+    viewer.current = useMe()?.id ?? "";
     useEffect(() => {
         let conn: AbortController | null = null;
         let delay = RETRY_MIN_MS;
@@ -199,6 +249,7 @@ export function useLiveEvents(onFinished: (job: Finished) => void = () => {}): L
                 void client.invalidateQueries({ queryKey: keys.tasks });
                 void client.invalidateQueries({ queryKey: keys.runs });
                 void client.invalidateQueries({ queryKey: keys.traces });
+                void client.invalidateQueries({ queryKey: keys.nows });
                 pokeTerminals();
                 const decoder = new TextDecoder();
                 let buffer = "";
@@ -216,8 +267,11 @@ export function useLiveEvents(onFinished: (job: Finished) => void = () => {}): L
                             .map((line) => line.slice(5).trim())
                             .join("\n");
                         if (data)
-                            apply(client, JSON.parse(data) as BusEvent, (job) =>
-                                finishedRef.current(job),
+                            apply(
+                                client,
+                                JSON.parse(data) as BusEvent,
+                                (job) => finishedRef.current(job),
+                                viewer.current,
                             );
                     }
                 }

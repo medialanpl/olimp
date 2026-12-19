@@ -79,6 +79,10 @@
   repository and its parser, the background read (`startReferences`) and `readPull`, a read of one
   pull request that stores it. `src/refs.ts` holds what the store shares with it: the key and
   address of a reference and when one is settled.
+- `src/now.ts`: a project's Now page (see [Now](#now)): the items worked out from the stored
+  tasks, runs, reads and pull request states (`nowItems`), what an account dismissed and snoozed
+  laid over them (`nowList`), both read by `projectNow`, and the clock that ends snoozes
+  (`startNowClock`).
 - `src/workflow-runner.ts`: a workflow run walks its graph with a plain `switch` on the node type,
   parks while it waits and is woken by an answer, CI, its children or a timeout (`startWaits`); a
   task or run that ends wakes the run waiting for it.
@@ -250,7 +254,13 @@ The task `error` and `log` fields are raw output too.
   (`open`, `draft`, `merged`, `closed`), `title`, and for a pull request `checks`, `review`,
   `merge_state` and `merged_at`; `checked_at` is the last read that succeeded. No foreign key: a
   row is found from a task's `pr_url`, `review_pr` or `issue` (with its project's `github`) or a
-  run's `pr_url`, and the store adds it to each task and run it reads as `refs`.
+  run's `pr_url`, and the store adds it to each task and run it reads as `refs`. `changed_at`
+  (migration 29) is when its state, checks, review or merge state last changed.
+- `now_marks` (migration 29): what an account dismissed or snoozed on a project's Now page:
+  `user_id` (`""` without accounts), `item` (the item's key), `repo`, `until` (null for a
+  dismissal, else when the snooze ends), `created_at`; the primary key is
+  `(user_id, repo, item)`, so two projects on one GitHub repository keep their own marks of its
+  pull requests, and an account keeps at most 500.
 - `schema_migrations`: `version`, `applied_at`, one row per migration applied.
 
 Skill files live only in the clones under `OLIMP_HOME/skills/`, never in the database.
@@ -983,12 +993,14 @@ for; a step's `effort`), so a model at two levels is two rows.
 `createRun`, `update`, `updateRun`, `startJob`, `cancelQueued` and `addAgentEvent`, reads the task
 or run back and publishes it (a task without `log`, a run without `definition` and `steps`), or the
 agent event as stored; after `saveReferences` it publishes each pull request or issue whose state
-changed as a `reference` event. The API, the worker, the scheduler and the issue poller all get the wrapped
+changed as a `reference` event. A `now` event (`{repo, user?}`) follows each task and run, each
+saved reference (for the projects on its GitHub repository), `markRead`, `markNow` and `unmarkNow`
+(with the account); it carries no data, only that the project's Now page may have changed. The API, the worker, the scheduler and the issue poller all get the wrapped
 store, so every change reaches the bus without the runner knowing about it; with no listener
 nothing is read back. The bus is in-process only, like the worker: one OLIMP, one bus.
 
 `GET /api/events` subscribes one Server-Sent Events stream per connection: `id` counts the events
-of that connection, `event` is `task`, `run`, `agent`, `terminal` or `reference`, `data` the JSON. It passes the same host,
+of that connection, `event` is `task`, `run`, `agent`, `terminal`, `reference` or `now`, `data` the JSON. It passes the same host,
 origin and token checks as every path, with the token only in `Authorization` (never a query
 parameter, which would land in proxy and server logs). A comment line every 25 seconds keeps
 proxies from closing an idle stream. At most 10 streams are open; the 11th gets
@@ -1032,6 +1044,46 @@ The `reference` event on the bus carries each change to the panel, whose `web/sr
 puts it into every cached task and run that names it, and to `olimp_watch_events`. The panel shows
 a reference with `RefChip` (`web/src/components/ref-chip.tsx`) in the task table, the dashboard,
 the sidebar, the task's header and chat and the run's header.
+
+## Now
+
+`src/now.ts` works a project's Now page out on every read; nothing but the dismissals and snoozes is
+stored. `projectNow` reads the threads of the project's tasks and runs that changed in the last 30
+days or still work (`Store.nowTasks`, `nowRuns`, each thread whole), the caller's reads, the newest
+trace line of what runs (`lastAgentEvents`) and the caller's marks still in force (`nowMarks`).
+`nowItems` is a pure function of them and the time:
+
+- A task thread is its steps by `thread`; the newest step decides. Every queued or running step is
+  a `work` item. A thread not archived whose newest step finished gives a `pr` item when its newest
+  pull request is open and asks for something (`prAttention`: a conflict, failing checks, or
+  `clean` with checks not pending and no changes requested), and, within `RECENT_MS` (7 days), a
+  `failed` item when the step failed, or a `done` one when it is done, unread and has no such pull
+  request. A child (a dispatch's subtask, a task a run queued) gives only work items.
+- A run waiting at a gate or a question is an `answer` item; one waiting for CI or its children is
+  work. A wait that ended without the caller's answer (`answeredBy` another account, or
+  `timedOut`) is a settled `answer` item for 7 days, unless the run was cancelled. The newest run
+  of a run thread gives `pr`, `failed` and `done` items as a task thread does.
+- A `failed` or `done` item whose pull request ended (`prEnded`: merged at `mergedAt`, closed at
+  `changedAt`) at or after the item's `since` is settled; one that ended before (the step failed
+  after the merge) still needs a person.
+
+The key is `<kind>:<id>:<since>`: the run and its wait's `since` for an answer, the newest step and
+its `updated_at` for `done` and `failed` (a continuation is a new step, a resumed run that fails
+again a new time), the pull request (`owner/name#number`) and its `changed_at` for `pr`, the job
+and its `created_at` for work. `saveReferences` moves `changed_at` only when the state, checks,
+review or merge state differ, never for a title or a read that changed nothing, so a key holds
+while its state does. `nowList` takes out what the caller dismissed (counted), puts the snoozed
+apart with their time, and sorts each section. The API accepts only keys of that form
+(`NOW_KEY`), as the MCP tools do.
+
+`startNowClock` runs in the API process every 30 seconds: `endNowMarks` deletes the snoozes whose
+time came and the dismissals older than 30 days, and a `now` event goes out for each project whose
+page that changes. `nowMarks` leaves out an ended snooze itself, so the clock's delay never holds an
+item back. The panel (`web/src/pages/now.tsx`) reads the page with `useNow`, reads it again on a
+`now` event of its project (several within 400 ms once), and puts each agent event's line on the
+card of the job at work without a read (`web/src/lib/events.ts`). Its toasts
+(`web/src/components/undo-toast.tsx`) hold Undo for 5 seconds and send an action that cannot be
+undone (Stop) only when they go, also when the page is left.
 
 ## Cancelling
 

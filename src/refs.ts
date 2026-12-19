@@ -33,6 +33,7 @@ export const unread = (github: string, kind: RefKind, number: number): Reference
     merge: null,
     mergedAt: null,
     checkedAt: null,
+    changedAt: null,
 });
 
 export const NO_REFS: JobRefs = { pr: null, issue: null };

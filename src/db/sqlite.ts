@@ -26,6 +26,7 @@ import type {
     MemorySectionInput,
     Note,
     NoteSource,
+    NowMark,
     Reads,
     Reference,
     RefRead,
@@ -863,6 +864,110 @@ export class SqliteDatabase {
                 .run(user, kind, id);
     }
 
+    // The tasks of a project's threads that one of them changed since `since`, or that are
+    // still at work, each thread whole; oldest first.
+    async nowTasks(repo: string, since: string): Promise<Task[]> {
+        const rows = this.db
+            .prepare(
+                "SELECT * FROM tasks WHERE COALESCE(thread, id) IN (SELECT COALESCE(thread, id) " +
+                    "FROM tasks WHERE repo = ? AND (updated_at >= ? OR status IN ('queued', 'running'))) " +
+                    "ORDER BY created_at, id",
+            )
+            .all(repo, since) as Row[];
+        return this.withRefs(rows.map(toTask));
+    }
+
+    // The same for workflow runs, which also wait.
+    async nowRuns(repo: string, since: string): Promise<WorkflowRun[]> {
+        const rows = this.db
+            .prepare(
+                "SELECT * FROM workflow_runs WHERE COALESCE(thread, id) IN (SELECT COALESCE(thread, id) " +
+                    "FROM workflow_runs WHERE repo = ? AND (updated_at >= ? OR " +
+                    "status IN ('queued', 'running', 'waiting'))) ORDER BY created_at, id",
+            )
+            .all(repo, since) as Row[];
+        return this.withRefs(rows.map(toRun));
+    }
+
+    // The newest line of the trace of each of these tasks and runs.
+    async lastAgentEvents(jobs: { tasks: string[]; runs: string[] }): Promise<AgentEvent[]> {
+        const rows = this.db
+            .prepare(
+                "SELECT * FROM agent_events WHERE seq IN (" +
+                    "SELECT MAX(seq) FROM agent_events WHERE task IN (SELECT value FROM json_each(?)) " +
+                    "AND kind IN ('text', 'tool') GROUP BY task UNION ALL " +
+                    "SELECT MAX(seq) FROM agent_events WHERE run IN (SELECT value FROM json_each(?)) " +
+                    "AND kind IN ('text', 'tool') GROUP BY run)",
+            )
+            .all(JSON.stringify(jobs.tasks), JSON.stringify(jobs.runs)) as Row[];
+        return rows.map(toAgentEvent);
+    }
+
+    // What an account dismissed or snoozed on a project's Now page and still holds at `at`.
+    async nowMarks(user: string, repo: string, at = new Date().toISOString()): Promise<NowMark[]> {
+        const rows = this.db
+            .prepare(
+                "SELECT * FROM now_marks WHERE user_id = ? AND repo = ? AND " +
+                    "(until IS NULL OR until > ?) ORDER BY created_at, item",
+            )
+            .all(user, repo, at) as Row[];
+        return rows.map((r) => ({
+            item: r.item as string,
+            repo: r.repo as string,
+            until: (r.until ?? null) as string | null,
+            createdAt: r.created_at as string,
+        }));
+    }
+
+    // Dismisses an item (`until` null) or snoozes it, for one account; an account keeps at
+    // most `max`, the oldest go first.
+    async markNow(
+        user: string,
+        repo: string,
+        item: string,
+        until: string | null,
+        max: number,
+    ): Promise<void> {
+        this.transaction(() => {
+            this.db
+                .prepare(
+                    "INSERT INTO now_marks VALUES (?, ?, ?, ?, ?) " +
+                        "ON CONFLICT (user_id, repo, item) " +
+                        "DO UPDATE SET until = excluded.until, created_at = excluded.created_at",
+                )
+                .run(user, item, repo, until, new Date().toISOString());
+            this.db
+                .prepare(
+                    "DELETE FROM now_marks WHERE user_id = ? AND rowid NOT IN (SELECT rowid FROM " +
+                        "now_marks WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)",
+                )
+                .run(user, user, max);
+        });
+    }
+
+    // Brings a dismissed or snoozed item of a project back; false when it was neither.
+    async unmarkNow(user: string, repo: string, item: string): Promise<boolean> {
+        const deleted = this.db
+            .prepare("DELETE FROM now_marks WHERE user_id = ? AND repo = ? AND item = ?")
+            .run(user, repo, item);
+        return Number(deleted.changes) > 0;
+    }
+
+    // Deletes the snoozes that ended by `at` and the dismissals made before `dismissedBefore`;
+    // returns the projects whose pages they change.
+    async endNowMarks(at: string, dismissedBefore: string): Promise<string[]> {
+        const ended =
+            "FROM now_marks WHERE (until IS NOT NULL AND until <= ?) OR " +
+            "(until IS NULL AND created_at < ?)";
+        return this.transaction(() => {
+            const repos = this.db
+                .prepare(`SELECT DISTINCT repo ${ended} ORDER BY repo`)
+                .all(at, dismissedBefore) as Row[];
+            this.db.prepare(`DELETE ${ended}`).run(at, dismissedBefore);
+            return repos.map((r) => r.repo as string);
+        });
+    }
+
     // Saved settings by name; null deletes one.
     async settings(): Promise<Record<string, string>> {
         const rows = this.db.prepare("SELECT name, value FROM settings").all() as Row[];
@@ -1346,12 +1451,13 @@ export class SqliteDatabase {
             const get = this.db.prepare("SELECT * FROM github_refs WHERE ref = ?");
             const put = this.db.prepare(
                 "INSERT INTO github_refs (ref, github, kind, number, url, state, title, checks, " +
-                    "review, merge_state, merged_at, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+                    "review, merge_state, merged_at, checked_at, changed_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
                     "ON CONFLICT (ref) DO UPDATE SET github = excluded.github, kind = excluded.kind, " +
                     "url = excluded.url, state = excluded.state, title = excluded.title, " +
                     "checks = excluded.checks, review = excluded.review, " +
                     "merge_state = excluded.merge_state, merged_at = excluded.merged_at, " +
-                    "checked_at = excluded.checked_at",
+                    "checked_at = excluded.checked_at, changed_at = excluded.changed_at",
             );
             for (const read of reads) {
                 const key = refKey(read.github, read.number);
@@ -1371,7 +1477,12 @@ export class SqliteDatabase {
                     merge: read.kind === "issue" ? null : keep("merge"),
                     mergedAt: read.kind === "issue" ? null : keep("mergedAt"),
                     checkedAt: at,
+                    changedAt: at,
                 };
+                // What the Now page tells apart: a new one of these is a new state since `at`.
+                const states = ["state", "checks", "review", "merge"] as const;
+                if (before && states.every((field) => before[field] === next[field]))
+                    next.changedAt = before.changedAt;
                 put.run(
                     key,
                     next.github,
@@ -1385,6 +1496,7 @@ export class SqliteDatabase {
                     next.merge,
                     next.mergedAt,
                     at,
+                    next.changedAt,
                 );
                 const fields = ["kind", "state", "title", "checks", "review", "merge"] as const;
                 // Once in each window of REF_FRESH_MS, wherever the reads fall in it.

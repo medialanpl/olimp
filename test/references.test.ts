@@ -310,7 +310,8 @@ test("the background read asks each repository once, skips settled ones and keep
 test("a stored state changes only with what the read told, and each change is published once", async () => {
     const { store, bus } = await setup();
     const events: BusEvent[] = [];
-    bus.subscribe((event) => events.push(event));
+    // The Now page's own events are tested in test/now.test.ts.
+    bus.subscribe((event) => event.type !== "now" && events.push(event));
     const read: RefRead = {
         github: "acme/demo",
         kind: "pr",

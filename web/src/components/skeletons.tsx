@@ -138,6 +138,33 @@ export function CardSkeleton({
     );
 }
 
+// The Now page: a section heading with its count, then cards with an icon tile, a title, a line
+// of facts and the card's buttons.
+export function NowSkeleton() {
+    return (
+        <div className="mx-auto w-full max-w-3xl space-y-8">
+            {[3, 2].map((cards) => (
+                <div key={cards} className="space-y-3">
+                    <div className="flex items-center gap-2">
+                        <Skeleton className="h-4 w-28" />
+                        <Skeleton className="h-5 w-7 rounded-full" />
+                    </div>
+                    {times(cards).map((n) => (
+                        <div key={n} className="flex gap-3 rounded-xl border bg-card p-3 sm:p-4">
+                            <Skeleton className="size-9 shrink-0 rounded-lg" />
+                            <div className="min-w-0 flex-1 space-y-2">
+                                <Skeleton className="h-4 w-3/5" />
+                                <Skeleton className="h-3 w-2/5" />
+                            </div>
+                            <Skeleton className="size-8 shrink-0 rounded-full" />
+                        </div>
+                    ))}
+                </div>
+            ))}
+        </div>
+    );
+}
+
 // The JobPage shell of a task or a run: the header, the underlined tabs, then the first tab.
 export function JobPageSkeleton() {
     return (
