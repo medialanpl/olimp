@@ -170,8 +170,18 @@ function TerminalView({
                 RESIZE_MS,
             );
         });
+        // The first fit's size goes to the shell even when it equals xterm's 80x24, which emits no
+        // resize: a shell reopened in a panel of another size would otherwise keep its old one.
+        let sized = false;
         const observer = new ResizeObserver(() => {
-            if (el.clientWidth && el.clientHeight) fit.fit();
+            if (!el.clientWidth || !el.clientHeight) return;
+            fit.fit();
+            if (sized) return;
+            sized = true;
+            void api(path(owner, session.id, "resize"), {
+                method: "POST",
+                body: { cols: term.cols, rows: term.rows },
+            }).catch(() => {});
         });
         observer.observe(el);
         const repaint = new MutationObserver(() => {
@@ -287,10 +297,13 @@ export default function TerminalPanel({
     active: kept,
     onActive,
     onPreview,
+    onLastClosed,
 }: {
     owner: string;
     repo: string;
     className?: string;
+    // The last tab was closed by hand: the page hides the panel.
+    onLastClosed?: () => void;
     // The active tab, when the page keeps it.
     active?: string | null;
     onActive?: (id: string) => void;
@@ -333,6 +346,7 @@ export default function TerminalPanel({
         client.setQueryData(keys.terminals(owner), (old: typeof state.data) =>
             old ? { ...old, sessions: old.sessions.filter((s) => s.id !== session.id) } : old,
         );
+        if (!sessions.some((s) => s.id !== session.id)) onLastClosed?.();
     };
 
     const data = state.data;

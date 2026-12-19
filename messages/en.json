@@ -830,7 +830,8 @@
                 "styles": "Styles",
                 "html": "HTML of the element",
                 "note": "Change"
-            }
+            },
+            "showTerminal": "Show the terminal"
         },
         "changes": {
             "base": "Against {base}",
@@ -1770,7 +1771,8 @@
                 "sidebar": "Show or hide the sidebar",
                 "send": "Send a message (in a message field)",
                 "terminal": "Show or hide the terminal (on a task or a run)",
-                "projects": "Switch project"
+                "projects": "Switch project",
+                "design": "Turn Design mode on or off (in the preview)"
             },
             "templates": "Templates",
             "templatesHint": "Prompt templates the task composer inserts at the cursor.",

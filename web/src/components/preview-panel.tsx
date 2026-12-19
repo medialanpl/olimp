@@ -12,6 +12,7 @@ import {
     RotateCwIcon,
     SendIcon,
     SmartphoneIcon,
+    SquareTerminalIcon,
     TabletIcon,
     XIcon,
 } from "lucide-react";
@@ -28,12 +29,21 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ApiError, api } from "@/lib/api";
+import {
+    type KeptPick,
+    pickId,
+    readPicks,
+    rememberCommand,
+    rememberedCommand,
+    startCommand,
+    writePicks,
+} from "@/lib/preview-state";
 import { keys, useTerminalCommands, useTerminalUrls } from "@/lib/queries";
-import type { DetectedUrl, ProjectCommand, TerminalSession } from "@/lib/types";
+import { keysOf, triggered, useKeyMap } from "@/lib/shortcuts";
+import type { DetectedUrl, TerminalSession } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
     PICK_LIMITS,
-    type Pick,
     type PickBox,
     type PickLabels,
     parseBox,
@@ -47,9 +57,7 @@ interface Opened {
     url: string;
 }
 
-interface Picked extends Pick {
-    id: string;
-}
+type Picked = KeptPick;
 
 // A page reached through OLIMP_PUBLIC_HOST cannot load the proxy: it listens on loopback only.
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -66,9 +74,8 @@ const BUBBLE_HEIGHT = 150;
 const GAP = 8;
 type Device = keyof typeof WIDTHS;
 
-// Picks a page left unsent stay while the person looks at another tab of the same task or run.
-const kept = new Map<string, Picked[]>();
 let pickIds = 0;
+const storage = () => globalThis.localStorage;
 
 function Hint({ label, children }: { label: string; children: ReactElement }) {
     return (
@@ -87,15 +94,19 @@ type Start =
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function defaultCommand(commands: ProjectCommand[]): string | null {
-    const script = (name: string) =>
-        commands.find((c) => c.source === "package.json" && c.command.endsWith(` run ${name}`));
-    return (script("dev") ?? script("start") ?? commands[0])?.command ?? null;
-}
-
 // Starts the app in a new terminal of the owner, its dependencies installed first when the
 // worktree has none, and hands over the first address it prints that answers.
-function RunApp({ owner, onUp }: { owner: string; onUp: (url: string) => void }) {
+function RunApp({
+    owner,
+    project,
+    onUp,
+    onShowTerminal,
+}: {
+    owner: string;
+    project?: string;
+    onUp: (url: string) => void;
+    onShowTerminal?: () => void;
+}) {
     const t = useTranslations("web");
     const client = useQueryClient();
     const found = useTerminalCommands(owner, true);
@@ -121,6 +132,7 @@ function RunApp({ owner, onUp }: { owner: string; onUp: (url: string) => void })
             (session) => session.id === id,
         )?.exitCode ?? null;
     const run = async (command: string) => {
+        if (project) rememberCommand(storage(), project, command);
         const mine = ++attempt.current;
         const live = () => attempt.current === mine;
         try {
@@ -186,7 +198,10 @@ function RunApp({ owner, onUp }: { owner: string; onUp: (url: string) => void })
                 </p>
             </div>
         );
-    const command = defaultCommand(found.data?.commands ?? []);
+    const command = startCommand(
+        found.data?.commands ?? [],
+        project ? rememberedCommand(storage(), project) : null,
+    );
     const install = found.data?.install;
     const problem =
         state.kind === "exited"
@@ -208,7 +223,20 @@ function RunApp({ owner, onUp }: { owner: string; onUp: (url: string) => void })
             {problem && (
                 <Alert variant="warning" role="status" className="max-w-md text-left">
                     <InfoIcon />
-                    <AlertDescription>{problem}</AlertDescription>
+                    <AlertDescription>
+                        {problem}
+                        {onShowTerminal && state.kind !== "failed" && (
+                            <Button
+                                variant="outline"
+                                size="xs"
+                                className="mt-2"
+                                onClick={onShowTerminal}
+                            >
+                                <SquareTerminalIcon />
+                                {t("preview.showTerminal")}
+                            </Button>
+                        )}
+                    </AlertDescription>
                 </Alert>
             )}
             {found.isPending ? (
@@ -273,7 +301,8 @@ function NoteBubble({
             className="absolute z-10 w-72 max-w-[calc(100%-1rem)] space-y-2 rounded-lg border bg-popover p-2.5 text-popover-foreground shadow-lg"
             style={{ top, left: `clamp(0.5rem, ${box.x}px, calc(100% - 18.5rem))` }}
             onKeyDown={(e) => {
-                if (e.key === "Escape") {
+                if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) {
+                    e.preventDefault();
                     e.stopPropagation();
                     onClose();
                 }
@@ -358,18 +387,29 @@ export default function PreviewPanel({
     sendLabel,
     onSend,
     ask,
+    project,
+    onShowTerminal,
 }: {
     owner: string;
     sendLabel: string;
     onSend: (text: string) => void;
     ask?: PreviewAsk | null;
+    // The project, whose app this browser remembers how it last started.
+    project?: string;
+    onShowTerminal?: () => void;
 }) {
     const t = useTranslations("web");
     const labels = usePickLabels();
     const frame = useRef<HTMLIFrameElement>(null);
+    const address = useRef<HTMLInputElement>(null);
+    const designKey = useKeyMap().design;
+    // Origins whose frame was already asked for again after it loaded without the script.
+    const reopened = useRef(new Set<string>());
     const [typed, setTyped] = useState("");
     const [opened, setOpened] = useState<Opened | null>(null);
     const [shown, setShown] = useState("");
+    const shownRef = useRef(shown);
+    shownRef.current = shown;
     const [reload, setReload] = useState(0);
     const [down, setDown] = useState(false);
     const [design, setDesign] = useState(false);
@@ -377,7 +417,7 @@ export default function PreviewPanel({
     const [agent, setAgent] = useState<boolean | null>(null);
     const loaded = useRef(false);
     const [device, setDevice] = useState<Device>("desktop");
-    const [picks, setPicksState] = useState<Picked[]>(() => kept.get(owner) ?? []);
+    const [picks, setPicksState] = useState<Picked[]>(() => readPicks(storage(), owner));
     const [focus, setFocus] = useState<string | null>(null);
     const [focusBox, setFocusBox] = useState<PickBox | null>(null);
     const focusRef = useRef(focus);
@@ -390,7 +430,7 @@ export default function PreviewPanel({
         (next: (list: Picked[]) => Picked[]) =>
             setPicksState((list) => {
                 const updated = next(list);
-                kept.set(owner, updated);
+                writePicks(storage(), owner, updated);
                 return updated;
             }),
         [owner],
@@ -427,21 +467,31 @@ export default function PreviewPanel({
         })),
     );
     const sendMarks = useRef(() => {});
-    sendMarks.current = () => send({ type: "marks", marks: JSON.parse(marks), focus });
+    sendMarks.current = () => {
+        send({ type: "keys", design: designKey });
+        send({ type: "marks", marks: JSON.parse(marks), focus });
+    };
     // biome-ignore lint/correctness/useExhaustiveDependencies: the marks and focus are what changed.
     useEffect(() => {
         setFocusBox(null);
         sendMarks.current();
-    }, [marks, focus]);
+    }, [marks, focus, designKey]);
 
     useEffect(() => {
         if (!opened) return;
         const onMessage = (e: MessageEvent) => {
             const data = e.data as Record<string, unknown> | null;
-            if (e.origin !== opened.origin || data?.source !== "olimp-preview") return;
+            // Only the frame's own page: a window it opened shares its origin.
+            if (e.origin !== opened.origin || e.source !== frame.current?.contentWindow) return;
+            if (data?.source !== "olimp-preview") return;
             if (data.type === "location" && typeof data.url === "string") {
                 // The page's word: only an http address becomes the link to open it.
-                if (/^https?:\/\//i.test(data.url)) setShown(data.url.slice(0, PICK_LIMITS.url));
+                if (/^https?:\/\//i.test(data.url)) {
+                    const url = data.url.slice(0, PICK_LIMITS.url);
+                    setShown(url);
+                    // The bar follows the page, unless the person is typing in it.
+                    if (document.activeElement !== address.current) setTyped(url);
+                }
                 setDown(false);
                 setAgent(true);
                 // A page loaded anew starts without the picker and draws the marks again.
@@ -451,21 +501,31 @@ export default function PreviewPanel({
                     sendMarks.current();
                 }
             } else if (data.type === "unreachable") setDown(true);
-            else if (data.type === "pickEnd") setDesign(false);
-            else if (data.type === "box" && data.id === focusRef.current)
+            else if (data.type === "escape") {
+                // Esc in the page closes the open note first, then leaves Design Mode.
+                if (focusRef.current) setFocus(null);
+                else stopDesign.current();
+            } else if (data.type === "toggle") {
+                // The page may post this itself: from there it only ever switches Design Mode off.
+                stopDesign.current();
+            } else if (data.type === "markClicked" && typeof data.id === "string") {
+                const id = data.id;
+                setPicks((list) => {
+                    if (list.some((p) => p.id === id)) setFocus(id);
+                    return list;
+                });
+            } else if (data.type === "box" && data.id === focusRef.current)
                 setFocusBox(parseBox(data.box));
             else if (data.type === "picked") {
                 // A page cannot add picks of its own: only a click while Design Mode is on.
                 if (!designRef.current) return;
                 const picked = parsePicked(data.pick);
                 if (!picked) return;
-                const id = `p${++pickIds}`;
+                const fallback = `p${++pickIds}`;
                 setPicks((list) => {
-                    const known = list.find(
-                        (p) => p.selector === picked.selector && p.page === picked.page,
-                    );
-                    setFocus(known ? known.id : id);
-                    return known ? list : [...list, { ...picked, id, note: "" }];
+                    const id = pickId(data.id, list, fallback);
+                    setFocus(id);
+                    return [...list, { ...picked, id, note: "" }];
                 });
             }
         };
@@ -500,6 +560,25 @@ export default function PreviewPanel({
         send({ type: "pick", on: !design });
         setDesign(!design);
     };
+    // Asks for the app's proxy again: a new one (the old closed after idling, or OLIMP restarted)
+    // takes the frame to the page on show; the same one leaves it to `same`.
+    const revive = (same: () => void) => {
+        if (!opened) return;
+        const before = opened.origin;
+        void api<Opened>("/api/preview", {
+            method: "POST",
+            body: { url: opened.target, parent: window.location.origin },
+        })
+            .then((next) => (next.origin === before ? same() : open.mutate(shownRef.current)))
+            .catch(() => same());
+    };
+    const toggleRef = useRef(toggleDesign);
+    toggleRef.current = toggleDesign;
+    const stopDesign = useRef(() => {});
+    stopDesign.current = () => {
+        send({ type: "pick", on: false });
+        setDesign(false);
+    };
     const remove = (id: string) => {
         setPicks((list) => list.filter((p) => p.id !== id));
         if (focus === id) setFocus(null);
@@ -512,6 +591,20 @@ export default function PreviewPanel({
     const remote =
         remoteHost || (open.error instanceof ApiError && open.error.code === "preview.remote");
     const blocked = designBlock(t, { remote, opened: !!opened, down, agent });
+    const blockedRef = useRef(blocked);
+    blockedRef.current = blocked;
+    // The Design Mode key, with the focus anywhere in the panel; inside the page the script passes
+    // it on.
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (!triggered(e, "design")) return;
+            e.preventDefault();
+            if (designRef.current) stopDesign.current();
+            else if (!blockedRef.current) toggleRef.current();
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, []);
     const width = WIDTHS[device];
     const focused = picks.findIndex((p) => p.id === focus);
     const focusedPick = picks[focused];
@@ -547,13 +640,20 @@ export default function PreviewPanel({
                         size="icon-sm"
                         aria-label={t("preview.reload")}
                         disabled={!opened}
-                        onClick={() => (down ? setReload((n) => n + 1) : send({ type: "reload" }))}
+                        onClick={() =>
+                            // A page without the script (the proxy closed after idling, or OLIMP
+                            // restarted) is asked for again, which opens the proxy anew.
+                            down || agent === false
+                                ? revive(() => setReload((n) => n + 1))
+                                : send({ type: "reload" })
+                        }
                     >
                         <RotateCwIcon />
                     </Button>
                 </Hint>
                 <form onSubmit={submit} className="min-w-48 flex-1">
                     <Input
+                        ref={address}
                         value={typed}
                         onChange={(e) => setTyped(e.target.value)}
                         placeholder={t("preview.address")}
@@ -579,7 +679,9 @@ export default function PreviewPanel({
                         <SmartphoneIcon />
                     </ToggleGroupItem>
                 </ToggleGroup>
-                <Hint label={blocked ?? t("preview.designHint")}>
+                <Hint
+                    label={`${blocked ?? t("preview.designHint")} (${keysOf(designKey).join("+")})`}
+                >
                     {/* A disabled button gets no pointer events: the span keeps its hint. */}
                     <span tabIndex={blocked ? 0 : undefined} className="inline-flex">
                         <Button
@@ -714,7 +816,12 @@ export default function PreviewPanel({
                         <AlertDescription>{t("preview.remote")}</AlertDescription>
                     </Alert>
                 ) : !opened ? (
-                    <RunApp owner={owner} onUp={(url) => open.mutate(url)} />
+                    <RunApp
+                        owner={owner}
+                        project={project}
+                        onUp={(url) => open.mutate(url)}
+                        onShowTerminal={onShowTerminal}
+                    />
                 ) : (
                     <>
                         {down && (
@@ -739,10 +846,18 @@ export default function PreviewPanel({
                                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
                                 onLoad={() => {
                                     // A page without OLIMP's script never says where it is.
+                                    const origin = opened.origin;
                                     setTimeout(() => {
-                                        setAgent(loaded.current);
-                                        if (!loaded.current) setDesign(false);
+                                        const heard = loaded.current;
                                         loaded.current = false;
+                                        setAgent(heard);
+                                        if (heard) return;
+                                        setDesign(false);
+                                        // Once per proxy: maybe it closed after idling or OLIMP
+                                        // restarted.
+                                        if (reopened.current.has(origin)) return;
+                                        reopened.current.add(origin);
+                                        revive(() => {});
                                     }, LOAD_GRACE_MS);
                                 }}
                                 className={cn(

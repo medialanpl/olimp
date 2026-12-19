@@ -162,6 +162,7 @@ export function TerminalDock({
                         active={dock.layout.active}
                         onActive={(active) => dock.update({ active })}
                         onPreview={onPreview}
+                        onLastClosed={() => dock.update({ open: false, active: null })}
                     />
                 </Suspense>
             </div>

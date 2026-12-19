@@ -830,7 +830,8 @@
                 "styles": "Style",
                 "html": "HTML elementu",
                 "note": "Zmiana"
-            }
+            },
+            "showTerminal": "Pokaż terminal"
         },
         "changes": {
             "base": "Względem {base}",
@@ -1770,7 +1771,8 @@
                 "sidebar": "Pokaż lub ukryj pasek boczny",
                 "send": "Wyślij wiadomość (w polu wiadomości)",
                 "terminal": "Pokaż lub ukryj terminal (w zadaniu lub przebiegu)",
-                "projects": "Zmień projekt"
+                "projects": "Zmień projekt",
+                "design": "Włącz lub wyłącz tryb projektowania (w podglądzie)"
             },
             "templates": "Szablony",
             "templatesHint": "Szablony promptów, które pole zadania wstawia w miejscu kursora.",

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // What a worktree's own files offer to run, each with the file it came from: `dev` means one thing
@@ -10,6 +10,10 @@ export interface ProjectCommand {
 }
 
 const MANAGERS = ["pnpm", "yarn", "bun", "npm"] as const;
+// Commands offered per file: a generated Makefile or a monorepo's root scripts can list hundreds.
+export const COMMANDS_PER_SOURCE = 40;
+// A name the manager would accept; one with shell characters would run more than the script.
+const SCRIPT_NAME = /^[\w.:@/-]+$/;
 const LOCKFILES: Record<string, (typeof MANAGERS)[number]> = {
     "pnpm-lock.yaml": "pnpm",
     "yarn.lock": "yarn",
@@ -31,7 +35,11 @@ export function packageScripts(manifest: Record<string, unknown>, manager: strin
     const scripts = manifest.scripts;
     if (!scripts || typeof scripts !== "object") return [];
     return Object.entries(scripts)
-        .filter((entry): entry is [string, string] => typeof entry[1] === "string")
+        .filter(
+            (entry): entry is [string, string] =>
+                typeof entry[1] === "string" && SCRIPT_NAME.test(entry[0]),
+        )
+        .slice(0, COMMANDS_PER_SOURCE)
         .map(([name, detail]) => ({
             command: `${manager} run ${name}`,
             source: "package.json",
@@ -42,7 +50,9 @@ export function packageScripts(manifest: Record<string, unknown>, manager: strin
 // Targets that start a line with an ordinary name; not pattern rules, `.PHONY` or `VAR :=`.
 export function makeTargets(text: string): ProjectCommand[] {
     const names = [...text.matchAll(/^([A-Za-z0-9][\w.-]*)[ \t]*:(?![:=])/gm)].map((m) => m[1]);
-    return [...new Set(names)].map((name) => ({ command: `make ${name}`, source: "Makefile" }));
+    return [...new Set(names)]
+        .slice(0, COMMANDS_PER_SOURCE)
+        .map((name) => ({ command: `make ${name}`, source: "Makefile" }));
 }
 
 function readManifest(dir: string): Record<string, unknown> | null {
@@ -63,16 +73,36 @@ export function projectCommands(dir: string, setupScripts: boolean) {
     const manifest = readManifest(dir);
     const manager = manifest ? packageManager(dir, manifest) : null;
     let makefile = "";
-    try {
-        makefile = readFileSync(join(dir, "Makefile"), "utf8");
-    } catch {}
+    // The names GNU make reads, in its own order.
+    for (const name of ["GNUmakefile", "makefile", "Makefile"]) {
+        try {
+            makefile = readFileSync(join(dir, name), "utf8");
+            break;
+        } catch {}
+    }
     const commands = [
         ...(manifest && manager ? packageScripts(manifest, manager) : []),
         ...makeTargets(makefile),
     ];
     const install =
-        manager && !setupScripts && !existsSync(join(dir, "node_modules"))
-            ? `${manager} install`
-            : null;
+        manager && !setupScripts && !installed(dir) ? installCommand(dir, manager) : null;
     return { commands, install };
+}
+
+// node_modules with nothing but dotfiles in it (a manager's own state) is not installed.
+function installed(dir: string): boolean {
+    try {
+        return readdirSync(join(dir, "node_modules")).some((name) => !name.startsWith("."));
+    } catch {
+        return false;
+    }
+}
+
+// With a lockfile the install keeps it as committed, so a fresh worktree shows no change to it.
+export function installCommand(dir: string, manager: string): string {
+    const locked = Object.entries(LOCKFILES).some(
+        ([file, owner]) => owner === manager && existsSync(join(dir, file)),
+    );
+    if (!locked) return `${manager} install`;
+    return manager === "npm" ? "npm ci" : `${manager} install --frozen-lockfile`;
 }
