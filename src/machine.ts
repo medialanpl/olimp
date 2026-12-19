@@ -5,6 +5,7 @@ import { dirname, join, sep } from "node:path";
 import { AGENT_SPECS, AGENTS, type AgentName } from "./agents.ts";
 import { type Config, resolveBin } from "./config.ts";
 import { runningJobs } from "./jobs.ts";
+import { loopDelay, memAvailable } from "./liveness.ts";
 import { LONG_MS, must, run } from "./proc.ts";
 import { pauseWorker } from "./runner.ts";
 import { agentLogins } from "./users.ts";
@@ -51,13 +52,16 @@ export async function machine() {
         os: `${os.type()} ${os.release()}`,
         cores: os.availableParallelism(),
         cpu: await cpuPercent(),
-        memory: { used: total - os.freemem(), total },
+        // `available` is MemAvailable: free memory plus what the kernel can reclaim.
+        memory: { used: total - os.freemem(), total, available: await memAvailable() },
         load: os.loadavg(),
         uptime: Math.round(os.uptime()),
         olimp: {
             memory: process.memoryUsage().rss,
             uptime: Math.round(process.uptime()),
             running: runningJobs(),
+            // The event loop's delay in ms over the last 10 s (p50, p99, max); null at the start.
+            eventLoopDelay: loopDelay(),
         },
     };
 }

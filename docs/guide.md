@@ -60,7 +60,7 @@ git clone https://github.com/medialanpl/olimp ~/.olimp/app && cd ~/.olimp/app &&
 pnpm olimp service install   # writes ~/.config/systemd/user/olimp.service, links ~/.local/bin/olimp
 olimp deploy                 # after a merge: once no job works, pull main, install, build, restart
 olimp service restart        # restart now: pnpm install, pnpm build, start; running tasks are interrupted
-olimp service status         # also start, stop
+olimp service status         # also the watchdog and memory limit; start, stop
 olimp service logs           # follow the log (journalctl)
 olimp service uninstall
 ```
@@ -75,6 +75,35 @@ it needs an admin's `OLIMP_TOKEN`); it exits and lets the service start the new 
 and after 3 checks in a row without an answer within 10 seconds it restarts the service, which
 stops every process the agents started. A service still starting (installing, building) is not
 checked.
+
+The unit also has systemd watch OLIMP itself and caps its memory:
+
+- **Watchdog.** `Type=notify` and `WatchdogSec=120`: OLIMP reports ready once it listens, then
+  sends a heartbeat every 15 seconds from its event loop through `systemd-notify`. A loop stuck for
+  2 minutes (e.g. a machine swapping) sends none, and systemd kills OLIMP with SIGKILL and starts it
+  again; its tasks and runs are marked interrupted, as after any restart. Without `systemd-notify`
+  `install` leaves the watchdog out and says so.
+- **Memory limit.** `MemoryHigh=80%` and `MemoryMax=90%` of the machine's RAM, so a leak fills
+  OLIMP's group and not the server: past `MemoryHigh` the kernel reclaims from OLIMP and slows it
+  down, at `MemoryMax` the OOM killer picks a process inside it. An agent killed fails its step and
+  OLIMP goes on (`OOMPolicy=continue`); OLIMP killed is started again. `OLIMP_MEMORY_MAX` (in the
+  installing shell or `.env`) sets another cap as systemd writes it, `12G` or `75%`, with
+  `MemoryHigh` at 90% of it, or `infinity` for none. The limit needs the user manager to have the
+  memory controller delegated, the default of current systemd; without it `install` and the
+  service's log at start say so and OLIMP runs without a limit.
+
+Check what the running unit got, and look for the warnings OLIMP logs at most once a minute when its
+event loop lags more than a second (p99) or less than 1 GB of memory is available:
+
+```sh
+systemctl --user show olimp -p Type -p WatchdogUSec -p MemoryHigh -p MemoryMax
+olimp service logs | grep -E 'under load|memory limit|memory controller'
+```
+
+`GET /api/machine` (MCP `olimp_get_machine`) returns the same numbers: `memory.available`
+(MemAvailable) and `olimp.eventLoopDelay` in ms over the last 10 seconds. The unit changes with
+OLIMP's versions: after an update that touches it, run `olimp service install` once again (from
+the service's clone), which rewrites it and restarts the service.
 
 ### Working on OLIMP
 
@@ -1184,6 +1213,7 @@ claude mcp add olimp -e OLIMP_TOKEN=olimp_… -- pnpm --dir /path/to/olimp mcp  
 | `OLIMP_HOME` | `~/.olimp` | SQLite database, clones of skills repositories and of task repositories registered before folders, worktrees, accounts' agent logins (`users/<id>/home`) |
 | `OLIMP_PROJECTS` | `$OLIMP_HOME/projects` | where cloned and new repositories get their folders (`~/` allowed) |
 | `OLIMP_BROWSE_ROOT` | your home folder | where the panel's folder picker starts; nothing above it can be listed or registered (`~/` allowed) |
+| `OLIMP_MEMORY_MAX` | `90%` | memory cap of the systemd service, read by `olimp service install`: a size (`12G`), a share of RAM (`75%`) or `infinity`; `MemoryHigh` is 90% of it, 80% of RAM by default |
 | `OLIMP_PORT` | `4850` | port of the API and the panel (bound to 127.0.0.1); `pnpm dev:web` proxies to it, 4851 when unset |
 | `OLIMP_URL` | `http://127.0.0.1:$OLIMP_PORT` | API the MCP server and `pnpm dev:web` talk to |
 | `OLIMP_PUBLIC_HOST` | none | host name of a TLS proxy in front of the API, accepted only while accounts exist; see [Remote access](#accounts-and-tokens) |

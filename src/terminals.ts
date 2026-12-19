@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { connect } from "node:net";
 import type { IPty } from "@lydell/node-pty";
@@ -185,9 +185,9 @@ class Shell {
 
     // SIGHUP, as a closing terminal sends, then SIGKILL for what ignores it, both to the groups read
     // before the first signal: after the HUP the survivors are reparented where no walk finds them.
-    hangUp(): void {
+    async hangUp(): Promise<void> {
         if (!this.running) return;
-        const groups = groupsUnder(processTable(true) ?? [], this.pty.pid);
+        const groups = groupsUnder((await processTable(true)) ?? [], this.pty.pid);
         this.signal(groups, "SIGHUP");
         setTimeout(() => this.signal(groups, "SIGKILL"), HUP_TO_KILL_MS).unref();
     }
@@ -276,11 +276,11 @@ export async function openTerminal(input: {
 export const terminal = (id: string): TerminalSession | null => sessions.get(id)?.session ?? null;
 
 // The owner's sessions, labelled from one read of the process table.
-export function terminalsOf(owner: string): TerminalSession[] {
+export async function terminalsOf(owner: string): Promise<TerminalSession[]> {
     const own = [...sessions.values()].filter((shell) => shell.session.owner === owner);
     const live = own.filter((shell) => shell.running);
     if (live.length) {
-        const rows = processTable();
+        const rows = await processTable();
         for (const shell of live) shell.inspect(rows);
     }
     return own.map((shell) => shell.session);
@@ -313,10 +313,11 @@ export function readTerminal(id: string, cursor: number): TerminalOutput | null 
     return shell ? { ...shell.output.since(cursor), exitCode: shell.session.exitCode } : null;
 }
 
-// Stops the shell and everything it started, if it still runs, and forgets the session.
+// Stops the shell and everything it started, if it still runs, and forgets the session. The
+// signals follow once the process table is read.
 export function closeTerminal(id: string): boolean {
     const shell = sessions.get(id);
-    shell?.hangUp();
+    void shell?.hangUp();
     shell?.forget();
     return shell !== undefined;
 }
@@ -335,10 +336,10 @@ export const closeRepoTerminals = (repo: string) =>
     closeMatching((session) => session.repo === repo);
 
 // On OLIMP's exit: a PTY's shell leads a session of its own, so the Ctrl-C reaching OLIMP's group
-// never reaches it.
+// never reaches it. The exit cannot wait for a callback, so only here `ps` blocks.
 export function closeAllTerminals(): void {
     if (!sessions.size) return;
-    const rows = processTable(true) ?? [];
+    const rows = readPsSync() ?? [];
     for (const shell of sessions.values())
         shell.signal(groupsUnder(rows, shell.pty.pid), "SIGKILL");
     sessions.clear();
@@ -354,23 +355,32 @@ export const parseProcesses = (text: string): ProcessRow[] =>
         return [{ pid: Number(pid), ppid: Number(ppid), pgid: Number(pgid), command }];
     });
 
-let lastPs: { readAt: number; rows: ProcessRow[] | null } | undefined;
+const PS_ARGS = ["-axo", "pid=,ppid=,pgid=,command="];
+const PS_OPTIONS = { encoding: "utf8", timeout: 2000, maxBuffer: 16 << 20 } as const;
+
+let lastPs: { readAt: number; rows: Promise<ProcessRow[] | null> } | undefined;
 
 // One `ps` serves every tab for a second (`fresh` before signalling); null when this host cannot
-// read its process table.
-export function processTable(fresh = false): ProcessRow[] | null {
+// read its process table. Asynchronous: a slow `ps` on a loaded machine must not stall the API.
+export function processTable(fresh = false): Promise<ProcessRow[] | null> {
     const now = Date.now();
     if (fresh || !lastPs || now - lastPs.readAt >= PS_REUSE_MS)
         lastPs = { readAt: now, rows: readPs() };
     return lastPs.rows;
 }
 
-function readPs(): ProcessRow[] | null {
+const readPs = () =>
+    new Promise<ProcessRow[] | null>((resolve) => {
+        const child = execFile("ps", PS_ARGS, PS_OPTIONS, (error, listing) =>
+            resolve(error ? null : parseProcesses(listing)),
+        );
+        child.stdin?.end();
+    });
+
+function readPsSync(): ProcessRow[] | null {
     try {
-        const listing = execFileSync("ps", ["-axo", "pid=,ppid=,pgid=,command="], {
-            encoding: "utf8",
-            timeout: 2000,
-            maxBuffer: 16 << 20,
+        const listing = execFileSync("ps", PS_ARGS, {
+            ...PS_OPTIONS,
             stdio: ["ignore", "pipe", "ignore"],
         });
         return parseProcesses(listing);

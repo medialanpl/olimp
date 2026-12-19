@@ -192,12 +192,12 @@ test("a task's terminal runs a shell in its folder, keeps its output and stops i
         return sessions[0]?.label === "sleep 37" ? sessions[0] : undefined;
     });
     assert.equal(busy.busy, true);
-    const sleeping = () =>
-        (processTable(true) ?? []).filter((row) => /^sleep 3[78]$/.test(row.command));
-    assert.equal(sleeping().length, 2);
+    const sleeping = async () =>
+        ((await processTable(true)) ?? []).filter((row) => /^sleep 3[78]$/.test(row.command));
+    assert.equal((await sleeping()).length, 2);
     assert.deepEqual((await call("DELETE", `${base}/${id}`, {})).json, { stopped: true });
     // The background job has a group of its own and goes too.
-    await until(async () => (sleeping().length ? undefined : true));
+    await until(async () => ((await sleeping()).length ? undefined : true));
     assert.deepEqual((await call("GET", base)).json.sessions, []);
     assert.equal((await call("GET", `${base}/${id}/output`)).status, 404);
 });

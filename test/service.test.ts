@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { checkoutRefusal, unitFile, watchdogStep, watchdogUnits } from "../src/service.ts";
+import {
+    checkoutRefusal,
+    memoryDelegated,
+    memoryLimits,
+    unitFile,
+    watchdogStep,
+    watchdogUnits,
+} from "../src/service.ts";
 
 test("the service unit starts OLIMP from its checkout with the shell's PATH and no secrets", () => {
     const unit = unitFile(
@@ -75,4 +85,52 @@ test("the watchdog's timer runs the CLI's check every minute", () => {
     );
     assert.ok(units.service.includes('Environment="OLIMP_PORT=4851"'));
     assert.ok(units.timer.includes("OnUnitActiveSec=1min"));
+});
+
+test("the unit beats systemd's watchdog and keeps a leak inside OLIMP's memory", () => {
+    const lines = unitFile("/opt/node", "/opt/pnpm", { PATH: "/bin" }, "/srv/olimp").split("\n");
+    for (const line of [
+        "Type=notify",
+        "NotifyAccess=all",
+        "WatchdogSec=120",
+        "WatchdogSignal=SIGKILL",
+        "MemoryHigh=80%",
+        "MemoryMax=90%",
+        "OOMPolicy=continue",
+    ])
+        assert.ok(lines.includes(line), line);
+    // Without systemd-notify there is no heartbeat, so no watchdog either; the limit stays.
+    const plain = unitFile("/opt/node", null, { PATH: "/bin" }, "/srv", ".js", false).split("\n");
+    assert.ok(!plain.some((line) => /^(Type|WatchdogSec|NotifyAccess)=/.test(line)));
+    assert.ok(plain.includes("MemoryMax=90%"));
+    const custom = unitFile("/opt/node", null, { OLIMP_MEMORY_MAX: "10G" }, "/srv", ".js");
+    assert.ok(custom.includes(`MemoryMax=${10 * 2 ** 30}\n`));
+    assert.ok(custom.includes(`MemoryHigh=${9 * 2 ** 30}\n`));
+    assert.ok(!custom.includes("OLIMP_MEMORY_MAX"));
+    assert.throws(() => unitFile("/opt/node", null, { OLIMP_MEMORY_MAX: "lots" }, "/srv", ".js"));
+});
+
+test("OLIMP_MEMORY_MAX takes systemd's sizes, shares of RAM and infinity", () => {
+    assert.deepEqual(memoryLimits(undefined), { high: "80%", max: "90%" });
+    assert.deepEqual(memoryLimits(" "), { high: "80%", max: "90%" });
+    assert.deepEqual(memoryLimits("75%"), { high: "67.5%", max: "75%" });
+    assert.deepEqual(memoryLimits("512m"), {
+        high: String(Math.floor(512 * 2 ** 20 * 0.9)),
+        max: String(512 * 2 ** 20),
+    });
+    assert.deepEqual(memoryLimits("infinity"), { high: "infinity", max: "infinity" });
+    for (const wrong of ["0%", "120%", "12 G", "-1G", "1G5", "100M", "12.25%"])
+        assert.equal(memoryLimits(wrong), null, wrong);
+});
+
+test("the memory controller counts as delegated only when the user manager lists it", () => {
+    const root = mkdtempSync(join(tmpdir(), "olimp-cgroup-"));
+    const manager = join(root, "user.slice", "user-1000.slice", "user@1000.service");
+    mkdirSync(manager, { recursive: true });
+    assert.equal(memoryDelegated(root, 1000), false);
+    writeFileSync(join(manager, "cgroup.controllers"), "cpu pids\n");
+    assert.equal(memoryDelegated(root, 1000), false);
+    writeFileSync(join(manager, "cgroup.controllers"), "cpu memory pids\n");
+    assert.equal(memoryDelegated(root, 1000), true);
+    assert.equal(memoryDelegated(root, 1001), false);
 });
