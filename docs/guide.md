@@ -245,7 +245,7 @@ curl -s localhost:4850/api/tasks
 | `PATCH /api/automations/:id` `{…any of the above}` | change, e.g. `{"enabled": false}`; `"skill": null` removes the skill; `"condition": null` or `""` removes the condition (anyone may); `workflow` switches to a workflow, `"workflow": null` back to a template |
 | `DELETE /api/automations/:id` | delete (its tasks and runs keep the `automation` id); a project's built-in memory upkeep (`builtin`: `weave` or `lint`) is refused with `automation.builtin`, as is renaming or moving it, but it can be turned off or rescheduled |
 | `POST /api/automations/:id/run` | queue its task or workflow run now |
-| `GET /api/workflows`, `POST /api/workflows` `{name, description?, repo, definition}` | list, create |
+| `GET /api/workflows`, `POST /api/workflows` `{name, description?, repo, definition}` | list, create; `definition.workspace` `scratch` runs it in a scratch folder instead of a worktree (see [Scratch folder](#scratch-folder)), refused with `workflow.scratchRepoNode` while it has a `git.*`, `github.*`, `fork` or `dispatch` node, `workflow.scratchChanges` for an `if` on the changes, `workflow.invalidWorkspace` for another value |
 | `POST /api/workflows/build` `{repo, request}` | the project's agent plans a workflow from the request: `{name, description, definition}`, not saved; `workflow.buildFailed` when it could not |
 | `GET`, `PATCH`, `DELETE /api/workflows/:id` | read, change (any of the fields), delete (refused with `workflow.inUse` while an automation uses it) |
 | `POST /api/workflows/:id/run` `{input?, title?}` | queue a run now; `input` is the request every agent step reads after its own instructions, `title` names the run in lists and notifications instead of the workflow's name |
@@ -253,7 +253,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/workflow-runs/:id/trace`, `POST …/cancel`, `POST …/retry` | the events of every agent step with its `node`; cancel (a waiting run also cancels the subtasks it waits for); queue again with the definition it ran with |
 | `POST /api/workflow-runs/:id/resume` | a run whose last step failed is queued again in place and goes on from that step with the outputs, loop counters and sessions of the steps before it, in its kept worktree or one made again from its branch (files outside git are then gone); `run.notResumable` otherwise |
 | `GET /api/workflow-runs/:id/thread` | the run's whole thread, oldest first: the first run and every continuation |
-| `POST /api/workflow-runs/:id/continue` `{input}` | the next run of the thread: the workflow as it is now with `input` as its request, on the thread's branch and in its worktree, pushing to its pull request; every agent step reads the earlier runs' requests and last answers first; `run.threadBusy` while a run of the thread is queued, running or waiting |
+| `POST /api/workflow-runs/:id/continue` `{input}` | the next run of the thread: the workflow as it is now with `input` as its request, on the thread's branch and in its worktree, pushing to its pull request; every agent step reads the earlier runs' requests and last answers first; `run.threadBusy` while a run of the thread is queued, running or waiting; the thread keeps its workspace (worktree or [scratch folder](#scratch-folder)), so a scratch thread has no pull request and refuses a workflow that now needs the repository (`run.threadScratch`) or a continuation once its folder is gone (`run.threadGone`) |
 | `POST /api/workflow-runs/:id/answer` `{answer, comment?}` | answer the gate (`approve` or `reject`) or question the run waits at; it is queued again; `run.notAsking` when it waits for none |
 | `GET /api/workflow-runs/:id/changes` | what the run's branch changes against the default branch, as for a task |
 | `GET /api/workflow-runs/:id/image?path=` | a raster image (PNG, JPEG, GIF or WebP, up to 10 MB) from the run's folder while the folder is there, also a file git ignores; `run.imageNotFound` otherwise, `task.badPath` for a path with `.` or `..` parts |
@@ -576,6 +576,8 @@ edit, built-in templates, YAML export and import (also of the older lists of `st
 and "Build from a description", where the project's agent plans the steps. The run's worktree does not
 stay for good (the project keeps only its last finished ones), so a workflow that should keep its
 change commits it with `git.commit` or `github.draft-pr`, as every built-in template does.
+A workflow that never touches the code can work in a scratch folder instead (see
+[Scratch folder](#scratch-folder)).
 
 ```sh
 curl -s -X POST localhost:4850/api/workflows -H 'content-type: application/json' -d '{
@@ -659,6 +661,37 @@ name nodes, at most 50 nodes. Definitions saved before the graph editor are read
 A run copies the workflow's name, repository and definition when it is queued, so editing or
 deleting the workflow does not change runs already queued. Tasks and workflow runs share one
 queue: oldest first.
+
+#### Scratch folder
+
+A workflow whose runs never touch the code (research, mail drafts and campaigns, reports, an
+hourly inbox check) says so with `"workspace": "scratch"` in its definition, or the switch
+*Scratch folder instead of a worktree* in the editor's settings. Each run then works in an empty
+folder of its own, `OLIMP_HOME/scratch/<run id>` (a continuation in its thread's), instead of a
+worktree:
+
+- it is not a git checkout: no branch, nothing is committed or pushed, no setup or cleanup scripts
+  run, and the workflow is refused when saved while it has a `git.*` or `github.*` node, or a
+  `fork` or `dispatch` node, whose subtasks are code tasks with a worktree and a branch of their
+  own (`workflow.scratchRepoNode`), or an `if` on the changes (`diff-files`, `diff-lines`,
+  `paths-changed`), which would always see none (`workflow.scratchChanges`);
+- it is not a worktree, so it never counts against `keepWorktrees` and the project's kept
+  worktrees (a code task's screenshots) stay; the folder of a finished run stays 7 days for the
+  *Files* tab and `GET /api/workflow-runs/:id/folder`, then goes (its `.olimp-out/` is kept as a
+  worktree's; the old folders are swept when a scratch run ends, when OLIMP starts and once a
+  day, never one of a run that has not ended), and a run parked at a gate, a question or a sub-workflow keeps it until it goes on;
+  a failed run resumes in it, and fails again with a note once the folder is gone, since nothing
+  can bring its files back; Codex is started with `--skip-git-repo-check` there, as in a project
+  without git, since `codex exec` refuses a folder outside a git repository;
+- agent steps get the project's integrations, secrets, skills, memory and instructions as in a
+  worktree, and checks run there with the project's secrets;
+- a sub-workflow follows its own workflow's setting: a code workflow called from a scratch run gets
+  a worktree from the default branch;
+- a thread keeps the workspace it started with, since its files are in that folder or on its
+  branch: a continuation (`POST /api/workflow-runs/:id/continue`) takes the current definition
+  with the thread's workspace, and a changed setting applies to new threads only (a scratch
+  thread refuses a continuation whose workflow now has a node it cannot run, `run.threadScratch`,
+  and one whose folder its retention removed, `run.threadGone`, as a resume does).
 
 ### Runs an agent queues
 
@@ -1052,7 +1085,7 @@ that open large, Markdown as a document, HTML in a frame, a PDF in the browser's
 JSON as code, anything else to download. `GET /api/{tasks,workflow-runs}/:id/folder` lists them
 (`olimp_list_task_folder`, `olimp_list_workflow_run_folder`) and `…/folder/<path>` reads one
 (`olimp_get_task_folder_file`, `olimp_get_workflow_run_folder_file`). The folder is the job's
-worktree, or the project's folder for a job that works there; its files are there while it is.
+worktree (a scratch run's folder), or the project's folder for a job that works there; its files are there while it is.
 
 What a job leaves in `.olimp-out/` outlives its worktree, so the images and files its answers link
 stay viewable for as long as the task or run exists. Before OLIMP removes a worktree (after the

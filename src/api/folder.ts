@@ -6,19 +6,20 @@ import { folderFile, folderFileHeaders, folderFiles } from "../folder-files.ts";
 import { FileBody, HttpError } from "../http.ts";
 import { FOLDER_FILE_MAX, FOLDER_FILES_MAX, PATH_MAX } from "../limits.ts";
 import { archivedFolder, SHOWN_DIR } from "../outputs.ts";
-import type { Store } from "../store.ts";
-import { jobFolder, runFolder } from "../worktrees.ts";
+import type { Store, WorkflowRun } from "../store.ts";
+import { jobFolder, runFolder, runWorkFolder } from "../worktrees.ts";
 import { type Answer, filePath, repoOf } from "./shared.ts";
 
 const ROUTE = /^\/api\/(tasks|workflow-runs)\/([0-9a-f]{12})\/folder(?:\/(.*))?$/;
 
-// Where a task or a run works: its worktree while it is there, or the project's folder (null once
+// Where a task or a run works: its worktree (a scratch run's folder) while it is there, or the project's folder (null once
 // it is gone), and the copy of its .olimp-out/ OLIMP kept when a folder of it went (null for none).
 // `shared` is the project's folder, which later jobs write too.
 async function foldersOf(store: Store, cfg: Config, kind: string, id: string) {
     let repoId: string;
     let tree: string | null;
     let folder: string;
+    let run: WorkflowRun | undefined;
     if (kind === "tasks") {
         const task = await store.task(id);
         if (!task) throw new HttpError(404, "task.notFound", { task: id });
@@ -26,13 +27,13 @@ async function foldersOf(store: Store, cfg: Config, kind: string, id: string) {
         folder = task.thread ?? task.id;
         tree = task.workspace === "worktree" ? folder : null;
     } else {
-        const run = await store.run(id);
+        run = await store.run(id);
         if (!run) throw new HttpError(404, "run.notFound", { run: id });
         repoId = run.repo;
         folder = tree = runFolder(run);
     }
     const repo = await repoOf(store, repoId);
-    const live = jobFolder(cfg, repo, tree);
+    const live = run ? runWorkFolder(cfg, repo, run) : jobFolder(cfg, repo, tree);
     return {
         live,
         archive: archivedFolder(cfg.home, repo.id, folder),

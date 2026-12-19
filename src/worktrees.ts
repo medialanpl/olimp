@@ -1,18 +1,28 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+    appendFileSync,
+    existsSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    utimesSync,
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { seedLocalLayer } from "./agent-config.ts";
 import { ensureClone, inClone, isGitFolder, pushRemote, repoDir } from "./clones.ts";
 import type { Config } from "./config.ts";
 import { folderFile } from "./folder-files.ts";
 import { HttpError } from "./http.ts";
-import { isActive } from "./jobs.ts";
-import { RUN_IMAGE_MAX, SCRIPT_TIMEOUT_DEFAULT_S } from "./limits.ts";
+import { isActive, message } from "./jobs.ts";
+import { RUN_IMAGE_MAX, SCRATCH_KEEP_DAYS, SCRIPT_TIMEOUT_DEFAULT_S } from "./limits.ts";
 import { archiveOutputs, SHOWN_DIR } from "./outputs.ts";
 import { must, run } from "./proc.ts";
 import { maskSecrets, projectSecrets, type WorktreeScript } from "./project.ts";
 import type { Repo, Store, WorkflowRun } from "./store.ts";
 import { closeTerminalsIn } from "./terminals.ts";
 import { branchOf } from "./thread-branch.ts";
+import { isScratch } from "./workflow-graph.ts";
 import { siteEnv } from "./workflow-nodes.ts";
 
 export interface Worktree {
@@ -27,6 +37,8 @@ export interface Worktree {
     commits: boolean;
     // A continuation's kept worktree, already set up.
     reused?: boolean;
+    // A scratch folder under OLIMP_HOME, not a checkout: no branch, nothing committed.
+    scratch?: boolean;
 }
 
 export { branchOf, SHOWN_DIR };
@@ -267,6 +279,7 @@ export async function releaseWorktree(
     w: Worktree,
     job: { folder: string; since: number },
 ) {
+    if (w.scratch) return releaseScratch(store, cfg, w, job.folder);
     const repo = (await store.repo(w.repo.id)) ?? w.repo;
     const keep = repo.settings.keepWorktrees;
     if (w.inPlace) {
@@ -330,7 +343,7 @@ async function runScripts(
 
 // The worktree lifecycle, after creation: what a fresh checkout needs before the agent.
 export async function setUp(store: Store, cfg: Pick<Config, "home">, w: Worktree): Promise<void> {
-    if (w.inPlace) return;
+    if (w.inPlace || w.scratch) return;
     await seedLocalLayer(w.clone, w.tree);
     if (w.reused) return;
     const scripts = w.repo.settings.worktreeScripts.afterCreate;
@@ -391,6 +404,130 @@ export async function openOlimpDir(tree: string): Promise<void> {
 // A run works in its thread's folder, named after the thread's first run.
 export const runFolder = (run: Pick<WorkflowRun, "id" | "thread">) => run.thread ?? run.id;
 
+// Scratch folders of runs whose workflow does not touch the code, one per run's thread. They are
+// not worktrees: no branch, no clone involved, and they never count against keepWorktrees.
+export const scratchDir = (cfg: Pick<Config, "home">) => join(cfg.home, "scratch");
+
+const SCRATCH_KEEP_MS = SCRATCH_KEEP_DAYS * 24 * 60 * 60 * 1000;
+
+// Scratch folders a run works in now, by folder name, counted. A continuation is tracked as a job
+// by its own id while it works in its thread's folder, so `isActive` alone does not cover it.
+const scratchHeld = new Map<string, number>();
+
+// Keeps a scratch folder from the sweep until the returned function is called (once is enough).
+export function holdScratch(folder: string): () => void {
+    scratchHeld.set(folder, (scratchHeld.get(folder) ?? 0) + 1);
+    let held = true;
+    return () => {
+        if (!held) return;
+        held = false;
+        const left = (scratchHeld.get(folder) ?? 1) - 1;
+        if (left > 0) scratchHeld.set(folder, left);
+        else scratchHeld.delete(folder);
+    };
+}
+
+// A new run gets an empty folder; a continuation of its thread, or a parked run, the one it left.
+export async function openScratch(
+    store: Store,
+    cfg: Config,
+    repoId: string,
+    folder: string,
+): Promise<Worktree> {
+    const repo = await store.repo(repoId);
+    if (!repo) throw new Error(`repository ${repoId} is not registered`);
+    const tree = join(scratchDir(cfg), folder);
+    const reused = existsSync(tree);
+    if (reused) rmSync(join(tree, OLIMP_DIR), { recursive: true, force: true });
+    mkdirSync(tree, { recursive: true });
+    // A thread's folder taken again starts its retention anew, as one just made.
+    const now = new Date();
+    utimesSync(tree, now, now);
+    const clone = repoDir(cfg, repo);
+    // The project's personal agent settings (git-ignored there) apply here as in a worktree.
+    if (!reused && isGitFolder(clone)) await seedLocalLayer(clone, tree);
+    return { repo, clone, tree, branch: "", inPlace: false, commits: false, scratch: true, reused };
+}
+
+// The folder stays for the Files tab; its own retention, by age, removes the old ones.
+// What it left in .olimp-out/ is kept at once, as a job's in the project's folder, so the run's
+// answers keep their images after the folder goes.
+async function releaseScratch(
+    store: Store,
+    cfg: Pick<Config, "home">,
+    w: Worktree,
+    folder: string,
+) {
+    // It runs from a run's `finally`: a file it cannot remove or stamp is logged, never thrown,
+    // so the run still ends and gives its slot back.
+    try {
+        await archiveOutputs(cfg.home, w.repo.id, folder, w.tree);
+        rmSync(join(w.tree, OLIMP_DIR), { recursive: true, force: true });
+        if (existsSync(w.tree)) {
+            const now = new Date();
+            utimesSync(w.tree, now, now);
+        }
+    } catch (error) {
+        console.error(`scratch folder ${w.tree}: ${message(error)}`);
+    }
+    try {
+        await sweepScratch(store, dirname(w.tree));
+    } catch (error) {
+        console.error(`scratch folders in ${dirname(w.tree)}: ${message(error)}`);
+    }
+}
+
+// Removes the scratch folders that ended more than SCRATCH_KEEP_DAYS ago, but never one of a run
+// that has not ended in the database (queued, also a resumed one or a continuation waiting for a
+// slot, running or waiting), nor one held or active here, which covers the moment between a
+// run's start and its status. After the one await the loop is synchronous, so a folder held
+// before it runs is never removed.
+export async function sweepScratch(store: Store, dir: string, now = Date.now()): Promise<string[]> {
+    if (!existsSync(dir)) return [];
+    const open = new Set(await store.openRunFolders());
+    const gone: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const name = entry.name;
+        if (!entry.isDirectory() || scratchHeld.has(name) || isActive(name) || open.has(name))
+            continue;
+        const path = join(dir, name);
+        // One folder that cannot be read or removed (EACCES, EBUSY) is skipped, not the sweep.
+        try {
+            if (now - statSync(path).mtimeMs < SCRATCH_KEEP_MS) continue;
+            closeTerminalsIn(path);
+            rmSync(path, { recursive: true, force: true });
+            gone.push(name);
+        } catch (error) {
+            console.error(`scratch folder ${path} kept: ${message(error)}`);
+        }
+    }
+    return gone;
+}
+
+// A scratch run's folder starts its retention anew when the run parks or is resumed, so its age
+// counts from the last time the run touched it.
+export function touchScratch(
+    cfg: Pick<Config, "home">,
+    run: Pick<WorkflowRun, "id" | "thread" | "definition">,
+) {
+    if (!isScratch(run.definition)) return;
+    const folder = join(scratchDir(cfg), runFolder(run));
+    if (!existsSync(folder)) return;
+    const now = new Date();
+    try {
+        utimesSync(folder, now, now);
+    } catch (error) {
+        console.error(`scratch folder ${folder}: ${message(error)}`);
+    }
+}
+
+// Where a run works: its scratch folder or its worktree, null once it is gone.
+export function runWorkFolder(cfg: Config, repo: Repo, run: WorkflowRun): string | null {
+    if (!isScratch(run.definition)) return jobFolder(cfg, repo, runFolder(run));
+    const folder = join(scratchDir(cfg), runFolder(run));
+    return existsSync(folder) ? folder : null;
+}
+
 // A job's folder: its worktree while it is there, or the project's folder for a job that works
 // in it (in a folder without git, or a task in the checkout).
 export function jobFolder(cfg: Config, repo: Repo, tree: string | null): string | null {
@@ -418,6 +555,17 @@ export async function reopenWorktree(
     wr: WorkflowRun,
     restore = false,
 ): Promise<Worktree> {
+    if (isScratch(wr.definition)) {
+        const tree = join(scratchDir(cfg), runFolder(wr));
+        // Nothing can bring its files back, unlike a worktree from its branch: a resume after the
+        // folder's retention would go on without what the earlier steps left.
+        if (!existsSync(tree))
+            throw new Error(
+                `the run's scratch folder is gone (kept ${SCRATCH_KEEP_DAYS} days after a run ` +
+                    "ends), so the run cannot go on",
+            );
+        return openScratch(store, cfg, wr.repo, runFolder(wr));
+    }
     const repo = await store.repo(wr.repo);
     if (!repo) throw new Error(`repository ${wr.repo} is not registered`);
     const clone = repoDir(cfg, repo);

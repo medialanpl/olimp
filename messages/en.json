@@ -108,6 +108,8 @@
         "stepRunsLimit": "This step has queued {max} runs, its limit.",
         "notResumable": "Workflow run {run} cannot be resumed: it is {status}, and only a run whose last step failed goes on from that step.",
         "threadBusy": "Workflow run {run} of this thread is still {status}: continue once it has finished.",
+        "threadScratch": "Run {run} of this thread works in a scratch folder, which a thread keeps, and the workflow now has node {node}, which needs the repository: start a new run instead.",
+        "threadGone": "Run {run} of this thread worked in a scratch folder, removed {days} days after its run ended, so the thread cannot go on: start a new run instead.",
         "invalidAnswer": "A gate takes the answer approve or reject, not {answer}.",
         "imageNotFound": "The folder of workflow run {run} has no image {path}: a PNG, JPEG, GIF or WebP file of up to {max} MB."
     },
@@ -138,6 +140,7 @@
     },
     "workflow": {
         "invalidDefinition": "definition: expected an object with nodes and edges (lists).",
+        "invalidWorkspace": "workspace: expected one of {workspaces}.",
         "invalidEdge": "definition: every connection is an object with from (node.port) and to (a node id).",
         "unknownNodeType": "Node {node}: type \"{type}\" is not a node type of OLIMP.",
         "invalidField": "Node {node}: field {field} is missing or invalid.",
@@ -172,6 +175,8 @@
         "cycle": "Node {node} is on a cycle that no loop node limits, so the run could go on forever.",
         "unreachable": "Node {node} cannot be reached from the start node.",
         "nothingToRun": "Nothing reachable from the start does any work: add an agent, a check or another step.",
+        "scratchRepoNode": "Node {node} ({type}) needs the repository, and this workflow works in a scratch folder: remove the node or turn the scratch folder off.",
+        "scratchChanges": "Node {node} reads the changes, and a scratch folder has none: use an output or branch condition, or turn the scratch folder off.",
         "notFound": "Workflow {workflow} does not exist.",
         "inUse": "Workflow {workflow} is used by automations {automations}: change or delete them first."
     },
@@ -972,9 +977,11 @@
             "unsaved": "Unsaved changes",
             "save": "Save",
             "settings": "Workflow settings",
-            "settingsHint": "Description, templates, YAML and import",
+            "settingsHint": "Description, scratch folder, templates, YAML and import",
             "descriptionLabel": "Description",
             "descriptionPlaceholder": "What it does and when to use it",
+            "scratch": "Scratch folder instead of a worktree",
+            "scratchHint": "For a workflow that never touches the code: each run works in an empty folder kept for {days} days, with no branch, commit or worktree, so the project's kept worktrees stay. Git, GitHub, fork and dispatch steps and an if on the changes are not allowed. A thread keeps the folder it started with: a change applies to new runs, not to continuations.",
             "copy": "Copy",
             "copied": "Copied",
             "importLabel": "Import YAML or JSON",
@@ -1016,7 +1023,9 @@
                 "joinWithoutFork": "No fork leads into join {node}.",
                 "cycle": "Node {node} is on a cycle that no loop node limits, so the run could go on forever.",
                 "unreachable": "Node {node} cannot be reached from the start node.",
-                "nothingToRun": "Nothing reachable from the start does any work: add an agent, a check or another step."
+                "nothingToRun": "Nothing reachable from the start does any work: add an agent, a check or another step.",
+                "scratchRepoNode": "Node {node} ({type}) needs the repository, and this workflow works in a scratch folder: remove the node or turn the scratch folder off.",
+                "scratchChanges": "Node {node} reads the changes, and a scratch folder has none: use an output or branch condition, or turn the scratch folder off."
             },
             "template": {
                 "quick-task": {

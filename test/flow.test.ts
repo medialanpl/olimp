@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import {
     appendFileSync,
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
+    statSync,
     symlinkSync,
+    utimesSync,
     writeFileSync,
 } from "node:fs";
 import type { IncomingMessage } from "node:http";
@@ -17,9 +20,9 @@ import { LOGIN_FILES } from "../src/agents.ts";
 import { folderRoute } from "../src/api/folder.ts";
 import { registerRepo, repoDir } from "../src/clones.ts";
 import { type Config, loadConfig, resolveBin } from "../src/config.ts";
-import { FileBody } from "../src/http.ts";
+import { FileBody, HttpError } from "../src/http.ts";
 import { pollIssues } from "../src/issues.ts";
-import { cancelRunning, isActive } from "../src/jobs.ts";
+import { cancelRunning, isActive, parked } from "../src/jobs.ts";
 import { stepOf } from "../src/memory.ts";
 import { outputsDir } from "../src/outputs.ts";
 import { JOB_VAR, must, run } from "../src/proc.ts";
@@ -42,11 +45,13 @@ import {
     answerRun,
     cancelWaitingRun,
     checkWait,
+    continueThread,
     resumeFailedRun,
     runWorkflow,
+    startWaits,
 } from "../src/workflow-runner.ts";
 import { parseDefinition } from "../src/workflows.ts";
-import { projectWorktrees, removeProjectWorktree } from "../src/worktrees.ts";
+import { projectWorktrees, removeProjectWorktree, sweepScratch } from "../src/worktrees.ts";
 import {
     bareRepo,
     chain,
@@ -90,7 +95,11 @@ const gh = fakeGh(root, {
 });
 
 // The fake codex insists on the non-interactive call OLIMP makes and works in the -C directory.
-const codexCall = `[ "$1 $2 $3 $4 $6 $8" = "exec --json --full-auto -C -c --" ] || { echo "unexpected codex $*" >&2; exit 9; }
+// Like codex exec, it refuses a folder that is not a git checkout unless told to skip the check.
+const codexCall = `skip=""
+if [ "$4" = "--skip-git-repo-check" ]; then skip=1; a=$1; b=$2; c=$3; shift 4; set -- "$a" "$b" "$c" "$@"; fi
+[ "$1 $2 $3 $4 $6 $8" = "exec --json --full-auto -C -c --" ] || { echo "unexpected codex $*" >&2; exit 9; }
+[ -e "$5/.git" ] || [ -n "$skip" ] || { echo "Not inside a trusted directory and --skip-git-repo-check was not specified." >&2; exit 1; }
 cd "$5"`;
 
 let n = 0;
@@ -2130,6 +2139,502 @@ test("a gate parks the run with its worktree until someone answers, then the run
     const file = await run("git", ["-C", bare, "show", `olimp/${queued.id}:CHANGED.md`]);
     assert.equal(file.stdout, "change\n");
     assert.equal(existsSync(join(home, "worktrees", queued.id)), false);
+});
+
+test("a scratch run works in its own folder, takes no worktree and resumes there after a gate", async () => {
+    const s = await setup(`case "$2" in
+  *Note*) pwd >> where.txt; ls -a > seen.txt; echo noted ;;
+  *Edit*) echo change > CHANGED.md; echo edited ;;
+  *) echo idle ;;
+esac`);
+    const { cfg, store, home } = s;
+    await store.setRepoSettings("demo", { ...noSettings(), keepWorktrees: 1 });
+    // A code task's kept worktree, which the scratch run must leave alone.
+    const task = await store.createTask({ repo: "demo", title: "Edit", body: "" });
+    await runTask(store, cfg, task);
+    const repo = (await store.repo("demo")) as Repo;
+    const before = (await projectWorktrees(cfg, repo)).map((t) => t.id);
+    assert.deepEqual(before, [task.id]);
+    const sub = await store.createWorkflow({
+        name: "Code",
+        repo: "demo",
+        definition: parseDefinition(chain(step("edit", "Edit"))),
+    });
+    const workflow = await store.createWorkflow({
+        name: "Campaign",
+        repo: "demo",
+        definition: parseDefinition({
+            nodes: withStart(
+                step("first", "Note"),
+                { id: "gate", type: "gate.human", message: "Send?" },
+                step("second", "Note"),
+                { id: "code", type: "workflow", workflow: sub.id },
+            ),
+            edges: edges(
+                ["start.next", "first"],
+                ["first.done", "gate"],
+                ["gate.approve", "second"],
+                ["second.done", "code"],
+            ),
+            workspace: "scratch",
+        }),
+    });
+    assert.equal(workflow.definition.workspace, "scratch");
+    const queued = await store.createRun(workflow);
+    await runWorkflow(store, cfg, queued);
+    const waiting = await again(store, queued.id);
+    assert.equal(waiting.status, "waiting", waiting.error ?? "");
+    assert.equal(waiting.branch, null);
+    const folder = join(home, "scratch", queued.id);
+    assert.equal(readFileSync(join(folder, "where.txt"), "utf8").trim(), folder);
+    // The agent had its .olimp/ there; it goes after the step.
+    assert.match(readFileSync(join(folder, "seen.txt"), "utf8"), /^\.olimp$/m);
+    assert.equal(existsSync(join(folder, ".olimp")), false);
+    assert.equal(existsSync(join(home, "worktrees", queued.id)), false);
+    // The Files tab lists the parked run's folder.
+    const listing = (await folderRoute(
+        store,
+        cfg,
+        { method: "GET" } as IncomingMessage,
+        `/api/workflow-runs/${queued.id}/folder`,
+    )) as [number, { present: boolean; files: { path: string }[] }];
+    assert.equal(listing[1].present, true);
+    assert.ok(listing[1].files.some((f) => f.path === "where.txt"));
+    // Its folder is neither swept while it waits nor a worktree.
+    assert.deepEqual(
+        await sweepScratch(store, join(home, "scratch"), Date.now() + 30 * 86_400_000),
+        [],
+    );
+    assert.deepEqual(
+        (await projectWorktrees(cfg, repo)).map((t) => t.id),
+        before,
+    );
+
+    assert.equal(await answerRun(store, waiting, "approve", null, null), true);
+    await runWorkflow(store, cfg, await again(store, queued.id));
+    const parked = await again(store, queued.id);
+    assert.equal(parked.status, "waiting", parked.error ?? "");
+    assert.deepEqual(readFileSync(join(folder, "where.txt"), "utf8").split("\n"), [
+        folder,
+        folder,
+        "",
+    ]);
+    // The sub-workflow is a code one: a worktree on its own branch from the default branch.
+    const [child] = parked.state?.wait?.children ?? [];
+    const subRun = await again(store, child?.id ?? "");
+    await runWorkflow(store, cfg, subRun);
+    const subDone = await again(store, subRun.id);
+    assert.equal(subDone.status, "done", subDone.error ?? "");
+    assert.equal(subDone.branch, `olimp/${subRun.id}`);
+    await runWorkflow(store, cfg, await again(store, queued.id));
+    const done = await again(store, queued.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    assert.deepEqual(
+        done.steps.map((step) => [step.node, step.status]),
+        [
+            ["first", "done"],
+            ["gate", "done"],
+            ["second", "done"],
+            ["code", "done"],
+        ],
+    );
+    // Nothing of the scratch run reached git; its folder stays for the Files tab, by its own age.
+    assert.equal(await branchOnRemote(queued.id), false);
+    const clone = repoDir(cfg, repo);
+    const branches = await run("git", ["-C", clone, "branch", "--list", `olimp/${queued.id}`]);
+    assert.equal(branches.stdout.trim(), "");
+    assert.ok(existsSync(join(folder, "where.txt")));
+    assert.equal(existsSync(join(folder, ".olimp")), false);
+    // keepWorktrees counts the code jobs only: the sub-run's worktree is the one kept now.
+    assert.deepEqual(
+        (await projectWorktrees(cfg, repo)).map((t) => t.id),
+        [subRun.id],
+    );
+    assert.deepEqual(await sweepScratch(store, join(home, "scratch")), []);
+    assert.deepEqual(
+        await sweepScratch(store, join(home, "scratch"), Date.now() + 8 * 86_400_000),
+        [queued.id],
+    );
+    assert.equal(existsSync(folder), false);
+});
+
+test("a failed scratch run resumes in its folder, and refuses to once its retention removed it", async () => {
+    const s = await setup(`case "$2" in
+  *Note*) echo kept >> notes.txt; echo noted ;;
+  *Break*) [ -f fixed ] && { echo fixed; exit 0; }; echo boom >&2; exit 3 ;;
+esac`);
+    const { cfg, store, home } = s;
+    const workflow = await store.createWorkflow({
+        name: "Campaign",
+        repo: "demo",
+        definition: parseDefinition({
+            ...chain(step("first", "Note"), step("send", "Break")),
+            workspace: "scratch",
+        }),
+    });
+    const resumeOnce = async (id: string) => {
+        assert.equal(await resumeFailedRun(store, await again(store, id)), true);
+        await runWorkflow(store, cfg, await again(store, id));
+        return again(store, id);
+    };
+    const first = await store.createRun(workflow);
+    await runWorkflow(store, cfg, first);
+    assert.equal((await again(store, first.id)).status, "failed");
+    const folder = join(home, "scratch", first.id);
+    writeFileSync(join(folder, "fixed"), "");
+    const resumed = await resumeOnce(first.id);
+    assert.equal(resumed.status, "done", resumed.error ?? "");
+    assert.equal(readFileSync(join(folder, "notes.txt"), "utf8"), "kept\n");
+
+    const second = await store.createRun(workflow);
+    await runWorkflow(store, cfg, second);
+    assert.equal((await again(store, second.id)).status, "failed");
+    const scratch = join(home, "scratch");
+    const later = Date.now() + 8 * 86_400_000;
+    assert.ok((await sweepScratch(store, scratch, later)).includes(second.id));
+    const gone = await resumeOnce(second.id);
+    assert.equal(gone.status, "failed");
+    assert.match(gone.error ?? "", /scratch folder is gone/);
+    assert.equal(existsSync(join(scratch, second.id)), false);
+});
+
+test("a sweep while a scratch thread's continuation works leaves the thread's folder alone", async () => {
+    const s = await setup(`case "$2" in
+  *Note*) echo first >> notes.txt; echo noted ;;
+  *Wait*) touch started; while [ ! -f go ]; do sleep 0.02; done; echo second >> notes.txt ;;
+esac`);
+    const { cfg, store, home } = s;
+    const definition = (name: string) =>
+        parseDefinition({ ...chain(step("work", name)), workspace: "scratch" });
+    const workflow = await store.createWorkflow({
+        name: "Campaign",
+        repo: "demo",
+        definition: definition("Note"),
+    });
+    const first = await store.createRun(workflow);
+    await runWorkflow(store, cfg, first);
+    assert.equal((await again(store, first.id)).status, "done");
+    const scratch = join(home, "scratch");
+    const folder = join(scratch, first.id);
+    // The thread's folder ended long ago, as far as its age tells.
+    const old = new Date(Date.now() - 30 * 86_400_000);
+    utimesSync(folder, old, old);
+    await store.updateWorkflow(workflow.id, {
+        name: "Campaign",
+        repo: "demo",
+        definition: definition("Wait"),
+    });
+    const next = await store.createRun(
+        (await store.workflow(workflow.id)) ?? workflow,
+        null,
+        null,
+        null,
+        "Again",
+        null,
+        first.id,
+    );
+    // The race: a sweep of another run's end lands after the claim, before the folder is opened.
+    const startJob = store.startJob.bind(store);
+    let swept: string[] | null = null;
+    const claimed = mock.method(
+        store,
+        "startJob",
+        async (...args: Parameters<Store["startJob"]>) => {
+            const started = await startJob(...args);
+            swept = await sweepScratch(store, scratch);
+            return started;
+        },
+    );
+    const running = runWorkflow(store, cfg, next);
+    try {
+        for (let i = 0; i < 500 && !existsSync(join(folder, "started")); i++)
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        assert.ok(existsSync(join(folder, "started")), "the continuation's agent started");
+        assert.deepEqual(swept, []);
+        // Taking the folder again starts its retention anew.
+        assert.ok(Date.now() - statSync(folder).mtimeMs < 60_000);
+        // Neither by its age nor even a month later: a run works in it.
+        assert.deepEqual(await sweepScratch(store, scratch), []);
+        assert.deepEqual(await sweepScratch(store, scratch, Date.now() + 30 * 86_400_000), []);
+        assert.ok(existsSync(folder));
+    } finally {
+        claimed.mock.restore();
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(join(folder, "go"), "");
+        await running;
+    }
+    const done = await again(store, next.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    assert.equal(readFileSync(join(folder, "notes.txt"), "utf8"), "first\nsecond\n");
+    // Once it ended, the folder goes by its own age again.
+    assert.deepEqual(await sweepScratch(store, scratch, Date.now() + 8 * 86_400_000), [first.id]);
+});
+
+test("a sweep keeps the folder of a scratch run queued again: a continuation, or a gate answered after a restart", async () => {
+    const s = await setup(`case "$2" in
+  *Note*) echo noted >> notes.txt; echo noted ;;
+esac`);
+    const { cfg, store, home } = s;
+    const scratch = join(home, "scratch");
+    const month = Date.now() + 30 * 86_400_000;
+    const keeps = async (id: string) =>
+        assert.equal((await sweepScratch(store, scratch, month)).includes(id), false);
+    const age = (folder: string) => {
+        const old = new Date(Date.now() - 30 * 86_400_000);
+        utimesSync(folder, old, old);
+    };
+    const notes = await store.createWorkflow({
+        name: "Notes",
+        repo: "demo",
+        definition: parseDefinition({ ...chain(step("work", "Note")), workspace: "scratch" }),
+    });
+    const first = await store.createRun(notes);
+    await runWorkflow(store, cfg, first);
+    const thread = join(scratch, first.id);
+    age(thread);
+    // A continuation waits in the queue for a slot, not claimed yet: nothing here holds it.
+    const next = await store.createRun(notes, null, null, null, "Again", null, first.id);
+    assert.equal(isActive(first.id) || isActive(next.id), false);
+    await keeps(first.id);
+    assert.ok(existsSync(thread));
+    await runWorkflow(store, cfg, next);
+    assert.equal((await again(store, next.id)).status, "done");
+    assert.equal(readFileSync(join(thread, "notes.txt"), "utf8"), "noted\nnoted\n");
+
+    const gated = await store.createWorkflow({
+        name: "Gated",
+        repo: "demo",
+        definition: parseDefinition({
+            nodes: withStart(
+                step("before", "Note"),
+                { id: "gate", type: "gate.human", message: "Go?" },
+                step("after", "Note"),
+            ),
+            edges: edges(
+                ["start.next", "before"],
+                ["before.done", "gate"],
+                ["gate.approve", "after"],
+            ),
+            workspace: "scratch",
+        }),
+    });
+    const parkedRun = await store.createRun(gated);
+    await runWorkflow(store, cfg, parkedRun);
+    const waiting = await again(store, parkedRun.id);
+    assert.equal(waiting.status, "waiting", waiting.error ?? "");
+    const folder = join(scratch, parkedRun.id);
+    // A restart forgets what this process parked; the database still knows the run.
+    parked.delete(parkedRun.id);
+    age(folder);
+    await keeps(parkedRun.id);
+    assert.equal(await answerRun(store, waiting, "approve", null, null, cfg), true);
+    assert.equal((await again(store, parkedRun.id)).status, "queued");
+    // The answer starts its retention anew, and the queued run keeps it in any case.
+    assert.ok(Date.now() - statSync(folder).mtimeMs < 60_000);
+    age(folder);
+    await keeps(parkedRun.id);
+    assert.ok(existsSync(folder));
+    await runWorkflow(store, cfg, await again(store, parkedRun.id));
+    const done = await again(store, parkedRun.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    assert.equal(readFileSync(join(folder, "notes.txt"), "utf8"), "noted\nnoted\n");
+    // Ended, it goes by its age.
+    assert.deepEqual(await sweepScratch(store, scratch, month), [parkedRun.id]);
+});
+
+test("a code thread turned scratch goes on in its worktree, with its branch and pull request", async () => {
+    const { cfg, store, home } = await setup(stepAgent);
+    const workflow = await store.createWorkflow({
+        name: "Flow",
+        repo: "demo",
+        definition: parseDefinition(
+            chain(step("edit", "Edit"), { id: "pr", type: "github.draft-pr" }),
+        ),
+    });
+    const first = await store.createRun(workflow, null, null, null, "Add a file");
+    await runWorkflow(store, cfg, first);
+    const done = await again(store, first.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    assert.ok(done.prUrl);
+    // The setting changes; the thread keeps its worktree, new threads get the scratch folder.
+    await store.updateWorkflow(workflow.id, {
+        name: "Flow",
+        repo: "demo",
+        definition: parseDefinition({ ...chain(step("extend", "Extend")), workspace: "scratch" }),
+    });
+    const next = await continueThread(store, cfg, done, "More", null);
+    assert.equal(next.definition.workspace, undefined);
+    await runWorkflow(store, cfg, next);
+    const continued = await again(store, next.id);
+    assert.equal(continued.status, "done", continued.error ?? "");
+    assert.equal(continued.branch, `olimp/${first.id}`);
+    assert.equal(continued.prUrl, done.prUrl);
+    // The file of the thread's first run was there to read and grow.
+    assert.equal(continued.steps[0]?.log.trim(), "change");
+    assert.equal(existsSync(join(home, "scratch", first.id)), false);
+    const fresh = await store.createRun((await store.workflow(workflow.id)) ?? workflow);
+    assert.equal(fresh.definition.workspace, "scratch");
+});
+
+test("a scratch thread turned code goes on in its folder, without a branch or pull request", async () => {
+    const { cfg, store, home } = await setup(stepAgent);
+    const workflow = await store.createWorkflow({
+        name: "Flow",
+        repo: "demo",
+        definition: parseDefinition({ ...chain(step("edit", "Edit")), workspace: "scratch" }),
+    });
+    const first = await store.createRun(workflow, null, null, null, "Start");
+    await runWorkflow(store, cfg, first);
+    assert.equal((await again(store, first.id)).status, "done");
+    // Whatever an earlier run says, a scratch continuation takes no pull request over.
+    await store.updateRun(first.id, { prUrl: "https://github.com/acme/demo/pull/99" });
+    const done = await again(store, first.id);
+    await store.updateWorkflow(workflow.id, {
+        name: "Flow",
+        repo: "demo",
+        definition: parseDefinition(chain(step("extend", "Extend"))),
+    });
+    const next = await continueThread(store, cfg, done, "More", null);
+    assert.equal(next.definition.workspace, "scratch");
+    await runWorkflow(store, cfg, next);
+    const continued = await again(store, next.id);
+    assert.equal(continued.status, "done", continued.error ?? "");
+    assert.equal(continued.branch, null);
+    assert.equal(continued.prUrl, null);
+    assert.equal(continued.steps[0]?.log.trim(), "change");
+    const folder = join(home, "scratch", first.id);
+    assert.equal(readFileSync(join(folder, "CHANGED.md"), "utf8"), "change\nmore\n");
+    assert.equal(existsSync(join(home, "worktrees", first.id)), false);
+    assert.equal(await branchOnRemote(first.id), false);
+    // A workflow that now needs the repository cannot go on in the scratch thread.
+    await store.updateWorkflow(workflow.id, {
+        name: "Flow",
+        repo: "demo",
+        definition: parseDefinition(
+            chain(step("extend", "Extend"), { id: "pr", type: "github.draft-pr" }),
+        ),
+    });
+    await assert.rejects(
+        continueThread(store, cfg, continued, "Ship it", null),
+        (error: unknown) => {
+            assert.ok(error instanceof HttpError);
+            assert.equal(error.code, "run.threadScratch");
+            assert.deepEqual(error.params, { run: next.id, node: "pr" });
+            return true;
+        },
+    );
+});
+
+// Root removes a read-only directory anyway, so there the folder is not stuck.
+test("a scratch folder the sweep cannot remove is skipped, and the run still ends", {
+    skip: process.getuid?.() === 0 ? "root ignores the directory's permissions" : false,
+}, async () => {
+    const { cfg, store, home } = await setup(stepAgent);
+    const scratch = join(home, "scratch");
+    const month = Date.now() + 30 * 86_400_000;
+    const old = new Date(Date.now() - 30 * 86_400_000);
+    // Another run's old folder holding a file in a directory nobody may write: EACCES on removal.
+    const stuck = join(scratch, "aaaaaaaaaaaa");
+    const locked = join(stuck, "locked");
+    mkdirSync(locked, { recursive: true });
+    writeFileSync(join(locked, "file"), "x");
+    chmodSync(locked, 0o555);
+    utimesSync(stuck, old, old);
+    const loose = join(scratch, "bbbbbbbbbbbb");
+    mkdirSync(loose);
+    utimesSync(loose, old, old);
+    const logged = mock.method(console, "error", () => {});
+    try {
+        const workflow = await store.createWorkflow({
+            name: "Notes",
+            repo: "demo",
+            definition: parseDefinition({ ...chain(step("work", "Edit")), workspace: "scratch" }),
+        });
+        const queued = await store.createRun(workflow);
+        await runWorkflow(store, cfg, queued);
+        const done = await again(store, queued.id);
+        assert.equal(done.status, "done", done.error ?? "");
+        assert.equal(isActive(queued.id), false);
+        // The sweep at its end went past the stuck folder and removed the other old one.
+        assert.ok(existsSync(join(locked, "file")));
+        assert.equal(existsSync(loose), false);
+        assert.ok(logged.mock.calls.some((c) => String(c.arguments[0]).includes(stuck)));
+        assert.deepEqual(await sweepScratch(store, scratch, month), [queued.id]);
+    } finally {
+        logged.mock.restore();
+        chmodSync(locked, 0o755);
+    }
+});
+
+test("a scratch thread whose folder its retention removed cannot be continued", async () => {
+    const { cfg, store, home } = await setup(stepAgent);
+    const workflow = await store.createWorkflow({
+        name: "Notes",
+        repo: "demo",
+        definition: parseDefinition({ ...chain(step("work", "Edit")), workspace: "scratch" }),
+    });
+    const first = await store.createRun(workflow);
+    await runWorkflow(store, cfg, first);
+    const done = await again(store, first.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    const scratch = join(home, "scratch");
+    assert.deepEqual(await sweepScratch(store, scratch, Date.now() + 8 * 86_400_000), [first.id]);
+    await assert.rejects(continueThread(store, cfg, done, "More", null), (error: unknown) => {
+        assert.ok(error instanceof HttpError);
+        assert.equal(error.status, 409);
+        assert.equal(error.code, "run.threadGone");
+        assert.deepEqual(error.params, { run: first.id, days: 7 });
+        return true;
+    });
+    assert.equal((await store.threadRuns(first.id)).length, 1);
+});
+
+test("a codex step works in a scratch folder, which is no git checkout", async () => {
+    const { cfg, store, home } = await setup("exit 1", 'pwd > where.txt; echo "codex noted"');
+    const workflow = await store.createWorkflow({
+        name: "Notes",
+        repo: "demo",
+        definition: parseDefinition({
+            ...chain(step("work", "Note", { agent: "codex" })),
+            workspace: "scratch",
+        }),
+    });
+    const queued = await store.createRun(workflow);
+    await runWorkflow(store, cfg, queued);
+    const done = await again(store, queued.id);
+    assert.equal(done.status, "done", `${done.error}\n${done.steps[0]?.log}`);
+    assert.equal(done.steps[0]?.log.trim(), "codex noted");
+    const folder = join(home, "scratch", queued.id);
+    assert.equal(readFileSync(join(folder, "where.txt"), "utf8").trim(), folder);
+});
+
+test("the scratch folders are swept when OLIMP starts, sparing the runs that have not ended", async () => {
+    const { cfg, store, home } = await setup(stepAgent);
+    const workflow = await store.createWorkflow({
+        name: "Notes",
+        repo: "demo",
+        definition: parseDefinition({ ...chain(step("work", "Edit")), workspace: "scratch" }),
+    });
+    const ended = await store.createRun(workflow);
+    await runWorkflow(store, cfg, ended);
+    assert.equal((await again(store, ended.id)).status, "done");
+    // A run queued with an old folder: a continuation's thread, say, after a restart.
+    const queued = await store.createRun(workflow);
+    const scratch = join(home, "scratch");
+    const old = new Date(Date.now() - 30 * 86_400_000);
+    for (const id of [ended.id, queued.id]) {
+        mkdirSync(join(scratch, id), { recursive: true });
+        utimesSync(join(scratch, id), old, old);
+    }
+    const stop = startWaits(store, cfg, 60_000);
+    try {
+        for (let i = 0; i < 200 && existsSync(join(scratch, ended.id)); i++)
+            await new Promise((resolve) => setTimeout(resolve, 10));
+    } finally {
+        stop();
+    }
+    assert.equal(existsSync(join(scratch, ended.id)), false);
+    assert.ok(existsSync(join(scratch, queued.id)));
 });
 
 test("a question that nobody answers in time leaves by its timeout port", async () => {

@@ -34,6 +34,8 @@ export const SCRIPT_MAX = 32 * 1024;
 export const SCRIPT_NAME_MAX = 120;
 export const SCRIPT_TIMEOUT_MAX_S = 86_400;
 export const SCRIPT_TIMEOUT_DEFAULT_S = 1800;
+// How long a finished scratch run's folder stays for the Files tab.
+export const SCRATCH_KEEP_DAYS = 7;
 export const REPO_DESCRIPTION_MAX = 350;
 export const PATH_MAX = 4096;
 // An account name: a letter or digit, then letters, digits, _ . or -.

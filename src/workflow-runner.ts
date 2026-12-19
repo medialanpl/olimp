@@ -1,8 +1,12 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { projectAgent, runAgent, threadBlock } from "./agent-step.ts";
 import { resumes } from "./agents.ts";
 import type { Config } from "./config.ts";
 import { labelPr } from "./github.ts";
+import { HttpError } from "./http.ts";
 import { cancelRunning, checkCancelled, claim, finalStatus, message, parked } from "./jobs.ts";
+import { SCRATCH_KEEP_DAYS } from "./limits.ts";
 import { must } from "./proc.ts";
 import { projectSecrets } from "./project.ts";
 import { openPullRequest, requestedBy } from "./pull-requests.ts";
@@ -17,7 +21,9 @@ import {
     enter,
     forkShape,
     type GraphNode,
+    graphIssues,
     isFailurePort,
+    isScratch,
     labelOf,
     mentionsTask,
     type NodeOf,
@@ -30,6 +36,7 @@ import {
     VERDICT_MARKER,
     verdictRequest,
     WALK_MAX,
+    withWorkspace,
 } from "./workflow-graph.ts";
 import {
     ahead,
@@ -55,11 +62,16 @@ import {
 } from "./workflow-nodes.ts";
 import {
     branchOf,
+    holdScratch,
+    openScratch,
     openWorktree,
     releaseWorktree,
     reopenWorktree,
     runFolder,
+    scratchDir,
     setUp,
+    sweepScratch,
+    touchScratch,
     type Worktree,
 } from "./worktrees.ts";
 
@@ -552,15 +564,23 @@ const record = (state: RunState, transitions: Transition[]) => {
     state.transitions = state.transitions.slice(-TRANSITIONS_MAX);
 };
 
-// Walks the graph in one worktree, so every step sees the changes of the steps before it. A node
-// that waits parks the run: it gives its worker slot back and keeps its worktree, and an answer,
-// CI or its subtasks queue it again, to go on from that node.
+// Walks the graph in one worktree (or a scratch run's folder), so every step sees the changes of
+// the steps before it. A node that waits parks the run: it gives its worker slot back and keeps
+// its folder, and an answer, CI or its subtasks queue it again, to go on from that node.
 export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): Promise<void> {
     // A continuation works in its thread's worktree, on the branch of the thread's first run.
     const folder = runFolder(wr);
-    const job = await claim(store, "run", wr.id, wr.branch ?? branchOf(folder));
-    if (!job) return;
     const def = wr.definition;
+    // A scratch run has no branch: nothing is committed or pushed.
+    const scratch = isScratch(def);
+    // Held before the claim: a sweep meanwhile must not remove the thread's folder of a
+    // continuation, which is tracked by its own id.
+    const release = scratch ? holdScratch(folder) : () => {};
+    const job = await claim(store, "run", wr.id, scratch ? null : (wr.branch ?? branchOf(folder)));
+    if (!job) {
+        release();
+        return;
+    }
     const state = wr.state ?? newState();
     // What the run leaves in a shared project folder's .olimp-out/ is what changed after this: a
     // run that waited began before.
@@ -577,10 +597,13 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
         else if (state.resumeAt) {
             w = await reopenWorktree(store, cfg, wr, true);
             await setUp(store, cfg, w);
-        } else {
-            // A sub-workflow of another repository starts from that repository's default branch.
+        } else if (scratch) w = await openScratch(store, cfg, wr.repo, folder);
+        else {
+            // A sub-workflow of another repository, or of a scratch run, which has no branch,
+            // starts from the repository's default branch.
             const found = wr.parentRun ? await store.run(wr.parentRun) : undefined;
-            const parent = found?.repo === wr.repo ? found : undefined;
+            const parent =
+                found?.repo === wr.repo && !isScratch(found.definition) ? found : undefined;
             w = await openWorktree(
                 store,
                 cfg,
@@ -600,8 +623,9 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
                   (r) => r.id !== wr.id && r.createdAt <= wr.createdAt,
               )
             : [];
-        // The thread's pull request gets the continuation's commits instead of a second one.
-        const prUrl = earlier.findLast((r) => r.prUrl)?.prUrl;
+        // The thread's pull request gets the continuation's commits instead of a second one; a
+        // scratch run commits nothing, so it has none.
+        const prUrl = scratch ? undefined : earlier.findLast((r) => r.prUrl)?.prUrl;
         if (prUrl && !wr.prUrl) await store.updateRun(wr.id, { prUrl });
         state.checkOwned ??= {};
         const secrets = await projectSecrets(store, cfg, wr.repo);
@@ -687,6 +711,7 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
                     });
                     waiting = true;
                     await save({ status: "waiting", currentNode: node.id });
+                    touchScratch(cfg, wr);
                     void notifyJob(store, cfg, "run", wr.id);
                     return;
                 }
@@ -730,8 +755,13 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
                     { tree: w.tree, git: w.commits, checkOwned: state.checkOwned ?? {} },
                     `olimp: ${wr.name}, end of run`,
                 ).catch((error) => console.error(`run ${wr.id}: autosave ${error}`));
-            await releaseWorktree(store, cfg, w, { folder, since: started });
+            // A folder that cannot be cleaned up must not keep the run's slot or the process.
+            await releaseWorktree(store, cfg, w, { folder, since: started }).catch((error) =>
+                console.error(`run ${wr.id}: releasing its folder: ${message(error)}`),
+            );
         }
+        // A parked run's folder stays protected as a waiting run's.
+        release();
         job.done();
         if (!waiting) {
             parked.delete(folder);
@@ -779,7 +809,20 @@ async function wakeIfSettled(store: Store, cfg: Config, run: WorkflowRun): Promi
         for (const [i, child] of children.entries())
             if (!ended(statuses[i] ?? "failed"))
                 await cancelJob(store, cfg, child, "cancelled: another branch finished first");
-    await store.resumeRun(run.id, run.state);
+    await resume(store, cfg, run, run.state);
+}
+
+// Queues a waiting (or failed) run again; its scratch folder, if any, counts its age from now.
+async function resume(
+    store: Store,
+    cfg: Pick<Config, "home"> | undefined,
+    run: WorkflowRun,
+    state: RunState,
+    from?: "waiting" | "failed",
+): Promise<boolean> {
+    const resumed = await store.resumeRun(run.id, state, from);
+    if (resumed && cfg) touchScratch(cfg, run);
+    return resumed;
 }
 
 export async function settleParent(
@@ -797,6 +840,39 @@ export async function settleParent(
     }
 }
 
+// The next run of `found`'s thread: the workflow as it is now (unless it is gone or moved to
+// another project) with `input` as its request. A thread keeps the workspace it started with: its
+// files are in that folder (or on its branch), so a changed setting applies to new threads only.
+export async function continueThread(
+    store: Store,
+    cfg: Pick<Config, "home">,
+    found: WorkflowRun,
+    input: string,
+    author: string | null,
+): Promise<WorkflowRun> {
+    const thread = found.thread ?? found.id;
+    const last = (await store.threadRuns(thread)).at(-1) ?? found;
+    if (last.status === "queued" || last.status === "running" || last.status === "waiting")
+        throw new HttpError(409, "run.threadBusy", { run: last.id, status: last.status });
+    const workflow = await store.workflow(found.workflow);
+    const current = workflow?.repo === found.repo ? workflow : { ...found, id: found.workflow };
+    const scratch = isScratch(last.definition);
+    // A scratch thread's files are only in its folder: once its retention removed it, nothing is
+    // left to go on from, as for a resume.
+    if (scratch && !existsSync(join(scratchDir(cfg), thread)))
+        throw new HttpError(409, "run.threadGone", { run: last.id, days: SCRATCH_KEEP_DAYS });
+    const definition = withWorkspace(current.definition, scratch);
+    const misfit = scratch
+        ? graphIssues(definition).find((issue) => issue.code.startsWith("scratch"))
+        : undefined;
+    if (misfit)
+        throw new HttpError(409, "run.threadScratch", {
+            run: last.id,
+            node: String(misfit.params.node),
+        });
+    return store.createRun({ ...current, definition }, null, author, null, input, null, thread);
+}
+
 // A person's answer to the gate or question a run waits at; false when it does not wait for one.
 export async function answerRun(
     store: Store,
@@ -804,11 +880,12 @@ export async function answerRun(
     answer: string,
     comment: string | null,
     by: string | null,
+    cfg?: Pick<Config, "home">,
 ): Promise<boolean> {
     const wait = run.state?.wait;
     if (run.status !== "waiting" || !run.state || (wait?.kind !== "gate" && wait?.kind !== "ask"))
         return false;
-    return store.resumeRun(run.id, {
+    return resume(store, cfg, run, {
         ...run.state,
         wait: { ...wait, answer, ...(comment && { comment }), answeredBy: by },
     });
@@ -816,10 +893,14 @@ export async function answerRun(
 
 // A failed run goes on from the step it failed at, with its outputs, loop counters and sessions;
 // false when its last step did not fail (an end node that fails is the run's answer, not an error).
-export async function resumeFailedRun(store: Store, run: WorkflowRun): Promise<boolean> {
+export async function resumeFailedRun(
+    store: Store,
+    run: WorkflowRun,
+    cfg?: Pick<Config, "home">,
+): Promise<boolean> {
     const last = run.steps.at(-1);
     if (run.status !== "failed" || !run.state || last?.status !== "failed") return false;
-    return store.resumeRun(run.id, { ...run.state, resumeAt: last.node }, "failed");
+    return resume(store, cfg, run, { ...run.state, resumeAt: last.node }, "failed");
 }
 
 export async function cancelWaitingRun(
@@ -863,7 +944,7 @@ export async function checkWait(
     const wait = run.state?.wait;
     if (run.status !== "waiting" || !wait || !run.state) return;
     if (wait.until && Date.parse(wait.until) <= Date.now()) {
-        await store.resumeRun(run.id, { ...run.state, wait: { ...wait, timedOut: true } });
+        await resume(store, cfg, run, { ...run.state, wait: { ...wait, timedOut: true } });
         return;
     }
     if (wait.kind === "children") return wakeIfSettled(store, cfg, run);
@@ -871,12 +952,17 @@ export async function checkWait(
     polled.set(run.id, Date.now() + (wait.pollMs ?? 60_000));
     const repo = await store.repo(run.repo);
     const ci = repo ? await ciState(cfg, repo, wait.pr, wait.sha) : "pending";
-    if (ci !== "pending") await store.resumeRun(run.id, { ...run.state, wait: { ...wait, ci } });
+    if (ci !== "pending") await resume(store, cfg, run, { ...run.state, wait: { ...wait, ci } });
 }
 
+const SWEEP_EVERY_MS = 24 * 60 * 60 * 1000;
+
+// Also sweeps the scratch folders at start and once a day, so their retention does not wait for
+// another scratch run to end; the sweep spares every run that has not ended.
 export function startWaits(store: Store, cfg: Config, intervalMs = 10_000): () => void {
     const polled = new Map<string, number>();
     let busy = false;
+    let swept = 0;
     const tick = async () => {
         if (busy) return;
         busy = true;
@@ -887,9 +973,14 @@ export function startWaits(store: Store, cfg: Config, intervalMs = 10_000): () =
             }
         } catch (error) {
             console.error(`waiting runs: ${message(error)}`);
-        } finally {
-            busy = false;
         }
+        if (Date.now() - swept >= SWEEP_EVERY_MS) {
+            swept = Date.now();
+            await sweepScratch(store, scratchDir(cfg)).catch((error) =>
+                console.error(`scratch folders: ${message(error)}`),
+            );
+        }
+        busy = false;
     };
     void tick();
     const timer = setInterval(tick, intervalMs);

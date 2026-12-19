@@ -374,11 +374,12 @@ function markBranches(def: Definition, fork: GraphNode, sim: Simulation): string
 
 // The file format: YAML with version 2.
 export function toYaml(draft: Pick<Draft, "name" | "description" | "definition">): string {
-    const { nodes, edges, layout } = draft.definition;
+    const { nodes, edges, layout, workspace } = draft.definition;
     return stringify({
         version: 2,
         name: draft.name,
         ...(draft.description && { description: draft.description }),
+        ...(workspace && { workspace }),
         nodes,
         edges,
         ...(layout && { layout }),

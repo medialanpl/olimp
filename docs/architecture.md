@@ -59,7 +59,8 @@
 - `src/jobs.ts`: what every job shares: the jobs running now with their `AbortController`s
   (cancelling them, and their count for the self-update), the claim of a queued job, its final
   status after an error or a cancel, and the runs `parked` with their worktree kept.
-- `src/worktrees.ts`: a job's worktree (or the project's checkout, or a folder without git) from
+- `src/worktrees.ts`: a job's worktree (or the project's checkout, a folder without git, or a
+  scratch run's folder in `OLIMP_HOME/scratch/`, removed by age, not by `keepWorktrees`) from
   creation to removal: the project's setup and cleanup scripts, the finished worktrees a project
   keeps and the reopening of a parked run's. It owns the worktree's `.olimp/` directory: the check
   that the repository has none and the `info/exclude` entry.
@@ -894,7 +895,21 @@ A run (`runWorkflow` in `src/workflow-runner.ts`):
    workflow and the user's `input`, the `{{task}}` of every text field. The worker picks it like a
    task.
 2. One worktree on `olimp/<run id>` from the default branch (a sub-run from its parent's branch in
-   the clone), for the whole run; the project's setup scripts run first.
+   the clone), for the whole run; the project's setup scripts run first. A definition with
+   `workspace: "scratch"` (no `git.*`, `github.*`, `fork` or `dispatch` node and no `if` on the
+   changes, `graphIssues` checks it) gets an empty
+   folder `OLIMP_HOME/scratch/<run folder>` instead (`openScratch`): no branch (`startJob` stores
+   none), no clone lock, no scripts, `commits: false`, so autosaves do nothing. Releasing it
+   keeps its `.olimp-out/` in `OLIMP_HOME/outputs/`, removes `.olimp/`, stamps the folder's mtime
+   and sweeps the folders that ended more than `SCRATCH_KEEP_DAYS` ago, sparing every run that
+   has not ended in the database (`openRunFolders`) and every folder held or active here; it never
+   touches the worktrees `keepWorktrees` counts. `startWaits` sweeps at start and once a day too,
+   so retention does not wait for another scratch run to end. The sweep skips a folder it cannot
+   read or remove and logs it; releasing a scratch folder never throws, so a run's `finally`
+   always gives its slot back. A failed run's resume and a thread's continuation
+   (`continueThread`) need the folder and are refused once it is gone. Codex gets
+   `--skip-git-repo-check` in any folder without `.git`. Its sub-runs start from the default
+   branch.
 3. From the start node `advance` follows the port a node left by to the next node that does work,
    counting loop visits on the way (`repeat` while the count is within `max`, then `exhausted`;
    the counters never reset) and recording the transitions. An unwired port ends the run, failed

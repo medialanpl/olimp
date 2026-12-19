@@ -256,12 +256,41 @@ export interface Point {
     y: number;
 }
 
+// Where a run works: a worktree of the project's repository (the default), or a fresh scratch
+// folder under OLIMP_HOME for a workflow that never touches the code (no branch, no commit).
+export const WORKSPACES = ["worktree", "scratch"] as const;
+export type Workspace = (typeof WORKSPACES)[number];
+
 export interface Definition {
     nodes: GraphNode[];
     edges: Edge[];
     // Where the editor drew the nodes; the engine never reads it.
     layout?: Record<string, Point>;
+    // Absent is a worktree.
+    workspace?: "scratch";
 }
+
+export const isScratch = (def: Pick<Definition, "workspace"> | null | undefined) =>
+    def?.workspace === "scratch";
+
+// The definition with the given workspace, the default written by leaving the field out.
+export function withWorkspace(def: Definition, scratch: boolean): Definition {
+    const { workspace: _, ...rest } = def;
+    return scratch ? { ...rest, workspace: "scratch" } : rest;
+}
+
+// Nodes that need the repository's checkout and branch, which a scratch run has not: git and
+// GitHub steps, and a fork's or a dispatch node's subtasks, which are code tasks with a worktree,
+// a branch and a push of their own.
+export const needsRepository = (node: Pick<GraphNode, "type">) =>
+    node.type.startsWith("git.") ||
+    node.type.startsWith("github.") ||
+    node.type === "fork" ||
+    node.type === "dispatch";
+
+// An `if` on the changes reads git's diff; in a scratch folder it would always see none.
+const readsChanges = (node: GraphNode) =>
+    node.type === "if" && node.condition.kind !== "output" && node.condition.kind !== "branch";
 
 export const edgeKey = (node: string, port: string) => `${node}.${port}`;
 
@@ -594,6 +623,16 @@ export function graphIssues(def: Definition): Issue[] {
         ...cycleIssues(def),
         ...reachIssues(def),
         ...def.nodes.flatMap((node) => refIssues(node, known)),
+        ...(isScratch(def)
+            ? def.nodes
+                  .filter(needsRepository)
+                  .map((node) => problem("scratchRepoNode", { node: node.id, type: node.type }))
+            : []),
+        ...(isScratch(def)
+            ? def.nodes
+                  .filter(readsChanges)
+                  .map((node) => problem("scratchChanges", { node: node.id }))
+            : []),
     ];
 }
 
@@ -821,7 +860,13 @@ function importGraph(graph: Record<string, unknown>): unknown {
         return { from: from.includes(".") ? from : edgeKey(from, firstPort(from)), to };
     });
     const layout = asRecord(graph.layout);
-    return { nodes, edges, ...(layout && { layout }) };
+    const workspace = graph.workspace;
+    return {
+        nodes,
+        edges,
+        ...(layout && { layout }),
+        ...(workspace !== undefined && { workspace }),
+    };
 }
 
 // A list of steps, one after another: a check that may retry gets a loop node between its fail

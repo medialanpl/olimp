@@ -1155,6 +1155,8 @@ test("bad workflow definitions are refused with a code, in both languages", asyn
         [{ nodes: swap("review", { ...nodes[1], skill: "tidy" }), edges }, "skill.ambiguous"],
         ["graph", "workflow.invalidDefinition"],
         [{ nodes, edges: ["start.next"] }, "workflow.invalidEdge"],
+        [{ nodes, edges, workspace: "scratch" }, "workflow.scratchRepoNode"],
+        [{ nodes, edges, workspace: "tmp" }, "workflow.invalidWorkspace"],
     ];
     for (const [definition, code] of cases) {
         const res = await call("POST", "/api/workflows", json, { ...flow, definition });

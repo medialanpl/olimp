@@ -14,9 +14,14 @@ import { archivedFolder } from "../outputs.ts";
 import { listSkills } from "../skills.ts";
 import type { Store, User, WorkflowInput } from "../store.ts";
 import { buildWorkflow } from "../workflow-builder.ts";
-import { answerRun, cancelWaitingRun, resumeFailedRun } from "../workflow-runner.ts";
+import {
+    answerRun,
+    cancelWaitingRun,
+    continueThread,
+    resumeFailedRun,
+} from "../workflow-runner.ts";
 import { type Definition, parseDefinition } from "../workflows.ts";
-import { folderImage, jobFolder, runFolder } from "../worktrees.ts";
+import { folderImage, runFolder, runWorkFolder } from "../worktrees.ts";
 import {
     type Answer,
     cancel,
@@ -167,7 +172,7 @@ export async function workflowsRoute(
         if (action === "image" && method === "GET") {
             const file = filePath(url.searchParams.get("path") ?? "");
             const repo = await store.repo(found.repo);
-            const folder = repo ? jobFolder(cfg, repo, runFolder(found)) : null;
+            const folder = repo ? runWorkFolder(cfg, repo, found) : null;
             const kept = repo ? archivedFolder(cfg.home, repo.id, runFolder(found)) : null;
             // The project's folder is shared with later jobs: there the run's kept copy wins.
             const shared = repo !== undefined && folder === repoDir(cfg, repo);
@@ -206,7 +211,7 @@ export async function workflowsRoute(
             if (wait.kind === "gate" && answer !== "approve" && answer !== "reject")
                 throw new HttpError(400, "run.invalidAnswer", { answer });
             const comment = text(body.comment ?? "", "comment", TASK_BODY_MAX, false) || null;
-            if (!(await answerRun(store, found, answer, comment, actor?.id ?? null)))
+            if (!(await answerRun(store, found, answer, comment, actor?.id ?? null, cfg)))
                 throw new HttpError(409, "run.notAsking", { run: id });
             return [200, await store.run(id)];
         }
@@ -231,18 +236,10 @@ export async function workflowsRoute(
             return [200, await store.threadRuns(found.thread ?? found.id)];
         if (action === "continue" && method === "POST") {
             const input = text((await readJson(req)).input, "input", TASK_BODY_MAX);
-            const thread = found.thread ?? found.id;
-            const last = (await store.threadRuns(thread)).at(-1) ?? found;
-            if (last.status === "queued" || last.status === "running" || last.status === "waiting")
-                throw new HttpError(409, "run.threadBusy", { run: last.id, status: last.status });
-            // The workflow as it is now, unless it is gone or moved to another project.
-            const workflow = await store.workflow(found.workflow);
-            const template =
-                workflow?.repo === found.repo ? workflow : { ...found, id: found.workflow };
-            return [201, await store.createRun(template, null, author, null, input, null, thread)];
+            return [201, await continueThread(store, cfg, found, input, author)];
         }
         if (action === "resume" && method === "POST") {
-            if (!(await resumeFailedRun(store, found)))
+            if (!(await resumeFailedRun(store, found, cfg)))
                 throw new HttpError(409, "run.notResumable", { run: id, status: found.status });
             return [200, await store.run(id)];
         }

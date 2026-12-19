@@ -737,7 +737,7 @@ export class SqliteDatabase implements Database {
         this.db.prepare("UPDATE tasks SET dispatch_merge = ? WHERE id = ?").run(merge, parent);
     }
 
-    async startJob(kind: JobKind, id: string, branch: string): Promise<boolean> {
+    async startJob(kind: JobKind, id: string, branch: string | null): Promise<boolean> {
         const started = this.db
             .prepare(
                 `UPDATE ${jobTable(kind)} SET status = 'running', branch = ?, updated_at = ? ` +
@@ -1144,6 +1144,13 @@ export class SqliteDatabase implements Database {
             .prepare("SELECT * FROM workflow_runs WHERE status = 'waiting' ORDER BY created_at")
             .all() as Row[];
         return rows.map(toRun);
+    }
+
+    async openRunFolders(): Promise<string[]> {
+        const sql =
+            "SELECT DISTINCT COALESCE(thread, id) AS folder FROM workflow_runs " +
+            "WHERE status IN ('queued', 'running', 'waiting')";
+        return (this.db.prepare(sql).all() as Row[]).map((r) => String(r.folder));
     }
 
     private patchRun(id: string, patch: RunPatch): void {

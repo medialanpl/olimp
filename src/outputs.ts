@@ -119,8 +119,12 @@ export async function archiveOutputs(
     }
 }
 
+// Linux stamps files from a coarse clock that trails Date.now() by up to one tick (measured ~8 ms),
+// so a file written just after a job began can look older than the job.
+const MTIME_SLACK_MS = 100;
+
 // One file of .olimp-out/ by its real path there, as `folderFile` reads it: a reason when it is
-// not kept, "old" when it changed before `since`.
+// not kept, "old" when it changed before `since` (within the clock's slack).
 async function readOutput(root: string, path: string, since: number): Promise<Buffer | string> {
     let handle: FileHandle | null = null;
     try {
@@ -129,7 +133,7 @@ async function readOutput(root: string, path: string, since: number): Promise<Bu
         handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
         const info = await handle.stat();
         if (!info.isFile()) return "not a regular file";
-        if (info.mtimeMs < since) return "old";
+        if (info.mtimeMs < since - MTIME_SLACK_MS) return "old";
         const over = `over ${FOLDER_FILE_MAX / 1024 / 1024} MB`;
         if (info.size > FOLDER_FILE_MAX) return over;
         const data = await handle.readFile();
