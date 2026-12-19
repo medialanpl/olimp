@@ -502,4 +502,13 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
             "PRIMARY KEY (user_id, repo, item));\n" +
             "CREATE INDEX now_marks_until ON now_marks (until) WHERE until IS NOT NULL;",
     },
+    // What an open pull request last asked of a person (ready, failing, conflict, none), so a
+    // pass through an unknown merge state or pending checks does not make it a new state, and
+    // when GitHub says a pull request was closed (null until read again: no time is made up).
+    {
+        version: 30,
+        sql:
+            "ALTER TABLE github_refs ADD COLUMN asks TEXT;\n" +
+            "ALTER TABLE github_refs ADD COLUMN closed_at TEXT;",
+    },
 ];

@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { RepoAgents } from "../agents.ts";
 import type { Integration, ServerSpec } from "../integrations.ts";
 import type { RepoSettings, StoredSecret } from "../project.ts";
-import { NO_REFS, REF_FRESH_MS, refKey, refOfUrl, unread } from "../refs.ts";
+import { askOf, NO_REFS, REF_FRESH_MS, type RefAsk, refKey, refOfUrl, unread } from "../refs.ts";
 import type { Webhook } from "../webhooks.ts";
 import type {
     AgentEvent,
@@ -1451,13 +1451,14 @@ export class SqliteDatabase {
             const get = this.db.prepare("SELECT * FROM github_refs WHERE ref = ?");
             const put = this.db.prepare(
                 "INSERT INTO github_refs (ref, github, kind, number, url, state, title, checks, " +
-                    "review, merge_state, merged_at, checked_at, changed_at) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+                    "review, merge_state, merged_at, closed_at, checked_at, changed_at, asks) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
                     "ON CONFLICT (ref) DO UPDATE SET github = excluded.github, kind = excluded.kind, " +
                     "url = excluded.url, state = excluded.state, title = excluded.title, " +
                     "checks = excluded.checks, review = excluded.review, " +
                     "merge_state = excluded.merge_state, merged_at = excluded.merged_at, " +
-                    "checked_at = excluded.checked_at, changed_at = excluded.changed_at",
+                    "closed_at = excluded.closed_at, checked_at = excluded.checked_at, " +
+                    "changed_at = excluded.changed_at, asks = excluded.asks",
             );
             for (const read of reads) {
                 const key = refKey(read.github, read.number);
@@ -1472,7 +1473,9 @@ export class SqliteDatabase {
                     before.state !== "missing"
                 )
                     continue;
-                const keep = <K extends "checks" | "review" | "merge" | "mergedAt">(field: K) =>
+                const keep = <K extends "checks" | "review" | "merge" | "mergedAt" | "closedAt">(
+                    field: K,
+                ) =>
                     read[field] === undefined ? (before?.[field] ?? null) : (read[field] ?? null);
                 const next: Reference = {
                     github: read.github,
@@ -1483,15 +1486,23 @@ export class SqliteDatabase {
                     title: read.title,
                     checks: read.kind === "issue" ? null : keep("checks"),
                     review: read.kind === "issue" ? null : keep("review"),
-                    merge: read.kind === "issue" ? null : keep("merge"),
+                    // Whether it merges is a question only while it is open.
+                    merge: read.state === "open" || read.state === "draft" ? keep("merge") : null,
                     mergedAt: read.kind === "issue" ? null : keep("mergedAt"),
+                    closedAt:
+                        read.kind === "pr" && read.state === "closed" ? keep("closedAt") : null,
                     checkedAt: at,
                     changedAt: at,
                 };
-                // What the Now page tells apart: a new one of these is a new state since `at`.
-                const states = ["state", "checks", "review", "merge"] as const;
-                if (before && states.every((field) => before[field] === next[field]))
-                    next.changedAt = before.changedAt;
+                // What the Now page tells apart: a pull request's ask (a pass through an unknown
+                // merge state or pending checks keeps the one before), an issue's state.
+                const askedBefore = before
+                    ? ((row?.asks as RefAsk | undefined) ?? askOf(before))
+                    : null;
+                const asks = next.kind === "pr" ? (askOf(next) ?? askedBefore) : null;
+                const same =
+                    next.kind === "pr" ? asks === askedBefore : before?.state === next.state;
+                if (before && same) next.changedAt = before.changedAt;
                 put.run(
                     key,
                     next.github,
@@ -1504,8 +1515,10 @@ export class SqliteDatabase {
                     next.review,
                     next.merge,
                     next.mergedAt,
+                    next.closedAt,
                     at,
                     next.changedAt,
+                    asks,
                 );
                 const fields = ["kind", "state", "title", "checks", "review", "merge"] as const;
                 // Once in each window of REF_FRESH_MS, wherever the reads fall in it.

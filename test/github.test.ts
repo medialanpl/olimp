@@ -58,7 +58,7 @@ function fakeGithub() {
 case "$1 $2" in
   "issue list") cat "${dir}/issues.json" ;;
   "pr list") case "$*" in *--label*) cat "${dir}/labelled.json" ;; *) cat "${dir}/prs.json" ;; esac ;;
-  "pr view") cat "${dir}/pr-$3.json" ;;
+  "pr view") cat "${dir}/pr-\${3##*/}.json" ;;
   "issue view") cat "${dir}/issue-$3.json" ;;
   "api repos/acme/demo") cat "${dir}/policy.json" ;;
   "api --method")
@@ -153,8 +153,21 @@ test("a project's issues and pull requests list with their labels; an admin merg
             title: "Login fails",
             isDraft: undefined,
         },
+        {
+            ...pr(),
+            number: 4,
+            url: "https://github.com/acme/demo/issues/4",
+            title: "Nobody's task",
+            isDraft: undefined,
+        },
     ]);
     put("prs.json", [pr()]);
+    // OLIMP's jobs name issue 3 and pull request 7; the rest of the repository is only listed.
+    assert.ok(
+        await store.createIssueTask({ repo: "demo", title: "Login fails", body: "", issue: 3 }),
+    );
+    const fix = await store.createTask({ repo: "demo", title: "Fix", body: "" });
+    await store.update(fix.id, { prUrl: "https://github.com/acme/demo/pull/7" });
     put(
         "pr-7.json",
         pr({ comments: [{ author: { login: "ada" }, body: "LGTM", createdAt: "x" }] }),
@@ -163,12 +176,13 @@ test("a project's issues and pull requests list with their labels; an admin merg
     assert.equal(issues.status, 200, JSON.stringify(issues.json));
     const [issue] = issues.json as unknown as { number: number; labels: unknown[] }[];
     assert.deepEqual([issue?.number, issue?.labels], [3, [{ name: "fix", color: "d73a4a" }]]);
-    // What the Git page reads is stored too.
+    // What the Git page reads of OLIMP's jobs is stored too, nothing else.
     const stored = await store.reference("acme/demo", 3);
     assert.deepEqual(
         [stored?.kind, stored?.state, stored?.title],
         ["issue", "open", "Login fails"],
     );
+    assert.equal(await store.reference("acme/demo", 4), undefined);
     const one = await call("GET", "/api/repos/demo/github/prs/7");
     const seven = await store.reference("acme/demo", 7);
     assert.deepEqual(
@@ -244,13 +258,25 @@ test("auto-merge takes only OLIMP's own labelled pull requests whose checks all 
         pr({ number: 5, url: url(5), isDraft: true }),
         pr({ number: 6, url: url(6), mergeStateStatus: "BLOCKED" }),
     ]);
+    // OLIMP's jobs opened these; the rest are its branches' with no job left, not stored.
+    for (const n of [1, 2, 5, 6]) {
+        const job = await store.createTask({ repo: "demo", title: `PR ${n}`, body: "" });
+        await store.update(job.id, { prUrl: url(n) });
+    }
+    // What GitHub tells of the merged one when asked again.
+    put(
+        "pr-1.json",
+        pr({ number: 1, url: url(1), state: "MERGED", mergedAt: "2026-12-19T12:00:03Z" }),
+    );
     assert.deepEqual(await autoMerge(store, cfg), [url(1)]);
-    // What auto-merge read is stored, the one it merged as merged.
+    // What auto-merge read is stored, the one it merged as merged, with GitHub's time of it.
     const state = async (n: number) => {
         const ref = await store.reference("acme/demo", n);
         return [ref?.state, ref?.checks, ref?.merge];
     };
     assert.deepEqual(await state(1), ["merged", "passing", null]);
+    assert.equal((await store.reference("acme/demo", 1))?.mergedAt, "2026-12-19T12:00:03Z");
+    assert.equal(await store.reference("acme/demo", 4), undefined);
     assert.deepEqual(await state(2), ["open", "pending", "clean"]);
     assert.deepEqual(await state(5), ["draft", "passing", "clean"]);
     assert.deepEqual(await state(6), ["open", "passing", "blocked"]);

@@ -255,7 +255,11 @@ The task `error` and `log` fields are raw output too.
   `merge_state` and `merged_at`; `checked_at` is the last read that succeeded. No foreign key: a
   row is found from a task's `pr_url`, `review_pr` or `issue` (with its project's `github`) or a
   run's `pr_url`, and the store adds it to each task and run it reads as `refs`. `changed_at`
-  (migration 29) is when its state, checks, review or merge state last changed.
+  (migration 29) is since when it is as the Now page sees it: for a pull request since when
+  `asks` holds, for an issue since when its state does. `asks` (migration 30) is what an open
+  pull request last asked of a person (`askOf` in `src/refs.ts`: `ready`, `failing`,
+  `conflict`, `none`); `closed_at` (migration 30) is GitHub's time a pull request was closed
+  without merging, null for any other state and for one closed before OLIMP read it.
 - `now_marks` (migration 29): what an account dismissed or snoozed on a project's Now page:
   `user_id` (`""` without accounts), `item` (the item's key), `repo`, `until` (null for a
   dismissal, else when the snooze ends), `created_at`; the primary key is
@@ -1057,12 +1061,22 @@ minutes, until a cycle passes. The cycle reads only the columns that name a refe
 task's log. A pull request at an address that is not github.com has no reference; the panel keeps a
 plain link to it.
 
+A merged pull request is settled only with its `mergedAt`: one stored merged without it is read
+again for it. Whether it merges (`merge`) is stored only while a pull request is open.
+
 The other reads of GitHub store what they saw through the same `saveReferences`: `readPull` right
 after a task or run opens a pull request (so its chip has a state at once, not after the next
 cycle), for
 `GET /api/tasks/:id/pull-request` (which answers with the stored state, `stale: true`, when gh
-fails) and for a continuation checking its thread's pull request, `autoMerge` for the labelled pull
-requests it lists (and the one it merged), and the project's Git page (`listItems`, `detailOf`).
+fails) and for a continuation checking its thread's pull request. `readPull` decides on a light
+`gh pr view` (`pullState`: state, draft flag, `mergedAt`, `closedAt`), so a continuation knows a
+merged pull request also when GitHub does not give its checks or merge state; an open one is then
+read in full (`pullRead`) to store, the light read stored when that fails; a continuation does
+not wait for that. `autoMerge` stores the labelled pull requests it lists and the one it merged,
+read back for GitHub's time of the merge (without it the next cycle reads it), and the
+project's Git page (`listItems`, `detailOf`) what it read; both store only the pull requests and
+issues OLIMP's jobs name (`trackedReferences`), so the table does not grow with a repository's
+others and no `reference` event goes out for them.
 The `reference` event on the bus carries each change to the panel, whose `web/src/lib/events.ts`
 puts it into every cached task and run that names it, and to `olimp_watch_events`. The panel shows
 a reference with `RefChip` (`web/src/components/ref-chip.tsx`) in the task table, the dashboard,
@@ -1091,15 +1105,19 @@ trace line of what runs (`lastAgentEvents`) and the caller's marks still in forc
   `timedOut`) is a settled `answer` item for 7 days, unless the run was cancelled. The newest run
   of a run thread gives `pr`, `failed` and `done` items as a task thread does.
 - A `failed` or `done` item whose pull request ended (`prEnded`: merged at `mergedAt`, closed at
-  `changedAt`) at or after the item's `since` is settled; one that ended before (the step failed
-  after the merge) still needs a person.
+  `closedAt`, GitHub's own times) at or after the item's `since` is settled; one that ended
+  before (the step failed after the merge), or whose time is not known, still needs a person.
 
 The key is `<kind>:<id>:<since>`: the run and its wait's `since` for an answer, the newest step and
 its `updated_at` for `done` and `failed` (a continuation is a new step, a resumed run that fails
 again a new time), the pull request (`owner/name#number`) and its `changed_at` for `pr`, the job
-and its `created_at` for work. `saveReferences` moves `changed_at` only when the state, checks,
-review or merge state differ, never for a title or a read that changed nothing, so a key holds
-while its state does. `nowList` takes out what the caller dismissed (counted), puts the snoozed
+and its `created_at` for work. For a pull request `saveReferences` moves `changed_at` only when
+what it asks of a person changes (`askOf`: ready to merge, failing checks, a conflict, nothing).
+A pass through an unknown merge state, `behind` (another pull request merged into the base) or
+pending checks keeps the ask before it, stored in `asks`, and an approval of one already ready
+asks nothing new: a dismissed or snoozed item stays so through such a blink, and red checks that
+run again and fail again are the same question. A title or a read that changed nothing never
+moves it. `nowList` takes out what the caller dismissed (counted), puts the snoozed
 apart with their time, and sorts each section. The API accepts only keys of that form
 (`NOW_KEY`), as the MCP tools do.
 

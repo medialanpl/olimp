@@ -224,14 +224,42 @@ test("an item's key holds while its state does and changes with a new one", asyn
     assert.equal((await projectNow(store, "demo", "")).needs[0]?.key, first.key);
     await store.markNow("", "demo", first.key, null, MARKS_MAX);
     assert.equal((await projectNow(store, "demo", "")).needs.length, 0);
-    // A fix starts the checks again; red again is a new state, shown again.
+    // Checks running again and red again is the same question: it stays dismissed.
     await tick();
     await store.saveReferences([pull(5, { checks: "pending" })]);
     await tick();
     await store.saveReferences([pull(5, { checks: "failing" })]);
+    assert.equal((await projectNow(store, "demo", "")).needs.length, 0);
+    // Ready to merge is a new question, shown again.
+    await tick();
+    await store.saveReferences([pull(5)]);
     const again = (await projectNow(store, "demo", "")).needs[0] as NowItem;
-    assert.equal(again.kind, "pr");
+    assert.deepEqual([again.kind, again.pr], ["pr", "ready"]);
     assert.notEqual(again.key, first.key);
+    await store.markNow("", "demo", again.key, null, MARKS_MAX);
+    // What another pull request merging into main does to it, or an approval of one already
+    // ready, asks nothing new: dismissed, it stays so and the count does not grow.
+    for (const blink of [
+        { merge: "unknown" as const },
+        { merge: "behind" as const },
+        { checks: "pending" as const },
+        { review: "review_required" as const },
+        { review: "approved" as const },
+    ]) {
+        await tick();
+        await store.saveReferences([pull(5, blink)]);
+        await tick();
+        await store.saveReferences([pull(5)]);
+        const page = await projectNow(store, "demo", "");
+        assert.equal(page.needs.length, 0, JSON.stringify(blink));
+        assert.equal((await store.reference("acme/demo", 5))?.changedAt, again.since);
+    }
+    // A conflict is a new question again.
+    await tick();
+    await store.saveReferences([pull(5, { merge: "conflicting" })]);
+    const conflict = (await projectNow(store, "demo", "")).needs[0] as NowItem;
+    assert.equal(conflict.pr, "conflict");
+    assert.notEqual(conflict.key, again.key);
 
     // A continuation that fails is a new step: a new failure.
     const failed = await task(store, "broken", "failed");
@@ -338,11 +366,32 @@ test("a pull request merged or closed after the item began settles it, before th
         pull(6, { state: "merged", mergedAt: new Date(Date.now() + 1000).toISOString() }),
     ]);
     await tick();
-    await store.saveReferences([pull(7, { state: "closed" })]);
+    await store.saveReferences([
+        pull(7, { state: "closed", closedAt: new Date(Date.now() + 1000).toISOString() }),
+    ]);
+    // Closed with no time of it known (stored before OLIMP asked GitHub for it): the time it was
+    // read is no time it was closed, so it is not taken as after the step.
+    await task(store, "unknown", "done", { pr: 8 });
+    await tick();
+    await store.saveReferences([pull(8, { state: "closed" })]);
+    // Closed long before the step finished: still needs a person.
+    await task(store, "before", "done", { pr: 9 });
+    await store.saveReferences([
+        pull(9, { state: "closed", closedAt: "2020-01-01T00:00:00.000Z" }),
+    ]);
     const list = await projectNow(store, "demo", "");
     assert.deepEqual(where(list, "early"), [["needs", "failed", null]]);
     assert.deepEqual(where(list, "late"), [["settled", "failed", "merged"]]);
     assert.deepEqual(where(list, "closed"), [["settled", "done", "closed"]]);
+    assert.deepEqual(where(list, "unknown"), [["needs", "done", null]]);
+    assert.deepEqual(where(list, "before"), [["needs", "done", null]]);
+    // A merge stored without its time is no time either.
+    await task(store, "untimed", "done", { pr: 10 });
+    await tick();
+    await store.saveReferences([pull(10, { state: "merged" })]);
+    assert.deepEqual(where(await projectNow(store, "demo", ""), "untimed"), [
+        ["needs", "done", null],
+    ]);
 });
 
 test("a question someone else answered, or whose time ran out, is probably handled", async () => {
@@ -507,6 +556,15 @@ test("the panel's snoozes end in an hour or in the morning, and a card slides on
         new Date(2026, 11, 20, 9, 0),
     );
     assert.deepEqual(snoozeUntil("week", evening), new Date(2026, 11, 26, 9, 0));
+    // Picked before the morning, it is that morning a week later, not six days on.
+    assert.deepEqual(
+        snoozeUntil("week", new Date(2026, 11, 20, 0, 30)),
+        new Date(2026, 11, 27, 9, 0),
+    );
+    assert.deepEqual(
+        snoozeUntil("week", new Date(2026, 11, 21, 8, 59)),
+        new Date(2026, 11, 28, 9, 0),
+    );
     // Over the end of a month and a year.
     assert.deepEqual(
         snoozeUntil("week", new Date(2026, 11, 28, 10, 0)),
