@@ -416,6 +416,9 @@ export default function PreviewPanel({
     // Whether the page's script answered: null until the page has loaded.
     const [agent, setAgent] = useState<boolean | null>(null);
     const loaded = useRef(false);
+    // Only the newest load decides: an older load's timer would take the flag the next page set.
+    const loadCheck = useRef<ReturnType<typeof setTimeout>>(undefined);
+    useEffect(() => () => clearTimeout(loadCheck.current), []);
     const [device, setDevice] = useState<Device>("desktop");
     const [picks, setPicksState] = useState<Picked[]>(() => readPicks(storage(), owner));
     const [focus, setFocus] = useState<string | null>(null);
@@ -847,7 +850,8 @@ export default function PreviewPanel({
                                 onLoad={() => {
                                     // A page without OLIMP's script never says where it is.
                                     const origin = opened.origin;
-                                    setTimeout(() => {
+                                    clearTimeout(loadCheck.current);
+                                    loadCheck.current = setTimeout(() => {
                                         const heard = loaded.current;
                                         loaded.current = false;
                                         setAgent(heard);

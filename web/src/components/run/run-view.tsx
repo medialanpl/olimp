@@ -154,7 +154,7 @@ export function RunView({ id }: { id: string }) {
                     </>
                 }
                 aside={<TerminalToggle dock={dock} />}
-                dockHeight={dock.layout.open ? dock.layout.height : undefined}
+                dockHeight={dock.layout.open ? dock.height : undefined}
                 dock={
                     <TerminalDock
                         dock={dock}

@@ -85,6 +85,8 @@ export function parseBox(value: unknown): PickBox | null {
     return Object.values(box).every((n) => n !== null) ? (box as PickBox) : null;
 }
 
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
 // What the page's script posted, cut to the limits; null when it is not a picked element at all.
 export function parsePicked(value: unknown): PickedElement | null {
     if (!value || typeof value !== "object") return null;
@@ -96,10 +98,10 @@ export function parsePicked(value: unknown): PickedElement | null {
         .flatMap((item): PickComponent[] => {
             if (!item || typeof item !== "object") return [];
             const c = item as Record<string, unknown>;
-            const name = cut(c.name, PICK_LIMITS.name).trim();
+            const name = oneLine(cut(c.name, PICK_LIMITS.name));
             if (!name) return [];
             const line = number(c.line, 0) ?? 0;
-            return [{ name, file: cut(c.file, PICK_LIMITS.file).trim(), line }];
+            return [{ name, file: oneLine(cut(c.file, PICK_LIMITS.file)), line }];
         });
     const rawStyles =
         raw.styles && typeof raw.styles === "object" ? (raw.styles as Record<string, unknown>) : {};
@@ -112,7 +114,8 @@ export function parsePicked(value: unknown): PickedElement | null {
         selector,
         text: cut(raw.text, PICK_LIMITS.text).trim(),
         html: cut(raw.html, PICK_LIMITS.html),
-        url: cut(raw.url, PICK_LIMITS.url),
+        // Each goes on a line of its own in the agent's text: a line break could forge the note's.
+        url: oneLine(cut(raw.url, PICK_LIMITS.url)),
         page: cut(raw.page, PICK_LIMITS.page),
         components,
         box: parseBox(raw.box),
@@ -131,8 +134,6 @@ function code(text: string): string {
     const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
     return `${fence}${pad}${text}${pad}${fence}`;
 }
-
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 export interface PickLabels {
     heading: string;
