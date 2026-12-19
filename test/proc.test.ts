@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { headroom } from "../src/headroom.ts";
-import { reapJob, run, startJobs, stream } from "../src/proc.ts";
+import { JOB_VAR, reap, reapJob, run, startJobs, stream } from "../src/proc.ts";
 
 const linux = existsSync("/proc/self/environ");
 const alive = (pid: number) => {
@@ -106,6 +107,22 @@ test("a process a run job detached from its group lives until reapJob", {
     assert.deepEqual(await reapJob(`other-${job}`), []);
     assert.deepEqual(await reapJob(job), [pid]);
     assert.equal(await gone(pid), true);
+});
+
+// A shell without environment reads like a process caught in execve, whose environ is empty for
+// that moment; it takes its tag only after reap's first look.
+test("reap looks again for a process that may be in the middle of execve", {
+    skip: !linux,
+}, async () => {
+    const tag = `late-${process.hrtime.bigint()}`;
+    const child = spawn("/bin/sh", ["-c", `sleep 0.05; exec env ${JOB_VAR}=${tag} sleep 30`], {
+        env: {},
+        stdio: "ignore",
+        detached: true,
+    });
+    child.unref();
+    assert.deepEqual(await reap((t) => t === tag), [child.pid]);
+    assert.equal(await gone(child.pid as number), true);
 });
 
 test("headroom is the nearest cgroup limit less what is not page cache", async () => {
