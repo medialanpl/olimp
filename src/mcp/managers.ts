@@ -364,7 +364,8 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                 "Propose merging a pull request: a card your person approves or rejects. It is " +
                 "pinned to the head you looked at (sha, the full commit), so new commits close " +
                 "it; one undecided card per pull request, a new proposal replaces the old one. " +
-                "You cannot merge yourself.",
+                "You cannot merge yourself, and only an admin merges in OLIMP: when your person " +
+                "is not one, the proposal is refused.",
             inputSchema: {
                 repo,
                 number: z.number().int().min(1),

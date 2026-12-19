@@ -267,13 +267,14 @@ The task `error` and `log` fields are raw output too.
   dismissal, else when the snooze ends), `created_at`; the primary key is
   `(user_id, repo, item)`, so two projects on one GitHub repository keep their own marks of its
   pull requests, and an account keeps at most 500.
-- Managers (migration 30). `managers`: `id`, `name`, `character` (an id of
+- Managers (migration 30; 31 adds `turn_messages`). `managers`: `id`, `name`, `character` (an id of
   `web/src/lib/characters.ts`), `goal`, `instructions`, `projects` (JSON list of `{repo, access}`,
   `access` `write` or `read`), `cadence` (minutes), `agent`, `model`, `effort`, `author` (the
   owner), `token_hash` (unique, the SHA-256 of its token; the token itself is a file, see
   [Managers](#managers)), `session_id` (the session the next turn resumes), `seen_keys` (JSON list of
   the Now keys its last look saw), `failures` (failed looks in a row), `next_check_at`,
-  `checked_at`, `turn_kind` and `turn_started_at` (while a turn runs), `created_at`, `updated_at`.
+  `checked_at`, `turn_kind`, `turn_started_at` and `turn_messages` (JSON list of the messages the
+  turn took; all three only while a turn runs), `created_at`, `updated_at`.
   `manager_messages`: `seq` (integer primary key, the order), `id`, `manager`, `role` (`person`,
   `manager`, `answer`, `event`, `notice`), `text`, `notice` (`failed`, `stopped`, `interrupted`,
   `quiet`), `ref` (the question an answer answers, the card an event is about), `author`, `status`
@@ -1157,15 +1158,17 @@ question), all at once in one turn, then a look when it is due or was asked for.
 while a turn runs waits and `wakeManager` marks the loop to look again before it ends; the check
 and the end of the loop fall in one tick, so no wake is lost. `event` messages (what happened to a
 card) wake nothing and ride along with the next turn; a look takes only those, so a message the
-person sends meanwhile gets a chat turn of its own, and a turn that fails puts them back. Stop aborts the running turn's
+person sends meanwhile gets a chat turn of its own, and a turn that fails or is stopped puts them
+back. Stop aborts the running turn's
 `AbortController`, so its process group gets SIGTERM and SIGKILL as a job's does; the messages that
 waited still get their turn. A turn is cut after 30 minutes or the task timeout, whichever is less.
 Deleting a manager (or its account) ends its loop, waits up to 15 seconds for the turn to stop and
 then deletes its rows and its folder; `forgetManager` keeps it from being woken again, and
 nothing is written after. A manager made before accounts (no `author`) rests once accounts exist:
 it has no login to run on, and only an admin sees it, to delete it. A restart ends the turns that ran:
-`recoverManagers` adds an `interrupted` notice and puts the cards OLIMP was carrying out back to
-`pending` (an approval reads GitHub again).
+`recoverManagers` puts the `event` messages the turn had taken (`turn_messages`) back in the queue,
+adds an `interrupted` notice and puts the cards OLIMP was carrying out back to `pending` (an
+approval reads GitHub again). The person's messages stay taken: the notice tells them to write again.
 
 **The session.** A turn resumes the manager's session (`--resume`) when it has one. When the CLI
 says the session is gone (no conversation, or too long a prompt), or the agent cannot resume, the
@@ -1183,7 +1186,8 @@ called, only `seen_keys` and the time move: the cost brake. Otherwise the turn's
 100 items, one line each (key, section and kind, job, status, pull request, first line of an
 error, a waiting question, the trace's last line), `NEW` before the unseen ones, between
 `<<olimp-data-<random>` markers the text cannot close, and asks for `OLIMP:QUIET` alone when
-nothing deserves the person. A quiet answer posts nothing (a forced look leaves a `quiet` notice).
+nothing deserves the person. The marker's lines are cut from every answer, a chat turn's too, and
+only an answer with nothing left is quiet: it posts nothing (a forced look leaves a `quiet` notice).
 A failed look counts in `failures`, which multiplies the cadence by 2, 4, 8 and at most 16, and
 posts a `failed` notice at the third failure in a row (at once for a forced look).
 

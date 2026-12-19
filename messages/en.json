@@ -212,7 +212,8 @@
         "automationOn": "Automation {automation} is already on.",
         "invalidProposal": "kind: expected merge (repo, number, sha) or automation (automation).",
         "cardBusy": "OLIMP is carrying out card {card} for the same target right now.",
-        "turnTasksLimit": "One turn of a manager starts or continues at most {max} tasks."
+        "turnTasksLimit": "One turn of a manager starts or continues at most {max} tasks.",
+        "mergeNeedsAdmin": "Only an admin merges in OLIMP and this manager's owner is not one: say in the chat that the pull request is ready, or ask with a question."
     },
     "integration": {
         "invalidName": "name: use 1 to {max} letters, digits, _ or -.",
