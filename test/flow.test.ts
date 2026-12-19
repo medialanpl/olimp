@@ -4056,6 +4056,7 @@ test("a project runs its agent on the login and model it chose, the defaults fil
     await store.setRepoAgents("demo", {
         agent: null,
         models: { claude: "opus" },
+        efforts: {},
         logins: { claude: "work" },
     });
     const loggedOut = await probe();
@@ -4065,6 +4066,154 @@ test("a project runs its agent on the login and model it chose, the defaults fil
     const chosen = await probe();
     assert.equal(chosen?.status, "done", chosen?.error ?? "");
     assert.match(chosen?.log ?? "", new RegExp(`CFG=${work.dir} .*--model opus`, "s"));
+});
+
+// A Claude CLI that lists its models with their levels on the control channel and otherwise
+// answers with its arguments.
+const levelledClaude = `case "$*" in *--safe-mode*)
+  read -r line
+  echo '${JSON.stringify({
+      type: "control_response",
+      response: {
+          subtype: "success",
+          request_id: "olimp-list-models",
+          response: {
+              models: [
+                  { value: "default", supportedEffortLevels: ["low", "medium", "high"] },
+                  { value: "opus", supportedEffortLevels: ["low", "medium", "high", "max"] },
+                  { value: "haiku", supportsEffort: false },
+              ],
+          },
+      },
+  })}'
+  sleep 5; exit 0 ;;
+esac
+echo "ARGS=$*"; echo x > "CHANGED-$RANDOM.md"`;
+
+test("the effort level is the step's, then the run's, the project's and the installation's, and is kept", async () => {
+    const { cfg, store } = await setup(levelledClaude);
+    const probe = async (input: Partial<Task> = {}) => {
+        const task = await store.createTask({ repo: "demo", title: "Probe", body: "", ...input });
+        await runTask(store, cfg, task);
+        return (await store.task(task.id)) as Task;
+    };
+    const none = await probe();
+    assert.equal(none.status, "done", none.error ?? "");
+    assert.doesNotMatch(none.log, /--effort/);
+    assert.equal(none.usedEffort, null);
+    await store.saveSettings({
+        agentDefaults: JSON.stringify({ agent: "claude", models: {}, efforts: { claude: "low" } }),
+    });
+    const installation = await probe();
+    assert.match(installation.log, /--effort low/);
+    assert.equal(installation.usedEffort, "low");
+    await store.setRepoAgents("demo", {
+        agent: null,
+        models: {},
+        efforts: { claude: "medium" },
+        logins: {},
+    });
+    assert.equal((await probe()).usedEffort, "medium");
+    const own = await probe({ model: "opus", effort: "max" });
+    assert.match(own.log, /--model opus --effort max/);
+    assert.deepEqual([own.usedModel, own.usedEffort], ["opus", "max"]);
+    // An inherited level the model does not take is left out, not passed to the CLI.
+    const haiku = await probe({ model: "haiku" });
+    assert.equal(haiku.status, "done", haiku.error ?? "");
+    assert.doesNotMatch(haiku.log, /--effort/);
+    assert.equal(haiku.usedEffort, null);
+    // Codex has no level of its own here, so none is passed to it.
+    const codex = await probe({ agent: "codex" });
+    assert.equal(codex.usedEffort, null);
+
+    // A step's level wins over the run's, which wins over the project's.
+    const workflow = await store.createWorkflow({
+        name: "Levels",
+        repo: "demo",
+        definition: parseDefinition({
+            nodes: withStart(
+                step("own", "Own", { effort: "high" }),
+                step("run", "Run"),
+                step("other", "Other", { agent: "codex" }),
+            ),
+            edges: edges(["start.next", "own"], ["own.done", "run"], ["run.done", "other"]),
+        }),
+    });
+    const picked = await store.createRun(workflow, null, null, null, "Go", null, null, {
+        agent: "claude",
+        model: "opus",
+        effort: "max",
+    });
+    await runWorkflow(store, cfg, picked);
+    const done = await again(store, picked.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    const steps = done.steps.filter((s) => s.type === "agent");
+    assert.deepEqual(
+        steps.map((s) => [s.node, s.agent, s.effort]),
+        [
+            ["own", "claude", "high"],
+            ["run", "claude", "max"],
+            ["other", "codex", null],
+        ],
+    );
+    assert.match(steps[1]?.log ?? "", /--model opus --effort max/);
+    const plain = await store.createRun(workflow);
+    await runWorkflow(store, cfg, plain);
+    const project = (await again(store, plain.id)).steps.filter((s) => s.type === "agent");
+    assert.deepEqual(
+        project.map((s) => s.effort),
+        ["high", "medium", null],
+    );
+    // A run on another agent leaves out the level a node picked for the project's agent.
+    const onCodex = await store.createRun(workflow, null, null, null, "Go", null, null, {
+        agent: "codex",
+        model: null,
+        effort: null,
+    });
+    await runWorkflow(store, cfg, onCodex);
+    const codexSteps = (await again(store, onCodex.id)).steps.filter((s) => s.type === "agent");
+    assert.deepEqual(
+        codexSteps.map((s) => [s.agent, s.effort]),
+        [
+            ["codex", null],
+            ["codex", null],
+            ["codex", null],
+        ],
+    );
+    // A level the run asked for is left out on a step whose own model does not take it.
+    const onHaiku = await store.createRun(
+        await store.createWorkflow({
+            name: "Haiku",
+            repo: "demo",
+            definition: parseDefinition({
+                nodes: withStart(step("small", "Small", { model: "haiku" })),
+                edges: edges(["start.next", "small"]),
+            }),
+        }),
+        null,
+        null,
+        null,
+        "Go",
+        null,
+        null,
+        { agent: "claude", model: "opus", effort: "max" },
+    );
+    await runWorkflow(store, cfg, onHaiku);
+    const small = (await again(store, onHaiku.id)).steps.find((s) => s.node === "small");
+    assert.deepEqual([small?.model, small?.effort], ["haiku", null]);
+    assert.doesNotMatch(small?.log ?? "", /--effort/);
+
+    // Costs by model tell the levels apart.
+    const costs = await store.costs("model", "1970-01-01");
+    const opus = costs.filter((row) => row.agent === "claude" && row.key === "opus");
+    assert.deepEqual(
+        opus.map((row) => [row.effort, row.jobs]),
+        [
+            ["high", 1],
+            ["max", 2],
+        ],
+    );
+    assert.ok(costs.some((row) => row.agent === "claude" && row.effort === "medium"));
 });
 
 test("an account without its own agent login fails the step clearly, never on the installation's", async () => {

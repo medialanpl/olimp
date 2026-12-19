@@ -1,4 +1,5 @@
 import type { IncomingMessage } from "node:http";
+import type { AgentName } from "../agents.ts";
 import type { Config } from "../config.ts";
 import { isCron, nextMatch, parseCron } from "../cron.ts";
 import { HttpError, readJson, requireAdmin, text } from "../http.ts";
@@ -15,9 +16,11 @@ import type { Automation, AutomationInput, Repo, Store, User } from "../store.ts
 import {
     type Answer,
     agentOf,
+    effortOf,
     flag,
     integrationsOf,
     known,
+    modelOf,
     registered,
     skillOf,
 } from "./shared.ts";
@@ -57,7 +60,16 @@ function cronOf(value: unknown): string {
     return cron;
 }
 
-const TEMPLATE = ["repo", "title", "body", "agent", "skill", "integrations"] as const;
+const TEMPLATE = [
+    "repo",
+    "title",
+    "body",
+    "agent",
+    "model",
+    "effort",
+    "skill",
+    "integrations",
+] as const;
 // What makes a built-in automation the upkeep of its project.
 const FIXED = ["name", "title", "repo", "workflow"] as const;
 
@@ -98,6 +110,8 @@ async function automationInput(
             title: null,
             body: null,
             agent: null,
+            model: null,
+            effort: null,
             skill: null,
             integrations: null,
         };
@@ -116,6 +130,28 @@ async function automationInput(
                 ? template.integrations
                 : await known(store, repo, template.integrations ?? [])
             : await integrationsOf(store, repo, body.integrations);
+    const project = (await store.repo(repo)) as Repo;
+    const agent =
+        template && body.agent === undefined
+            ? template.agent
+            : body.agent === undefined
+              ? await projectAgent(store, project)
+              : agentOf(body.agent);
+    // A new agent drops the template's model, and a new agent or model its level, unless the
+    // request names them.
+    const model =
+        body.model !== undefined
+            ? modelOf(body.model)
+            : template && agent === template.agent
+              ? (template.model ?? null)
+              : null;
+    const kept = template && agent === template.agent && model === (template.model ?? null);
+    const effort =
+        body.effort === undefined
+            ? kept
+                ? (template.effort ?? null)
+                : null
+            : await effortOf(store, cfg, home, body.effort, agent as AgentName, model, project);
     return {
         ...common,
         workflow: null,
@@ -123,12 +159,9 @@ async function automationInput(
         integrations,
         title: pick("title", () => text(body.title, "title", TITLE_MAX)),
         body: pick("body", () => text(body.body, "body", TASK_BODY_MAX, false)),
-        agent:
-            template && body.agent === undefined
-                ? template.agent
-                : body.agent === undefined
-                  ? await projectAgent(store, (await store.repo(repo)) as Repo)
-                  : agentOf(body.agent),
+        agent,
+        model,
+        effort,
         skill:
             template && body.skill === undefined
                 ? template.skill

@@ -16,6 +16,7 @@ import { useAuthorName } from "@/components/author";
 import { useNodeTitle, usePortLabel } from "@/components/flow/graph";
 import { type ChoiceHandling, JobMarkdown } from "@/components/job-markdown";
 import { Markdown } from "@/components/markdown";
+import { ModelChip, useEffortLabel } from "@/components/model-chip";
 import { FormError } from "@/components/page";
 import { PromptBox } from "@/components/prompt-box";
 import { ChildLink, StepState } from "@/components/run/steps";
@@ -27,9 +28,11 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import { pickedOption } from "@/lib/choice";
+import { useComposerInbox } from "@/lib/drafts";
 import { labelOf, nodeById } from "@/lib/flow";
 import { elapsed, useFormat } from "@/lib/format";
-import { keys, useTrace } from "@/lib/queries";
+import type { ModelChoice } from "@/lib/model-choice";
+import { keys, useAgentDefaults, useRepo, useTrace } from "@/lib/queries";
 import type { AgentEvent, AgentName, Step, WorkflowRun } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +43,7 @@ function StepFacts({ step }: { step: Step }) {
     const t = useTranslations("web");
     const format = useFormat();
     const portLabel = usePortLabel();
+    const effortLabel = useEffortLabel();
     return (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <StepState step={step} />
@@ -49,6 +53,8 @@ function StepFacts({ step }: { step: Step }) {
             {step.costUsd !== undefined && (
                 <span className="tabular-nums">{format.cost(step.costUsd)}</span>
             )}
+            {step.model && <span className="font-mono break-all">{step.model}</span>}
+            {step.effort && <span>{effortLabel(step.effort)}</span>}
             {step.port && <span>{t("runs.leftBy", { port: portLabel(step.port) })}</span>}
         </p>
     );
@@ -375,15 +381,39 @@ export function RunComposer({ last }: { last: WorkflowRun }) {
     const navigate = useNavigate();
     const client = useQueryClient();
     const [input, setInput] = useState("");
+    // The Preview's picked elements go with the next request.
+    useComposerInbox(last.thread ?? last.id, (text) =>
+        setInput((current) => (current.trim() ? `${current}\n\n${text}` : text)),
+    );
+    const project = useRepo(last.repo);
+    const defaults = useAgentDefaults();
+    const projectAgent = project.data?.agents.agent ?? defaults.data?.agent ?? "claude";
+    // null goes on with what the run was started on; a pick applies to the steps without their own.
+    const [ownChoice, setChoice] = useState<ModelChoice | null>(null);
+    const choice = ownChoice ?? {
+        agent: last.agent ?? projectAgent,
+        model: last.model,
+        effort: last.effort,
+    };
     const busy = isBusy(last);
     const send = useMutation({
         mutationFn: (text: string) =>
             api<WorkflowRun>(`/api/workflow-runs/${last.id}/continue`, {
                 method: "POST",
-                body: { input: text.trim() },
+                body: {
+                    input: text.trim(),
+                    ...(ownChoice
+                        ? {
+                              agent: ownChoice.agent,
+                              model: ownChoice.model,
+                              effort: ownChoice.effort,
+                          }
+                        : {}),
+                },
             }),
         onSuccess: (created) => {
             setInput("");
+            setChoice(null);
             void client.invalidateQueries({ queryKey: keys.runThread(last.thread ?? last.id) });
             navigate(`/tasks/${created.id}`);
         },
@@ -408,6 +438,12 @@ export function RunComposer({ last }: { last: WorkflowRun }) {
                                 <WorkflowIcon />
                                 <span className="max-w-48 truncate">{last.name}</span>
                             </span>
+                            <ModelChip
+                                value={choice}
+                                onChange={setChoice}
+                                primary={projectAgent}
+                                disabled={busy}
+                            />
                             {last.branch && (
                                 <span className={cn(context, "font-mono")}>
                                     <GitBranchIcon />

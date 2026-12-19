@@ -1,12 +1,23 @@
-import { AGENTS, type AgentName, isAgent } from "../agents.ts";
+import {
+    AGENT_SPECS,
+    AGENTS,
+    type AgentName,
+    isAgent,
+    isEffort,
+    isModel,
+    type RepoAgents,
+    takesEffort,
+} from "../agents.ts";
 import { branchChanges } from "../changes.ts";
 import { isGitFolder, parseRepoRef, repoDir } from "../clones.ts";
 import type { Config } from "../config.ts";
 import { HttpError, text } from "../http.ts";
 import { IntegrationError, parseNames } from "../integrations.ts";
 import { cancelRunning } from "../jobs.ts";
-import { PATH_MAX, REF_MAX, STEP_INTEGRATIONS_MAX } from "../limits.ts";
+import { MODEL_MAX, PATH_MAX, REF_MAX, STEP_INTEGRATIONS_MAX } from "../limits.ts";
 import { oneLine } from "../memory.ts";
+import { modelEfforts } from "../models.ts";
+import { agentDefaults } from "../settings.ts";
 import { listSkills, PROJECT_SKILL, projectSkills, resolveSkill, type Skill } from "../skills.ts";
 import type { JobKind, Repo, Store, TaskStatus, User } from "../store.ts";
 import { DefinitionError } from "../workflows.ts";
@@ -41,6 +52,64 @@ export function agentOf(value: unknown): AgentName {
     if (!isAgent(agent))
         throw new HttpError(400, "task.invalidAgent", { agents: AGENTS.join(", ") });
     return agent;
+}
+
+// Null is the agent's own default model.
+export function modelOf(value: unknown): string | null {
+    if (value === undefined || value === null || value === "") return null;
+    if (!isModel(value) || value.length > MODEL_MAX)
+        throw new HttpError(400, "task.invalidModel", { max: MODEL_MAX });
+    return value;
+}
+
+// An effort level for a model of the agent (null: the model the project or the installation
+// gives it, else the CLI's own). Null when none is asked. A level is refused, not dropped, when the
+// agent takes none or its CLI lists the model without it; a model the CLI does not list (typed by
+// hand, or a CLI that cannot answer) takes any well-formed level.
+export async function effortOf(
+    store: Store,
+    cfg: Config,
+    home: string,
+    value: unknown,
+    agent: AgentName,
+    model: string | null,
+    repo?: Repo,
+): Promise<string | null> {
+    if (value === undefined || value === null || value === "") return null;
+    if (!isEffort(value)) throw new HttpError(400, "effort.invalid");
+    if (!takesEffort(agent))
+        throw new HttpError(400, "effort.unsupported", { agent: AGENT_SPECS[agent].label });
+    const runsOn =
+        model ?? repo?.agents.models[agent] ?? (await agentDefaults(store)).models[agent] ?? null;
+    const levels = await modelEfforts(cfg, home, agent, runsOn);
+    const named = runsOn ?? "Auto";
+    if (levels && !levels.length)
+        throw new HttpError(400, "effort.noLevels", { effort: value, model: named });
+    if (levels && !levels.includes(value))
+        throw new HttpError(400, "effort.unknown", {
+            effort: value,
+            model: named,
+            levels: levels.join(", "),
+        });
+    return value;
+}
+
+// The effort levels of a project's or the installation's defaults, each for that agent's model.
+export async function checkEfforts(
+    store: Store,
+    cfg: Config,
+    home: string,
+    agents: Pick<RepoAgents, "models" | "efforts">,
+): Promise<void> {
+    for (const [agent, effort] of Object.entries(agents.efforts))
+        await effortOf(
+            store,
+            cfg,
+            home,
+            effort,
+            agent as AgentName,
+            agents.models[agent as AgentName] ?? null,
+        );
 }
 
 // Names of integrations the repository has; checked again when the step starts.

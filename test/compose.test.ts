@@ -19,6 +19,7 @@ import { loadConfig } from "../src/config.ts";
 import { FOLDER_FILE_MAX, RUN_IMAGE_MAX, UPLOAD_MAX } from "../src/limits.ts";
 import {
     claudeControl,
+    claudeModels,
     discoverClaudeModels,
     discoverCodexModels,
     listModels,
@@ -116,6 +117,174 @@ test("a task keeps its model, and a retry or continuation keeps it too", async (
         model: "haiku",
     });
     assert.equal(other.json.model, "haiku");
+});
+
+// A Claude CLI whose list_models answer gives each model its levels; Auto takes low to high.
+const CATALOG = JSON.stringify({
+    type: "control_response",
+    response: {
+        subtype: "success",
+        request_id: "olimp-list-models",
+        response: {
+            models: [
+                { value: "default", supportedEffortLevels: ["low", "medium", "high"] },
+                { value: "opus", supportedEffortLevels: ["low", "high", "max"] },
+                { value: "haiku", supportsEffort: false },
+            ],
+        },
+    },
+});
+const catalogClaude = (dir: string) =>
+    script(dir, "claude", `read -r line; echo '${CATALOG}'; sleep 5`);
+
+test("an effort level is kept with its task, checked against its model, and refused when unknown", async () => {
+    const { cfg, call, home, store } = await setup();
+    cfg.claude = catalogClaude(home);
+    const post = (body: object) =>
+        call("POST", "/api/tasks", { repo: "demo", title: "Fix", ...body });
+    const high = await post({ model: "opus", effort: "max" });
+    assert.equal(high.status, 201, JSON.stringify(high.json));
+    assert.deepEqual(
+        [high.json.model, high.json.effort, high.json.usedEffort],
+        ["opus", "max", null],
+    );
+    // Auto takes the levels of the CLI's default.
+    assert.equal((await post({ effort: "medium" })).json.effort, "medium");
+    assert.equal((await post({ effort: "max" })).json.code, "effort.unknown");
+    assert.equal((await post({ model: "opus", effort: "medium" })).json.code, "effort.unknown");
+    assert.equal((await post({ model: "haiku", effort: "low" })).json.code, "effort.noLevels");
+    assert.equal((await post({ agent: "cursor", effort: "low" })).json.code, "effort.unsupported");
+    assert.equal((await post({ effort: "Very high" })).json.code, "effort.invalid");
+    // A model the CLI does not list takes any well-formed level: the CLI decides.
+    assert.equal((await post({ model: "claude-next", effort: "ultra" })).json.effort, "ultra");
+    // A continuation keeps the level; a new model drops it, unless the request names one.
+    const id = high.json.id;
+    const kept = await call("POST", `/api/tasks/${id}/continue`, { body: "More" });
+    assert.equal(kept.json.effort, "max");
+    const other = await call("POST", `/api/tasks/${id}/continue`, { body: "x", model: "haiku" });
+    assert.deepEqual([other.json.model, other.json.effort], ["haiku", null]);
+    const named = await call("POST", `/api/tasks/${id}/continue`, { body: "x", effort: "low" });
+    assert.deepEqual([named.json.model, named.json.effort], ["opus", "low"]);
+    const wrong = await call("POST", `/api/tasks/${id}/continue`, { body: "x", effort: "medium" });
+    assert.equal(wrong.json.code, "effort.unknown");
+    // A retry runs as the task did; variants share the level.
+    await store.update(id, { status: "failed" });
+    const retried = await call("POST", `/api/tasks/${id}/retry`, {});
+    assert.equal(retried.json.effort, "max");
+    const variants = await post({ model: "opus", effort: "high", variants: 2 });
+    assert.deepEqual(
+        variants.json.tasks.map((t: { effort: string }) => t.effort),
+        ["high", "high"],
+    );
+    // A subtask's level is checked for its own agent and model.
+    const sub = await post({ model: "opus", dispatch: { effort: "medium", model: "haiku" } });
+    assert.equal(sub.json.code, "effort.noLevels");
+    const subs = await post({ model: "opus", effort: "max", dispatch: { effort: "high" } });
+    assert.equal(subs.json.dispatch.effort, "high");
+    // Defaults are checked against the model they pair with.
+    const defaults = await call("PUT", "/api/repos/demo/agents", {
+        models: { claude: "opus" },
+        efforts: { claude: "medium" },
+    });
+    assert.equal(defaults.json.code, "effort.unknown");
+});
+
+test("an automation's template and a run keep their model and level; a new model drops the level", async () => {
+    const { cfg, call, home, store } = await setup();
+    cfg.claude = catalogClaude(home);
+    const created = await call("POST", "/api/automations", {
+        name: "Nightly",
+        cron: "0 3 * * *",
+        repo: "demo",
+        title: "Tidy",
+        agent: "claude",
+        model: "opus",
+        effort: "max",
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.json));
+    assert.deepEqual([created.json.model, created.json.effort], ["opus", "max"]);
+    const id = created.json.id;
+    const renamed = await call("PATCH", `/api/automations/${id}`, { name: "Nightly 2" });
+    assert.equal(renamed.json.effort, "max");
+    const moved = await call("PATCH", `/api/automations/${id}`, { model: "haiku" });
+    assert.deepEqual([moved.json.model, moved.json.effort], ["haiku", null]);
+    const refused = await call("PATCH", `/api/automations/${id}`, { effort: "high" });
+    assert.equal(refused.json.code, "effort.noLevels");
+    // Another agent drops the model it no longer has.
+    const codex = await call("PATCH", `/api/automations/${id}`, { agent: "codex" });
+    assert.deepEqual(
+        [codex.json.agent, codex.json.model, codex.json.effort],
+        ["codex", null, null],
+    );
+    await call("PATCH", `/api/automations/${id}`, { agent: "claude", model: "haiku" });
+    const queued = await call("POST", `/api/automations/${id}/run`, {});
+    assert.equal(queued.status, 201, JSON.stringify(queued.json));
+    const task = await store.task(queued.json.id);
+    assert.deepEqual([task?.model, task?.effort], ["haiku", null]);
+
+    const definition = {
+        nodes: [
+            { id: "start", type: "start" },
+            { id: "a", type: "agent", prompt: "x", agent: "claude", model: "opus", effort: "max" },
+        ],
+        edges: [{ from: "start.next", to: "a" }],
+    };
+    const workflow = await call("POST", "/api/workflows", { name: "F", repo: "demo", definition });
+    assert.equal(workflow.status, 201, JSON.stringify(workflow.json));
+    const node = (patch: object) => ({
+        ...definition,
+        nodes: [definition.nodes[0], { ...definition.nodes[1], ...patch }],
+    });
+    for (const [patch, code] of [
+        [{ effort: "medium" }, "effort.unknown"],
+        [{ agent: "pi" }, "workflow.invalidField"],
+        [{ effort: "Max" }, "workflow.invalidField"],
+    ] as const) {
+        const bad = await call("PATCH", `/api/workflows/${workflow.json.id}`, {
+            definition: node(patch),
+        });
+        assert.equal(bad.json.code, code, JSON.stringify(patch));
+    }
+    const run = await call("POST", `/api/workflows/${workflow.json.id}/run`, {
+        input: "Go",
+        agent: "claude",
+        model: "opus",
+        effort: "high",
+    });
+    assert.equal(run.status, 201, JSON.stringify(run.json));
+    assert.deepEqual([run.json.agent, run.json.model, run.json.effort], ["claude", "opus", "high"]);
+    const badRun = await call("POST", `/api/workflows/${workflow.json.id}/run`, {
+        model: "opus",
+        effort: "medium",
+    });
+    assert.equal(badRun.json.code, "effort.unknown");
+    await store.updateRun(run.json.id, { status: "done" });
+    const next = await call("POST", `/api/workflow-runs/${run.json.id}/continue`, { input: "On" });
+    assert.deepEqual([next.json.model, next.json.effort], ["opus", "high"]);
+    await store.updateRun(next.json.id, { status: "done" });
+    // What a continuation leaves out comes from the thread's last run; a new agent drops the rest.
+    const lower = await call("POST", `/api/workflow-runs/${next.json.id}/continue`, {
+        input: "On",
+        effort: "low",
+    });
+    assert.deepEqual(
+        [lower.json.agent, lower.json.model, lower.json.effort],
+        ["claude", "opus", "low"],
+    );
+    await store.updateRun(lower.json.id, { status: "done" });
+    const first = await call("POST", `/api/workflow-runs/${run.json.id}/continue`, {
+        input: "On",
+    });
+    assert.deepEqual([first.json.model, first.json.effort], ["opus", "low"], "the last run's");
+    await store.updateRun(first.json.id, { status: "done" });
+    const project = await call("POST", `/api/workflow-runs/${first.json.id}/continue`, {
+        input: "On",
+        agent: null,
+    });
+    assert.deepEqual(
+        [project.json.agent, project.json.model, project.json.effort],
+        [null, null, null],
+    );
 });
 
 test("files attached to a task are kept beside it and served, images inline only", async () => {
@@ -580,10 +749,24 @@ test("a task without an agent takes its project's, then the installation's defau
     assert.deepEqual((await call("GET", "/api/agent-defaults")).json, {
         agent: "claude",
         models: {},
+        efforts: {},
     });
-    const defaults = { agent: "codex", models: { claude: "opus", codex: "" } };
+    const defaults = {
+        agent: "codex",
+        models: { claude: "opus", codex: "" },
+        efforts: { claude: "high", codex: "" },
+    };
     const saved = await call("PUT", "/api/agent-defaults", defaults);
-    assert.deepEqual(saved.json, { agent: "codex", models: { claude: "opus" } });
+    assert.deepEqual(saved.json, {
+        agent: "codex",
+        models: { claude: "opus" },
+        efforts: { claude: "high" },
+    });
+    // Only Claude and Codex take a level.
+    for (const efforts of [{ cursor: "high" }, { claude: "Very High" }]) {
+        const refused = await call("PUT", "/api/agent-defaults", { agent: "claude", efforts });
+        assert.equal(refused.json.code, "agents.invalid", JSON.stringify(efforts));
+    }
     const bad = await call("PUT", "/api/agent-defaults", { agent: "gpt" });
     assert.equal(bad.json.code, "agents.invalid");
     const task = async (body: object = {}) =>
@@ -598,10 +781,16 @@ test("a task without an agent takes its project's, then the installation's defau
     assert.deepEqual(chosen.json.agents, {
         agent: "claude",
         models: { codex: "gpt-5-codex" },
+        efforts: {},
         logins: { claude: "work" },
     });
     assert.equal((await task()).agent, "claude");
-    for (const body of [{ agent: "gpt" }, { logins: { claude: "../x" } }, { models: { x: "a" } }]) {
+    for (const body of [
+        { agent: "gpt" },
+        { logins: { claude: "../x" } },
+        { models: { x: "a" } },
+        { efforts: { pi: "low" } },
+    ]) {
         const refused = await call("PUT", "/api/repos/demo/agents", body);
         assert.equal(refused.json.code, "agents.invalid", JSON.stringify(body));
     }
@@ -625,6 +814,30 @@ test("the model and the attachments' folder reach each agent's command line", ()
     });
     assert.deepEqual(codex.args.slice(-4), ["-m", "gpt-5-codex", "--", "Do it"]);
     assert.ok(!agentRunner(cfg, "claude").call("x", "/t", {}, {}, []).args.includes("--model"));
+});
+
+test("the effort level reaches Claude as --effort and Codex as model_reasoning_effort", () => {
+    const cfg = loadConfig({ OLIMP_HOME: root });
+    const claude = agentRunner(cfg, "claude").call("Do it", "/tree", {}, {}, [], {
+        model: "opus",
+        effort: "high",
+        dirs: [],
+    });
+    assert.deepEqual(claude.args.slice(-4), ["--model", "opus", "--effort", "high"]);
+    const codex = agentRunner(cfg, "codex").call("Do it", "/tree", {}, {}, [], {
+        model: null,
+        effort: "low",
+        dirs: [],
+    });
+    assert.deepEqual(codex.args.slice(-4), ["-c", 'model_reasoning_effort="low"', "--", "Do it"]);
+    for (const agent of ["claude", "codex"] as const) {
+        const args = agentRunner(cfg, agent).call("x", "/t", {}, {}, [], {
+            model: null,
+            effort: null,
+            dirs: [],
+        }).args;
+        assert.ok(!args.includes("--effort") && !args.some((a) => a.includes("reasoning")));
+    }
 });
 
 test("without accounts a second login may point at any config folder, which removal keeps", async () => {
@@ -702,7 +915,7 @@ test("attached file names stay on the disk as they are, without folders", () => 
     ]);
 });
 
-test("Claude's models come from its CLI's list_models answer, without its default entry", async () => {
+test("Claude's models come from its CLI's list_models answer with their effort levels", async () => {
     const dir = mkdtempSync(join(root, "models-"));
     const answer = JSON.stringify({
         type: "control_response",
@@ -711,9 +924,28 @@ test("Claude's models come from its CLI's list_models answer, without its defaul
             request_id: "olimp-list-models",
             response: {
                 models: [
-                    { value: "default", displayName: "Default" },
-                    { value: "opus", displayName: "Opus 5.5", description: "For complex work" },
-                    { value: "haiku" },
+                    {
+                        value: "default",
+                        displayName: "Default (recommended)",
+                        supportsEffort: true,
+                        supportedEffortLevels: ["low", "medium", "high"],
+                    },
+                    {
+                        value: "claude-opus-4-6",
+                        displayName: "Opus 4.6",
+                        supportsEffort: true,
+                        supportedEffortLevels: ["low", "high", "max"],
+                    },
+                    {
+                        value: "opus",
+                        displayName: "Opus 5.5",
+                        description: "For complex work",
+                        supportsEffort: true,
+                        // A bad entry is skipped, a repeated one counted once.
+                        supportedEffortLevels: ["low", 7, "High Effort", "high", "high", " max "],
+                    },
+                    { value: "haiku", supportsEffort: false, supportedEffortLevels: ["low"] },
+                    { value: "sonnet", supportedEffortLevels: "all" },
                 ],
             },
         },
@@ -723,10 +955,38 @@ test("Claude's models come from its CLI's list_models answer, without its defaul
         "claude",
         `read -r line; echo '{"type":"system"}'; echo '${answer}'; sleep 5`,
     );
+    // Auto first, with the levels of the CLI's default; then aliases before pinned versions.
     assert.deepEqual(await discoverClaudeModels(cli, { PATH: process.env.PATH ?? "" }), [
-        { agent: "claude", value: "opus", label: "Opus 5.5", description: "For complex work" },
-        { agent: "claude", value: "haiku", label: "haiku", description: "" },
+        {
+            agent: "claude",
+            value: "",
+            label: "Default (recommended)",
+            description: "",
+            efforts: ["low", "medium", "high"],
+        },
+        {
+            agent: "claude",
+            value: "opus",
+            label: "Opus 5.5",
+            description: "For complex work",
+            efforts: ["low", "high", "max"],
+        },
+        { agent: "claude", value: "haiku", label: "haiku", description: "", efforts: [] },
+        { agent: "claude", value: "sonnet", label: "sonnet", description: "", efforts: [] },
+        {
+            agent: "claude",
+            value: "claude-opus-4-6",
+            label: "Opus 4.6",
+            description: "",
+            efforts: ["low", "high", "max"],
+        },
     ]);
+    // A default without levels is no entry of its own: Auto stays the panel's.
+    assert.deepEqual(
+        claudeModels({ models: [{ value: "default" }, { value: "opus" }] }).map((m) => m.value),
+        ["opus"],
+    );
+    assert.throws(() => claudeModels({ models: "none" }));
     const old = script(dir, "old-claude", "read -r line; exit 1");
     await assert.rejects(discoverClaudeModels(old, { PATH: process.env.PATH ?? "" }));
 });
@@ -784,12 +1044,30 @@ test("Codex's models come from its app-server, page by page; an agent not instal
     const pages = [
         {
             data: [
-                { model: "gpt-5.5-codex", displayName: "GPT-5.5 Codex" },
+                {
+                    model: "gpt-5.5-codex",
+                    displayName: "GPT-5.5 Codex",
+                    isDefault: true,
+                    supportedReasoningEfforts: [
+                        { reasoningEffort: "low", description: "Fast" },
+                        { reasoningEffort: "high" },
+                        { description: "no level" },
+                    ],
+                },
                 { model: "x", hidden: true },
             ],
             nextCursor: "p2",
         },
-        { data: [{ model: "gpt-5.5-mini", description: "Fast" }], nextCursor: null },
+        {
+            data: [
+                {
+                    model: "gpt-5.5-mini",
+                    description: "Fast",
+                    supportedReasoningEfforts: ["minimal", "medium"],
+                },
+            ],
+            nextCursor: null,
+        },
     ];
     const cli = script(
         dir,
@@ -801,9 +1079,29 @@ read -r line; echo '{"id":2,"result":${JSON.stringify(pages[0])}}'
 read -r line; echo '{"id":3,"result":${JSON.stringify(pages[1])}}'
 sleep 5`,
     );
+    // Auto takes the levels of the model Codex runs by default.
     assert.deepEqual(await discoverCodexModels(cli, { PATH: process.env.PATH ?? "" }), [
-        { agent: "codex", value: "gpt-5.5-codex", label: "GPT-5.5 Codex", description: "" },
-        { agent: "codex", value: "gpt-5.5-mini", label: "gpt-5.5-mini", description: "Fast" },
+        {
+            agent: "codex",
+            value: "",
+            label: "Auto",
+            description: "GPT-5.5 Codex",
+            efforts: ["low", "high"],
+        },
+        {
+            agent: "codex",
+            value: "gpt-5.5-codex",
+            label: "GPT-5.5 Codex",
+            description: "",
+            efforts: ["low", "high"],
+        },
+        {
+            agent: "codex",
+            value: "gpt-5.5-mini",
+            label: "gpt-5.5-mini",
+            description: "Fast",
+            efforts: ["minimal", "medium"],
+        },
     ]);
     const cfg = { ...loadConfig({ OLIMP_HOME: root }), claude: "", codex: cli, cursor: null };
     const models = await listModels(cfg, dir);

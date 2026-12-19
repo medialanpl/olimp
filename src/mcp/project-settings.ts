@@ -20,7 +20,7 @@ import {
     WEBHOOK_URL_MAX,
     WORKTREE_SCRIPTS_MAX,
 } from "../limits.ts";
-import { type Call, id, loginName, model, perAgent, repo, repoPath } from "./shared.ts";
+import { type Call, effort, id, loginName, model, perAgent, repo, repoPath } from "./shared.ts";
 
 export function registerProjectSettingsTools(server: McpServer, call: Call): void {
     server.registerTool(
@@ -56,13 +56,15 @@ export function registerProjectSettingsTools(server: McpServer, call: Call): voi
         {
             description:
                 "Set what the repository's tasks run on, replacing its earlier choice: the agent " +
-                "of new tasks, the model per agent and the caller's login per agent by name " +
+                "of new tasks, the model and the effort level per agent (levels for claude and " +
+                "codex only) and the caller's login per agent by name " +
                 "(see olimp_list_agents; each author needs a login of that name). Whatever is " +
                 "left out takes the installation's defaults and the default login.",
             inputSchema: {
                 repo,
                 agent: z.enum(AGENTS).nullable().optional(),
                 models: perAgent(model).optional(),
+                efforts: perAgent(effort).optional(),
                 logins: perAgent(loginName).optional(),
             },
         },

@@ -63,6 +63,37 @@ The ochre segment steps around the ring every 30° over twelve grey segments; it
 - shrink olimp-symbol.svg below 48 px instead of switching to the medium cut;
 - retype the wordmark in a font: it is built from shapes.
 
+## Manager characters
+
+`characters/<id>.svg`: the looks a manager picks when it is created, nine busts of the gods of
+Olympus, each with its manager role and the attribute it is known by. The panel's register is
+`web/src/lib/characters.ts` (default `zeus`), the avatar `CharacterAvatar`; `characters/index.html`
+shows them all at 96, 32 and 20 px on Paper and Graphite.
+
+| id | Role | Attribute | Tile |
+|---|---|---|---|
+| zeus | Coordinator (default) | thunderbolt | #1F3A5F |
+| hephaestus | Builder | hammer and anvil | #5A2A1E |
+| athena | Planner | owl | #38422A |
+| apollo | Analyst | sun | #1C474C |
+| ares | Guardian | shield and helmet | #551C22 |
+| hermes | Dispatcher | winged hat and caduceus | #1D4535 |
+| themis | Reviewer | scales, blindfold | #462141 |
+| chronos | Automator | hourglass | #292E39 |
+| artemis | Scout | bow and crescent moon | #25285A |
+
+Rules for a new one:
+
+- `viewBox="0 0 96 96"`, a dark tile with `rx="22"` that clips the rest, so it reads on light and
+  dark alike; plain paths, no rasters, `<use>`, `<text>` or outside references (a test checks).
+- The same bust for everyone: Paper head and neck without a face, a robe in the character's
+  colour with a darker sash, centred at x 42; the attribute on the right in Ochre.
+- Identity comes from the silhouette (hair, beard, headgear) and the attribute, never from a face.
+  No laurel wreaths.
+- Strokes, where needed, are 3 wide with round caps. Hair and beards are Graphite (#1C1F26) or Ash
+  (#C9C1B0).
+- Check it at 20 px: the attribute has to stay recognisable.
+
 UI typeface: Geist and Geist Mono (SIL OFL).
 
 ## Licence

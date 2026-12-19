@@ -103,7 +103,8 @@ export const toRepo = (r: Row): Repo => ({
     commands: r.commands ? JSON.parse(r.commands) : [],
     path: r.path ?? null,
     github: r.github ?? null,
-    agents: r.agents ? JSON.parse(r.agents) : noAgents(),
+    // Saved before effort levels, a project has none.
+    agents: { ...noAgents(), ...(r.agents ? JSON.parse(r.agents) : {}) },
     settings: settingsFrom(r.settings ?? null),
 });
 
@@ -238,6 +239,7 @@ export const toTask = (r: Row): Task => ({
     thread: r.thread ?? null,
     retryOf: r.retry_of ?? null,
     model: r.model ?? null,
+    effort: r.effort ?? null,
     attachments: JSON.parse(r.attachments ?? "[]"),
     variantGroup: r.variant_group ?? null,
     variant: r.variant ?? null,
@@ -257,6 +259,7 @@ export const toTask = (r: Row): Task => ({
     linesDeleted: num(r.lines_deleted),
     sessionId: r.session_id ?? null,
     usedModel: r.used_model ?? null,
+    usedEffort: r.used_effort ?? null,
     // The store fills them in from github_refs.
     refs: NO_REFS,
     ...toUsage(r),
@@ -275,6 +278,8 @@ export const toAutomation = (r: Row): Automation => ({
     title: r.title ?? null,
     body: r.body ?? null,
     agent: (r.agent ?? null) as AgentName | null,
+    model: r.model ?? null,
+    effort: r.effort ?? null,
     skill: r.skill ?? null,
     // Template automations from before integrations have none.
     integrations: r.workflow ? null : JSON.parse(r.integrations ?? "[]"),
@@ -320,6 +325,9 @@ export const toSummary = (r: Row): RunSummary => ({
     retryOf: r.retry_of ?? null,
     thread: r.thread ?? null,
     input: r.input ?? null,
+    agent: (r.agent ?? null) as AgentName | null,
+    model: r.model ?? null,
+    effort: r.effort ?? null,
     parentRun: r.parent_run ?? null,
     status: r.status as RunStatus,
     currentNode: r.current_node ?? null,
@@ -493,22 +501,31 @@ export const toCostRow = (r: Row): CostRow => ({
     ...toUsage(r),
 });
 
-// Each takes `since` once. A task without a reported model counts the one it asked for.
+// Each takes `since` once. A task without a reported model counts the one it asked for; its level
+// is the one it ran at, none when its agent took none.
 export const MODEL_COSTS_SQL = {
     tasks:
-        `SELECT agent, COALESCE(used_model, model) AS model, status, ${usageList} FROM tasks ` +
+        "SELECT agent, COALESCE(used_model, model) AS model, used_effort AS effort, " +
+        `status, ${usageList} FROM tasks ` +
         "WHERE created_at >= ? AND duration_ms IS NOT NULL",
     runs: "SELECT steps FROM workflow_runs WHERE created_at >= ? AND duration_ms IS NOT NULL",
 };
 
-type Call = Usage & { agent: AgentName; model: string | null; status: string };
+type Call = Usage & {
+    agent: AgentName;
+    model: string | null;
+    effort: string | null;
+    status: string;
+};
 
-// The cost report by model: tasks and the agent steps of runs, grouped by agent and model.
+// The cost report by model: tasks and the agent steps of runs, grouped by agent, model and
+// effort level.
 export function toModelCosts(tasks: Row[], runs: Row[]): CostRow[] {
     const calls: Call[] = [
         ...tasks.map((r) => ({
             agent: r.agent as AgentName,
             model: r.model ?? null,
+            effort: r.effort ?? null,
             status: r.status as string,
             ...toUsage(r),
         })),
@@ -519,13 +536,14 @@ export function toModelCosts(tasks: Row[], runs: Row[]): CostRow[] {
                     ...totalUsage([s]),
                     agent: s.agent as AgentName,
                     model: s.model ?? null,
+                    effort: s.effort ?? null,
                     status: s.status,
                 })),
         ),
     ];
     const groups = new Map<string, Call[]>();
     for (const call of calls) {
-        const id = `${call.agent}\n${call.model ?? ""}`;
+        const id = `${call.agent}\n${call.model ?? ""}\n${call.effort ?? ""}`;
         groups.set(id, [...(groups.get(id) ?? []), call]);
     }
     return [...groups.values()]
@@ -535,6 +553,7 @@ export function toModelCosts(tasks: Row[], runs: Row[]): CostRow[] {
             return {
                 key: first.model,
                 agent: first.agent,
+                effort: first.effort,
                 jobs: group.length,
                 done: count((c) => c.status === "done"),
                 failed: count((c) => c.status === "failed"),
@@ -542,7 +561,12 @@ export function toModelCosts(tasks: Row[], runs: Row[]): CostRow[] {
                 ...totalUsage(group),
             };
         })
-        .sort((a, b) => a.agent.localeCompare(b.agent) || (a.key ?? "").localeCompare(b.key ?? ""));
+        .sort(
+            (a, b) =>
+                a.agent.localeCompare(b.agent) ||
+                (a.key ?? "").localeCompare(b.key ?? "") ||
+                (a.effort ?? "").localeCompare(b.effort ?? ""),
+        );
 }
 
 const TASK_COLUMNS: Record<keyof TaskPatch, string> = {
@@ -555,6 +579,7 @@ const TASK_COLUMNS: Record<keyof TaskPatch, string> = {
     linesDeleted: "lines_deleted",
     sessionId: "session_id",
     usedModel: "used_model",
+    usedEffort: "used_effort",
     ...USAGE_SQL,
 };
 

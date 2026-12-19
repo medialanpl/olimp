@@ -8,6 +8,7 @@ import { after, test } from "node:test";
 import { createApi } from "../src/api.ts";
 import { EventBus } from "../src/bus.ts";
 import { loadConfig } from "../src/config.ts";
+import { closeAllPreviews } from "../src/preview.ts";
 import { must } from "../src/proc.ts";
 import { makeTargets, packageScripts, projectCommands } from "../src/project-commands.ts";
 import {
@@ -143,7 +144,7 @@ async function until<T>(check: () => Promise<T | undefined>, ms = 5000): Promise
     }
 }
 
-async function setup(git = false) {
+async function setup(git = false, env: Record<string, string> = {}) {
     const home = mkdtempSync(join(root, "home-"));
     const folder = join(home, "kit");
     mkdirSync(folder);
@@ -151,7 +152,7 @@ async function setup(git = false) {
     const store = await openStore(home);
     await store.addRepo("kit", "main", folder, null);
     const bus = new EventBus();
-    const server = createApi(store, loadConfig({ OLIMP_HOME: home }), bus);
+    const server = createApi(store, loadConfig({ OLIMP_HOME: home, ...env }), bus);
     servers.push(server);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const call = client((server.address() as AddressInfo).port);
@@ -181,7 +182,8 @@ test("a task's terminal runs a shell in its folder, keeps its output and stops i
         return String(read.json.data).includes("olimp-42") ? read.json : undefined;
     });
     assert.ok(String(out.data).includes(folder));
-    assert.ok(changed.includes(id));
+    // The event comes at most every 25 ms, so the output may be read before it.
+    await until(async () => (changed.includes(id) ? true : undefined));
     // Later reads start at the cursor.
     const later = await call("GET", `${base}/${id}/output?cursor=${out.cursor}`);
     assert.equal(String(later.json.data).includes("olimp-42"), false);
@@ -221,6 +223,15 @@ test("printed addresses are listed with whether something listens there", {
         urls.map((u) => [u.url, u.running]),
         [[`http://localhost:${port}`, true]],
     );
+    // The panel opens a printed address in the Preview as it is listed.
+    const preview = await call("POST", "/api/preview", {
+        url: urls[0]?.url,
+        parent: "http://localhost:5175",
+    });
+    assert.equal(preview.status, 200, JSON.stringify(preview.json));
+    assert.equal(preview.json.target, `http://localhost:${port}`);
+    assert.match(String(preview.json.url), /^http:\/\/localhost:\d+\/$/);
+    closeAllPreviews();
     listening.close();
     await call("DELETE", `${base}/${id}`, {});
 });
@@ -258,6 +269,28 @@ test("a thread's Claude session can be taken over from its folder", async () => 
     const line = String((await call("GET", `/api/tasks/${task.id}/terminals`)).json.takeOver);
     assert.ok(line.startsWith(`cd ${folder} && `), line);
     assert.ok(line.endsWith("--resume 9d07abcc-0efc"), line);
+});
+
+test("a new tab resumes the thread's agent session in one step", { skip: !pty }, async () => {
+    // Never the real CLI: echo prints what it was given.
+    const { store, call } = await setup(false, { OLIMP_CLAUDE: "/bin/echo" });
+    const task = await store.createTask({ repo: "kit", title: "Ask", body: "" });
+    const base = `/api/tasks/${task.id}/terminals`;
+    const none = await call("POST", base, { resume: true });
+    assert.deepEqual([none.status, none.json.code], [409, "terminal.noSession"]);
+    await store.update(task.id, { status: "done", sessionId: "5e55ion-1d" });
+    const opened = await call("POST", base, { resume: true });
+    assert.equal(opened.status, 201);
+    const id = opened.json.id as string;
+    // The shell gets the same line the panel offers to copy, on the account's login.
+    const line = String((await call("GET", base)).json.takeOver);
+    assert.ok(line.endsWith("--resume 5e55ion-1d"), line);
+    // Typed into the shell, then run: echo's own line has no `/bin/echo` before it.
+    await until(async () => {
+        const read = await call("GET", `${base}/${id}/output?cursor=0`);
+        return /[\r\n]--resume 5e55ion-1d\r?\n/.test(String(read.json.data)) ? true : undefined;
+    });
+    await call("DELETE", `${base}/${id}`, {});
 });
 
 test("a workflow run has terminals of its own, a project none", async () => {

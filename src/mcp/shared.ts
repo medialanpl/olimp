@@ -31,6 +31,14 @@ export const model = z
             "provider/model for opencode); none is the " +
             "project's model for the agent, then the installation's default, then the CLI's own",
     );
+export const effort = z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,31}$/)
+    .describe(
+        "Effort level, only for claude and codex: one of the levels olimp_list_models gives for " +
+            "the model (efforts; the entry with an empty value is Auto, the CLI's own model). " +
+            "None is the project's level for the agent, then the installation's, then the CLI's own",
+    );
 export const agent = z
     .enum(AGENTS)
     .describe(

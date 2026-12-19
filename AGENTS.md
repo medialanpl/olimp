@@ -71,7 +71,9 @@ use and configure it, with the REST API: [docs/guide.md](docs/guide.md); how it 
   text is one click away. A view is read at a phone's width before it is done.
 - An agent is picked with `AgentSelect` and its model with `ModelSelect`
   (`web/src/components/agent-select.tsx`): the agent by its mark, the model from the list its CLI
-  gives, and typed only for a CLI that lists none.
+  gives, and typed only for a CLI that lists none. Beside a model the settings put `EffortSelect`;
+  a composer (a new task, a continuation, an automation, a workflow's agent step) picks the model
+  and its effort level together with `ModelChip` (`web/src/components/model-chip.tsx`).
 - New logic gets a test; the run pipeline is tested end to end with a local bare repository and
   fake `claude`, `codex` and `gh` (`test/flow.test.ts`).
 - pnpm only. A new dependency is a question for the maintainer, not a decision.

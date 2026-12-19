@@ -22,17 +22,15 @@ export async function dispatchRoute(store: Store, req: IncomingMessage): Promise
     const max = parent.dispatch?.maxSubtasks ?? SUBTASKS_MAX;
     if (subtasks.length >= max) throw new HttpError(409, "dispatch.limit", { max });
     const body = await readJson(req);
+    const otherAgent = !!parent.dispatch?.agent && parent.dispatch.agent !== parent.agent;
     const created = await store.createTask({
         repo: parent.repo,
         title: text(body.title, "title", TITLE_MAX),
         body: text(body.body, "body", TASK_BODY_MAX),
-        // A subtask on another agent than its parent takes that agent's default model.
+        // A subtask on another agent than its parent takes that agent's default model and level.
         agent: parent.dispatch?.agent ?? parent.agent,
-        model:
-            parent.dispatch?.model ??
-            (parent.dispatch?.agent && parent.dispatch.agent !== parent.agent
-                ? null
-                : parent.model),
+        model: parent.dispatch?.model ?? (otherAgent ? null : parent.model),
+        effort: parent.dispatch?.effort ?? (otherAgent ? null : parent.effort),
         integrations: parent.integrations,
         parent: parent.id,
         author: parent.author,

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <title>Zeus</title>
+  <clipPath id="tile"><rect width="96" height="96" rx="22"/></clipPath>
+  <rect width="96" height="96" rx="22" fill="#1F3A5F"/>
+  <g clip-path="url(#tile)">
+    <path fill="#F4F1EA" d="M36 48H48V66H36Z"/>
+    <path fill="#4A74A8" d="M8 96V84C8 73 17 67 28 65L36 62H48L56 65C67 67 76 73 76 84V96Z"/>
+    <path fill="#365A8A" d="M20 67L32 63L60 96H42Z"/>
+    <path fill="#F4F1EA" d="M29 35A13 13 0 0 1 55 35V43C55 51 49 56 42 56C35 56 29 51 29 43Z"/>
+    <path fill="#C9C1B0" d="M28 36A14 14 0 0 1 56 36V42H53V33C48 30 36 30 31 33V42H28Z"/>
+    <path fill="#C9C1B0" d="M29 42C31 46 35 48 42 48C49 48 53 46 55 42V49C55 59 49 65 42 68C35 65 29 59 29 49Z"/>
+    <path fill="#B87A20" d="M71 12L58 44H68L59 76L86 36H74L82 12Z"/>
+  </g>
+</svg>

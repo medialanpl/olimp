@@ -3,8 +3,12 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+    AppWindowIcon,
+    CheckIcon,
     CircleIcon,
+    CopyIcon,
     ExternalLinkIcon,
+    HistoryIcon,
     InfoIcon,
     PlusIcon,
     SquareIcon,
@@ -13,7 +17,6 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
-import { CopyButton } from "@/components/copy-button";
 import { FormError } from "@/components/page";
 import { RunMenu } from "@/components/run-menu";
 import { TerminalSkeleton } from "@/components/skeletons";
@@ -197,11 +200,32 @@ function TerminalView({
     return <div ref={box} className={cn("absolute inset-2", !active && "invisible")} />;
 }
 
+// The resume line, for a shell elsewhere: OLIMP's own tab types it with the account's login.
+function CopyLine({ value, label }: { value: string; label: string }) {
+    const [copied, setCopied] = useState(false);
+    return (
+        <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={label}
+            title={label}
+            onClick={() =>
+                void navigator.clipboard.writeText(value).then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                })
+            }
+        >
+            {copied ? <CheckIcon /> : <CopyIcon />}
+        </Button>
+    );
+}
+
 function tabLabel(t: ReturnType<typeof useTranslations<"web">>, session: TerminalSession) {
     return session.label ?? t("terminal.tab", { n: session.ordinal });
 }
 
-function DetectedUrls({ owner }: { owner: string }) {
+function DetectedUrls({ owner, onPreview }: { owner: string; onPreview?: (url: string) => void }) {
     const t = useTranslations("web");
     const urls = useTerminalUrls(owner).data?.urls ?? [];
     if (!urls.length) return null;
@@ -226,6 +250,17 @@ function DetectedUrls({ owner }: { owner: string }) {
                     <span className="text-muted-foreground">
                         {url.running ? t("terminal.running") : t("terminal.stopped")}
                     </span>
+                    {onPreview && (
+                        <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            title={t("terminal.preview")}
+                            aria-label={t("terminal.previewUrl", { url: url.url })}
+                            onClick={() => onPreview(url.url)}
+                        >
+                            <AppWindowIcon />
+                        </Button>
+                    )}
                     <Button asChild variant="ghost" size="icon-xs">
                         <a
                             href={url.url}
@@ -245,18 +280,36 @@ function DetectedUrls({ owner }: { owner: string }) {
 // The terminals of a task's thread, a workflow run or a project, one tab each, in its folder; they
 // keep running while the page is closed and stop when the tab is closed, the thread archived, the
 // worktree removed or OLIMP stopped.
-export default function TerminalPanel({ owner, repo }: { owner: string; repo: string }) {
+export default function TerminalPanel({
+    owner,
+    repo,
+    className,
+    active: kept,
+    onActive,
+    onPreview,
+}: {
+    owner: string;
+    repo: string;
+    className?: string;
+    // The active tab, when the page keeps it.
+    active?: string | null;
+    onActive?: (id: string) => void;
+    // Opens an address the output printed in the Preview.
+    onPreview?: (url: string) => void;
+}) {
     const t = useTranslations("web");
     const client = useQueryClient();
     const state = useTerminals(owner);
-    const [active, setActive] = useState<string | null>(null);
+    const [own, setOwn] = useState<string | null>(null);
+    const active = kept === undefined ? own : kept;
+    const setActive = (id: string) => (onActive ? onActive(id) : setOwn(id));
     const [closing, setClosing] = useState<TerminalSession | null>(null);
     const [opening, setOpening] = useState(false);
     const [error, setError] = useState<unknown>(null);
     const started = useRef(false);
     const refresh = () => client.invalidateQueries({ queryKey: keys.terminals(owner) });
 
-    const open = async (input: { shell?: string; input?: string } = {}) => {
+    const open = async (input: { shell?: string; input?: string; resume?: true } = {}) => {
         setOpening(true);
         setError(null);
         try {
@@ -292,7 +345,7 @@ export default function TerminalPanel({ owner, repo }: { owner: string; repo: st
     });
     const current = sessions.find((s) => s.id === active) ?? sessions.at(-1) ?? null;
 
-    if (state.isPending) return <TerminalSkeleton />;
+    if (state.isPending) return <TerminalSkeleton className={className} />;
     if (state.isError) return <FormError error={state.error} />;
     if (!data) return null;
     const shells = data.shells ?? [];
@@ -303,16 +356,7 @@ export default function TerminalPanel({ owner, repo }: { owner: string; repo: st
           : null;
 
     return (
-        <div className="flex h-[calc(100dvh-13rem)] min-h-[24rem] flex-col gap-2">
-            {data.takeOver && (
-                <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-                    <span className="shrink-0">{t("terminal.takeOver")}</span>
-                    <code className="min-w-0 truncate font-mono" title={data.takeOver}>
-                        {data.takeOver}
-                    </code>
-                    <CopyButton value={data.takeOver} label={t("terminal.copy")} />
-                </div>
-            )}
+        <div className={cn("flex h-[calc(100dvh-13rem)] min-h-[24rem] flex-col gap-2", className)}>
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card">
                 <div className="flex shrink-0 items-center gap-1 border-b px-2 py-1">
                     <SquareTerminalIcon
@@ -409,6 +453,24 @@ export default function TerminalPanel({ owner, repo }: { owner: string; repo: st
                                 <PlusIcon />
                             </Button>
                         ))}
+                    {!notice && data.takeOver && (
+                        <div className="flex shrink-0 items-center">
+                            <Button
+                                variant="ghost"
+                                size="xs"
+                                title={t("terminal.resumeHint")}
+                                disabled={opening}
+                                onClick={() => void open({ resume: true })}
+                            >
+                                <HistoryIcon />
+                                <span className="hidden sm:inline">{t("terminal.resume")}</span>
+                                <span className="sr-only sm:hidden">
+                                    {t("terminal.resumeHint")}
+                                </span>
+                            </Button>
+                            <CopyLine value={data.takeOver} label={t("terminal.copyResume")} />
+                        </div>
+                    )}
                     <span
                         className="ml-auto hidden min-w-0 max-w-[40%] truncate pl-2 text-xs text-muted-foreground lg:block"
                         title={`${data.host} · ${repo} · ${data.folder ?? ""}`}
@@ -441,7 +503,7 @@ export default function TerminalPanel({ owner, repo }: { owner: string; repo: st
                         )}
                     </div>
                 </div>
-                <DetectedUrls owner={owner} />
+                <DetectedUrls owner={owner} onPreview={onPreview} />
                 <FormError error={error} />
                 {notice ? (
                     <Alert variant="info" role="note" className="m-3 w-auto">

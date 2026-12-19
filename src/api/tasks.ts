@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
-import { isAgent, isModel } from "../agents.ts";
+import { isAgent, isEffort } from "../agents.ts";
 import { branchCommits, branchFile, branchFiles, commitChanges } from "../changes.ts";
 import { repoDir } from "../clones.ts";
 import type { Config } from "../config.ts";
@@ -10,7 +10,6 @@ import { IN_FLIGHT_MAX, SUBTASKS_MAX } from "../dispatch.ts";
 import { FileBody, HttpError, readJson, text } from "../http.ts";
 import {
     ATTACHMENTS_MAX,
-    MODEL_MAX,
     PATH_MAX,
     REF_MAX,
     TASK_BODY_MAX,
@@ -40,9 +39,11 @@ import {
     agentOf,
     cancel,
     changesOf,
+    effortOf,
     filePath,
     flag,
     integrationsOf,
+    modelOf,
     pinnerOf,
     registered,
     repoOf,
@@ -85,7 +86,8 @@ const VARIANT_HINTS: Record<string, string> = {
     C: "For this variant, go deeper: fix the underlying design, even if the diff grows.",
 };
 
-// true is the full limits; an object may lower them.
+// true is the full limits; an object may lower them. Its effort level is checked by the caller,
+// which knows the subtasks' agent.
 function dispatchOf(value: unknown): Dispatch | null {
     if (value === undefined || value === null || value === false) return null;
     const given = value === true ? {} : (value as Record<string, unknown>);
@@ -94,6 +96,7 @@ function dispatchOf(value: unknown): Dispatch | null {
         inFlight: given.inFlight ?? IN_FLIGHT_MAX,
         agent: given.agent ?? null,
         model: given.model ?? null,
+        effort: given.effort ?? null,
         budgetUsd: given.budgetUsd ?? null,
     };
     const within = (n: unknown, max: number) =>
@@ -104,6 +107,7 @@ function dispatchOf(value: unknown): Dispatch | null {
         !within(dispatch.maxSubtasks, SUBTASKS_MAX) ||
         !within(dispatch.inFlight, IN_FLIGHT_MAX) ||
         (dispatch.agent !== null && !isAgent(dispatch.agent)) ||
+        (dispatch.effort !== null && !isEffort(dispatch.effort)) ||
         (budget !== null && (typeof budget !== "number" || !(budget > 0) || budget > 1000))
     )
         throw new HttpError(400, "task.invalidDispatch", {
@@ -118,14 +122,6 @@ function variantsOf(value: unknown): number {
     if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > VARIANTS_MAX)
         throw new HttpError(400, "task.invalidVariants", { max: VARIANTS_MAX });
     return value as number;
-}
-
-// Null is the agent's own default model.
-function modelOf(value: unknown): string | null {
-    if (value === undefined || value === null || value === "") return null;
-    if (!isModel(value) || value.length > MODEL_MAX)
-        throw new HttpError(400, "task.invalidModel", { max: MODEL_MAX });
-    return value;
 }
 
 function uploadsOf(cfg: Config, value: unknown): Upload[] {
@@ -179,6 +175,7 @@ const template = (task: Task) => ({
     integrations: task.integrations,
     thread: task.thread,
     model: task.model,
+    effort: task.effort,
     attachments: task.attachments,
     reviewPr: task.reviewPr,
 });
@@ -243,15 +240,23 @@ export async function tasksRoute(
             if (place.workspace !== "worktree" && (dispatch || variants > 1))
                 throw new HttpError(400, "task.checkoutAlone");
             const uploads = uploadsOf(cfg, body.attachments);
+            const agent =
+                body.agent === undefined ? await projectAgent(store, project) : agentOf(body.agent);
+            const model = modelOf(body.model);
+            const effort = await effortOf(store, cfg, home, body.effort, agent, model, project);
+            if (dispatch?.effort) {
+                // Subtasks on another agent take that agent's default model, as at run time.
+                const subAgent = dispatch.agent ?? agent;
+                const subModel = dispatch.model ?? (subAgent === agent ? model : null);
+                await effortOf(store, cfg, home, dispatch.effort, subAgent, subModel, project);
+            }
             const input = {
                 repo,
                 title: text(body.title, "title", TITLE_MAX),
                 body: text(body.body, "body", TASK_BODY_MAX, false),
-                agent:
-                    body.agent === undefined
-                        ? await projectAgent(store, project)
-                        : agentOf(body.agent),
-                model: modelOf(body.model),
+                agent,
+                model,
+                effort,
                 integrations: await integrationsOf(store, repo, body.integrations),
                 skill: await skillOf(store, cfg, home, body.skill, project),
                 attachments: uniqueNames(uploads.map((upload) => upload.name)),
@@ -376,11 +381,28 @@ export async function tasksRoute(
         if (action === "continue" && method === "POST") {
             const body = await readJson(req);
             const uploads = uploadsOf(cfg, body.attachments);
+            // A new model drops the thread's level, which it may not take.
+            const model = body.model === undefined ? task.model : modelOf(body.model);
+            const effort =
+                body.effort !== undefined
+                    ? await effortOf(
+                          store,
+                          cfg,
+                          home,
+                          body.effort,
+                          task.agent,
+                          model,
+                          await store.repo(task.repo),
+                      )
+                    : model === task.model
+                      ? task.effort
+                      : null;
             const continued = await store.createTask({
                 ...template(task),
                 title: body.title === undefined ? task.title : text(body.title, "title", TITLE_MAX),
                 body: text(body.body, "body", TASK_BODY_MAX, !uploads.length),
-                ...(body.model === undefined ? {} : { model: modelOf(body.model) }),
+                model,
+                effort,
                 attachments: uniqueNames(uploads.map((upload) => upload.name)),
                 thread: task.thread ?? task.id,
                 author,

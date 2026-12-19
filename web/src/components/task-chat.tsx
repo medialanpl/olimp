@@ -30,13 +30,14 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
-import { AgentAvatar, AgentMark, agentLabel } from "@/components/agent-mark";
+import { AgentAvatar, agentLabel } from "@/components/agent-mark";
 import { useAuthorName } from "@/components/author";
 import { CopyButton } from "@/components/copy-button";
 import { Delta, EditDiff } from "@/components/diff";
 import { type ChoiceHandling, JobMarkdown } from "@/components/job-markdown";
 import { PrChip } from "@/components/job-page";
 import { Markdown } from "@/components/markdown";
+import { ModelChip } from "@/components/model-chip";
 import { FormError } from "@/components/page";
 import { PromptBox } from "@/components/prompt-box";
 import { RefChip } from "@/components/ref-chip";
@@ -49,6 +50,7 @@ import { useAttachments } from "@/lib/attachments";
 import { pickedOption } from "@/lib/choice";
 import { useComposerInbox } from "@/lib/drafts";
 import { useFormat } from "@/lib/format";
+import type { ModelChoice } from "@/lib/model-choice";
 import { keys, useSubtasks, useThreadPr, useTrace } from "@/lib/queries";
 import { prNumber } from "@/lib/reads";
 import type { AgentEvent, Task } from "@/lib/types";
@@ -700,15 +702,23 @@ export function Composer({
         setBody((current) => (current.trim() ? `${current}\n\n${text}` : text)),
     );
     const attachments = useAttachments();
+    // null goes on with the thread's model and level; the agent stays the thread's.
+    const [ownChoice, setChoice] = useState<ModelChoice | null>(null);
+    const choice = ownChoice ?? { agent: last.agent, model: last.model, effort: last.effort };
     const busy = isActive(last);
     const send = useMutation({
         mutationFn: (text: string) =>
             api<Task>(`/api/tasks/${last.id}/continue`, {
                 method: "POST",
-                body: { body: text.trim(), attachments: attachments.ids },
+                body: {
+                    body: text.trim(),
+                    attachments: attachments.ids,
+                    ...(ownChoice ? { model: ownChoice.model, effort: ownChoice.effort } : {}),
+                },
             }),
         onSuccess: (created) => {
             setBody("");
+            setChoice(null);
             attachments.clear();
             void client.invalidateQueries({ queryKey: keys.thread(last.thread ?? last.id) });
             navigate(`/tasks/${created.id}`);
@@ -750,10 +760,12 @@ export function Composer({
                     canSend={!!body.trim() || attachments.ids.length > 0}
                     toolbar={
                         <>
-                            <span className={context}>
-                                <AgentMark agent={last.agent} />
-                                {agentLabel(last.agent)}
-                            </span>
+                            <ModelChip
+                                value={choice}
+                                onChange={setChoice}
+                                agents={[last.agent]}
+                                disabled={busy}
+                            />
                             {last.branch && (
                                 <span className={cn(context, "font-mono")}>
                                     <GitBranchIcon />

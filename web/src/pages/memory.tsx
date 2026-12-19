@@ -25,6 +25,7 @@ import { CodeEditor } from "@/components/code-editor";
 import { EmptyState } from "@/components/empty-state";
 import { Action } from "@/components/job-page";
 import { Markdown } from "@/components/markdown";
+import { ModelChip } from "@/components/model-chip";
 import { ErrorState, FormError, Loading, UNDERLINE_TAB, UNDERLINE_TABS } from "@/components/page";
 import { PromptBox } from "@/components/prompt-box";
 import { SkeletonText, times } from "@/components/skeletons";
@@ -54,6 +55,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { useAttachments } from "@/lib/attachments";
 import { useFormat } from "@/lib/format";
+import { choiceBody, type ModelChoice } from "@/lib/model-choice";
 import {
     keys,
     projectApi,
@@ -79,7 +81,7 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { wikiLinks } from "@/lib/wiki-links";
-import { ModelChip, type ModelChoice, titleOf } from "@/pages/new-task";
+import { titleOf } from "@/pages/new-task";
 import { ConfirmDelete } from "@/pages/project/shared";
 import {
     MEMORY_DESCRIPTION_MAX,
@@ -1075,10 +1077,8 @@ function MemoryComposer({
     const [ownChoice, setChoice] = useState<ModelChoice | null>(null);
     // With the knowledge base off, the agent would have no memory to answer from.
     const mode = off ? "remember" : own;
-    const choice = ownChoice ?? {
-        agent: project?.agents.agent ?? defaults.data?.agent ?? "claude",
-        model: null,
-    };
+    const projectAgent = project?.agents.agent ?? defaults.data?.agent ?? "claude";
+    const choice: ModelChoice = ownChoice ?? { agent: projectAgent, model: null, effort: null };
     const sourcesPath = projectApi(repo, "memory/sources");
     const send = useMutation({
         // The task to open: the question's or the first source's; none for a note alone.
@@ -1093,7 +1093,7 @@ function MemoryComposer({
                         body,
                         attachments: attachments.ids,
                         ...(ownChoice ? { agent: ownChoice.agent } : {}),
-                        ...(choice.model ? { model: choice.model } : {}),
+                        ...choiceBody(choice),
                     },
                 });
                 return task.id;
@@ -1167,7 +1167,11 @@ function MemoryComposer({
                     }
                     pending={send.isPending}
                     canSend={!!text.trim() || attachments.ids.length > 0}
-                    toolbar={mode === "ask" && <ModelChip value={choice} onChange={setChoice} />}
+                    toolbar={
+                        mode === "ask" && (
+                            <ModelChip value={choice} onChange={setChoice} primary={projectAgent} />
+                        )
+                    }
                 />
                 {send.isSuccess && send.data === null && !text && (
                     <p role="status" className="px-4 text-xs text-constructive">

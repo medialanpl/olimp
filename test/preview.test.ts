@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, request, type Server } from "node:http";
 import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -128,6 +128,35 @@ test("the proxy frames the app for the panel, adds its script and splices the ho
     const answer = await fetch(gone.json.url as string);
     assert.equal(answer.status, 502);
     assert.ok((await answer.text()).includes(`${AGENT_PATH}?down=1`));
+});
+
+test("a panel reached through a public host gets no preview", async () => {
+    const { port } = await setup();
+    // fetch() sets the Host header itself.
+    const status = await new Promise<number>((resolve, reject) => {
+        const body = JSON.stringify({ url: "localhost:3000", parent });
+        const req = request(
+            {
+                host: "127.0.0.1",
+                port,
+                method: "POST",
+                path: "/api/preview",
+                headers: {
+                    host: "olimp.example.com",
+                    "content-type": "application/json",
+                    "content-length": Buffer.byteLength(body),
+                },
+            },
+            (res) => {
+                res.resume();
+                resolve(res.statusCode ?? 0);
+            },
+        );
+        req.on("error", reject);
+        req.end(body);
+    });
+    // Without accounts the API refuses a public host outright; with them, the preview does.
+    assert.ok([403, 409].includes(status), String(status));
 });
 
 test("only an app on this machine is previewed, never OLIMP itself", async () => {

@@ -10,6 +10,7 @@ import {
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 import { useNodeTitle, usePortLabel } from "@/components/flow/graph";
+import { useEffortLabel } from "@/components/model-chip";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { UsageFacts } from "@/components/usage";
@@ -93,6 +94,7 @@ function RunChild({ id }: { id: string }) {
 
 export function StepDetail({ step, index }: { step: Step; index: number }) {
     const t = useTranslations("web");
+    const effortLabel = useEffortLabel();
     const format = useFormat();
     const portLabel = usePortLabel();
     return (
@@ -112,6 +114,7 @@ export function StepDetail({ step, index }: { step: Step; index: number }) {
                     <span className="text-xs text-muted-foreground">
                         {step.agent}
                         {step.model && <span className="font-mono"> · {step.model}</span>}
+                        {step.effort && <span> · {effortLabel(step.effort)}</span>}
                     </span>
                 )}
                 <span className="ml-auto text-xs text-muted-foreground">
