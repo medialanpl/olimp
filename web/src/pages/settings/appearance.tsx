@@ -1,6 +1,9 @@
 import { useTranslations } from "use-intl";
+import { CharacterAvatar } from "@/components/character-avatar";
 import { LanguageSelect } from "@/components/language-select";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CHARACTERS, DEFAULT_CHARACTER } from "@/lib/characters";
 import { THEMES, useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -81,6 +84,39 @@ export function Appearance() {
                 </CardHeader>
                 <CardContent>
                     <LanguageSelect className="w-40" />
+                </CardContent>
+            </Card>
+            <Card>
+                <CardHeader>
+                    <CardTitle>{t("settings.characters")}</CardTitle>
+                    <CardDescription>{t("settings.charactersHint")}</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <ul className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3">
+                        {CHARACTERS.map(({ id }) => (
+                            <li key={id} className="flex items-center gap-3 rounded-lg border p-2">
+                                <CharacterAvatar id={id} className="size-14" />
+                                <span className="flex min-w-0 flex-col gap-0.5">
+                                    <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                                        {t(`characters.${id}.name`)}
+                                        {id === DEFAULT_CHARACTER && (
+                                            <Badge variant="secondary">
+                                                {t("settings.default")}
+                                            </Badge>
+                                        )}
+                                    </span>
+                                    <span className="text-xs text-muted-foreground wrap-anywhere">
+                                        {t(`characters.${id}.role`)}
+                                    </span>
+                                    <span className="mt-1 flex items-center gap-1.5" aria-hidden>
+                                        <CharacterAvatar id={id} />
+                                        <CharacterAvatar id={id} size="sm" />
+                                        <CharacterAvatar id={id} className="size-5" />
+                                    </span>
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
                 </CardContent>
             </Card>
         </div>

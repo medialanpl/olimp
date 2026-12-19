@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <title>Hermes</title>
+  <clipPath id="tile"><rect width="96" height="96" rx="22"/></clipPath>
+  <rect width="96" height="96" rx="22" fill="#1D4535"/>
+  <g clip-path="url(#tile)">
+    <path fill="#F4F1EA" d="M36 48H48V66H36Z"/>
+    <path fill="#3E7D5B" d="M8 96V84C8 73 17 67 28 65L36 62H48L56 65C67 67 76 73 76 84V96Z"/>
+    <path fill="#2D6146" d="M20 67L32 63L60 96H42Z"/>
+    <path fill="#F4F1EA" d="M29 35A13 13 0 0 1 55 35V43C55 51 49 56 42 56C35 56 29 51 29 43Z"/>
+    <path fill="#1C1F26" d="M29 37V32H55V37C50 34 34 34 29 37Z"/>
+    <path fill="#F4F1EA" d="M56 27C60 17 69 12 76 13C72 16 70 18 68 21C73 20 76 21 77 22C71 25 63 29 56 31Z"/>
+    <path fill="#F4F1EA" d="M28 27C24 17 15 12 8 13C12 16 14 18 16 21C11 20 8 21 7 22C13 25 21 29 28 31Z"/>
+    <path fill="#C9C1B0" d="M33 30A9 9 0 0 1 51 30Z"/>
+    <rect x="20" y="29" width="44" height="5" rx="2.5" fill="#C9C1B0"/>
+    <g fill="#B87A20">
+      <rect x="74" y="40" width="4.5" height="48" rx="2"/>
+      <circle cx="76.25" cy="38" r="4"/>
+      <path d="M74 44C70 40 64 40 61 42C64 44 68 46 74 47Z"/>
+      <path d="M78.5 44C82.5 40 88.5 40 91.5 42C88.5 44 84.5 46 78.5 47Z"/>
+    </g>
+    <path fill="none" stroke="#B87A20" stroke-width="3" stroke-linecap="round" d="M70 52C70 57 83 58 83 64C83 70 70 70 70 76C70 81 76 83 76 83M83 52C83 57 70 58 70 64C70 70 83 70 83 76C83 81 77 83 77 83"/>
+  </g>
+</svg>

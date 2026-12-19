@@ -1596,7 +1596,7 @@
         },
         "settings": {
             "appearance": "Appearance",
-            "appearanceHint": "The panel's theme and language, kept in this browser.",
+            "appearanceHint": "The panel's theme and language, kept in this browser, and a preview of the manager characters.",
             "accounts": "Accounts",
             "accountsHint": "Your account, and for an admin also everyone's: roles and invitations.",
             "skills": "Skills",
@@ -1777,7 +1777,10 @@
             "tokenOr": "Or",
             "reconnect": "Connect again",
             "removeToken": "Remove token",
-            "viaToken": "Token pasted in the panel"
+            "viaToken": "Token pasted in the panel",
+            "characters": "Manager characters",
+            "charactersHint": "The looks a manager can take, picked when the manager is created. Each god stands for the manager's role.",
+            "default": "Default"
         },
         "git": {
             "changes": "Changes",
@@ -2564,6 +2567,44 @@
             "picked": "Picked",
             "hint": "Click an option to send it as the next request.",
             "answerHint": "Click an option to answer the question the run waits at."
+        },
+        "characters": {
+            "zeus": {
+                "name": "Zeus",
+                "role": "Coordinator"
+            },
+            "hephaestus": {
+                "name": "Hephaestus",
+                "role": "Builder"
+            },
+            "athena": {
+                "name": "Athena",
+                "role": "Planner"
+            },
+            "apollo": {
+                "name": "Apollo",
+                "role": "Analyst"
+            },
+            "ares": {
+                "name": "Ares",
+                "role": "Guardian"
+            },
+            "hermes": {
+                "name": "Hermes",
+                "role": "Dispatcher"
+            },
+            "themis": {
+                "name": "Themis",
+                "role": "Reviewer"
+            },
+            "chronos": {
+                "name": "Chronos",
+                "role": "Automator"
+            },
+            "artemis": {
+                "name": "Artemis",
+                "role": "Scout"
+            }
         }
     }
 }

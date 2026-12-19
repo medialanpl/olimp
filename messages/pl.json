@@ -1596,7 +1596,7 @@
         },
         "settings": {
             "appearance": "Wygląd",
-            "appearanceHint": "Motyw i język panelu, zapisane w tej przeglądarce.",
+            "appearanceHint": "Motyw i język panelu, zapisane w tej przeglądarce, oraz podgląd postaci managerów.",
             "accounts": "Konta",
             "accountsHint": "Twoje konto, a u administratora także konta innych: role i zaproszenia.",
             "skills": "Skille",
@@ -1777,7 +1777,10 @@
             "tokenOr": "Albo",
             "reconnect": "Połącz ponownie",
             "removeToken": "Usuń token",
-            "viaToken": "Token wklejony w panelu"
+            "viaToken": "Token wklejony w panelu",
+            "characters": "Postacie managerów",
+            "charactersHint": "Wygląd, który manager dostaje przy tworzeniu. Każde bóstwo odpowiada roli managera.",
+            "default": "Domyślna"
         },
         "git": {
             "changes": "Zmiany",
@@ -2564,6 +2567,44 @@
             "picked": "Wybrane",
             "hint": "Kliknij opcję, żeby wysłać ją jako kolejne polecenie.",
             "answerHint": "Kliknij opcję, żeby odpowiedzieć na pytanie, na którym czeka przebieg."
+        },
+        "characters": {
+            "zeus": {
+                "name": "Zeus",
+                "role": "Koordynator"
+            },
+            "hephaestus": {
+                "name": "Hefajstos",
+                "role": "Budowniczy"
+            },
+            "athena": {
+                "name": "Atena",
+                "role": "Planista"
+            },
+            "apollo": {
+                "name": "Apollo",
+                "role": "Analityk"
+            },
+            "ares": {
+                "name": "Ares",
+                "role": "Strażnik"
+            },
+            "hermes": {
+                "name": "Hermes",
+                "role": "Dyspozytor"
+            },
+            "themis": {
+                "name": "Temida",
+                "role": "Recenzent"
+            },
+            "chronos": {
+                "name": "Chronos",
+                "role": "Automatyzator"
+            },
+            "artemis": {
+                "name": "Artemida",
+                "role": "Zwiadowca"
+            }
         }
     }
 }
