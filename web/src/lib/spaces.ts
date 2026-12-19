@@ -8,6 +8,7 @@ import type {
     SpaceCard,
     SpaceDetail,
     SpaceMessage,
+    SpaceProject,
     SpaceQuestion,
     SpaceView,
     TrackedTask,
@@ -332,6 +333,21 @@ export function lastCheck(
     if (item.latest?.role === "manager" && item.latest.createdAt >= item.checkedAt)
         return "reported";
     return "quiet";
+}
+
+// The tasks closing a goal cancels, as `changeGoalState` in src/managers.ts does: those the
+// workspace started, queued or running, in a project it may write to today.
+export function cancelledOnClose(
+    tasks: Pick<TrackedTask, "started" | "status" | "repo">[],
+    projects: Pick<SpaceProject, "repo" | "access">[],
+): number {
+    const writes = new Set(projects.filter((p) => p.access === "write").map((p) => p.repo));
+    return tasks.filter(
+        (task) =>
+            task.started &&
+            (task.status === "queued" || task.status === "running") &&
+            writes.has(task.repo),
+    ).length;
 }
 
 // ---- The first run ----

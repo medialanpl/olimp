@@ -6,6 +6,7 @@ import {
     ageParts,
     byCreation,
     cadenceParts,
+    cancelledOnClose,
     cardKindKey,
     changesSince,
     chatEntries,
@@ -569,4 +570,28 @@ test("For you counts the cards, questions and failing routines; an unread chat i
         }),
         3,
     );
+});
+
+test("closing a goal cancels only the tasks its workspace started and may still write to", () => {
+    const at = (repo: string, status: string, started = true) =>
+        ({ ...task(repo, 0, status), repo, started }) as TrackedTask;
+    const projects = [
+        { repo: "shop", access: "write" as const },
+        { repo: "docs", access: "read" as const },
+    ];
+    assert.equal(
+        cancelledOnClose(
+            [
+                at("shop", "running"),
+                at("shop", "queued"),
+                at("shop", "done"),
+                at("shop", "running", false),
+                at("docs", "running"),
+                at("gone", "queued"),
+            ],
+            projects,
+        ),
+        2,
+    );
+    assert.equal(cancelledOnClose([at("shop", "running")], []), 0);
 });

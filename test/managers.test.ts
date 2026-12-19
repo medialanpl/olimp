@@ -2466,3 +2466,77 @@ test("migration 38 starts each owner with every chat read, as the browser kept i
     );
     await again.close();
 });
+
+test("what became of a card of a goal that rests is told in the workspace's chat, where a turn reads it", async () => {
+    const s = await setup();
+    s.plan([{ answer: "Noted." }]);
+    const { space, goal } = await s.create();
+    const kept = await s.addGoal(space.id, { title: "Kept" });
+    const resting = await s.addGoal(space.id, { title: "Resting" });
+    const automation = await nightly(s.store);
+    const goalCard = (of: string, state: string) =>
+        s.store.proposeSpaceCard(space.id, of, {
+            kind: "goal",
+            repo: "",
+            target: `goal:${of}`,
+            title: "Pause",
+            reason: "Nothing to do",
+            number: null,
+            url: null,
+            sha: null,
+            method: null,
+            automation: null,
+            version: null,
+            state: state as never,
+            task: null,
+            toGoal: null,
+        });
+    const decide = async (made: Awaited<ReturnType<typeof goalCard>>, decision: string) => {
+        const card = (made as { card: SpaceCard }).card;
+        const res = await s.api("POST", `/api/spaces/${space.id}/cards/${card.id}/${decision}`);
+        assert.equal(res.status, 200, JSON.stringify(res.body));
+        return card;
+    };
+    const told = async (card: string) =>
+        (await s.store.spaceMessages(space.id, {}, 100))
+            .filter((m) => m.role === "event" && m.ref === card)
+            .map((m) => m.goal);
+    // Approved: the goal it paused takes no turn, so the workspace's chat hears of it.
+    const paused = await decide(await goalCard(goal.id, "paused"), "approve");
+    assert.equal((await s.store.goal(goal.id))?.state, "paused");
+    assert.deepEqual(await told(paused.id), [null]);
+    // A card left in a goal that rests by now: the same.
+    const automationCard = await s.store.proposeSpaceCard(space.id, resting.id, {
+        kind: "automation",
+        repo: "demo",
+        target: `automation:${automation.id}`,
+        title: "Nightly",
+        reason: "Keep it green",
+        number: null,
+        url: null,
+        sha: null,
+        method: null,
+        automation: automation.id,
+        version: "v",
+        state: null,
+        task: null,
+        toGoal: null,
+    });
+    await s.api("PATCH", `/api/goals/${resting.id}`, { state: "paused" });
+    const rejected = await decide(automationCard, "reject");
+    assert.deepEqual(await told(rejected.id), [null]);
+    // Rejected in a goal that stays open: its own chat, as before.
+    const stays = await decide(await goalCard(kept.id, "done"), "reject");
+    assert.deepEqual(await told(stays.id), [kept.id]);
+    // The next turn of the workspace's chat reads both.
+    const res = await s.api("POST", `/api/spaces/${space.id}/messages`, {
+        text: "How do things stand?",
+        route: false,
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    await idle(space.id);
+    const turn = prompt(s.calls().at(-1) as string[]);
+    assert.match(turn, new RegExp(`The person approved .*${paused.id}.*the goal is paused now`));
+    assert.match(turn, new RegExp(`The person rejected .*${rejected.id}`));
+    assert.doesNotMatch(turn, new RegExp(stays.id));
+});

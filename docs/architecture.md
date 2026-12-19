@@ -1330,7 +1330,9 @@ pausing, closing or finishing a goal and moving a task stay a person's decision,
 whose goal is already in that state, or a move whose task is already there, closes as `settled`,
 one whose goal or task is gone as `gone`. Every outcome is an `event` message in the
 card's chat for the agent's next turn there or its next look, naming the card by id and target, never by a title someone else
-wrote. Each look closes the pending cards that went stale.
+wrote; when the card's goal is not open (paused, finished or closed, perhaps by that very card)
+or is gone, it goes to the workspace's own chat instead (`tellCard`), since such a goal's chat
+gets no turn. Each look closes the pending cards that went stale.
 
 **Questions** carry two to six options with distinct labels; `answerSpaceQuestion` writes the
 answer only while there is none, and the answer becomes an `answer` message in the question's
