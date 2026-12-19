@@ -196,14 +196,20 @@ export function publishing(store: Store, bus: EventBus): Store {
         untrackSpaceTask: ([id], done) => done && space(id as string, null, "tasks"),
         createGoal: ([id], result) => space(id as string, (result as Goal).id, "goal"),
         updateGoal: ([id]) => ofGoal(id as string, "goal"),
-        setGoalState: ([id], result) => result && ofGoal(id as string, "goal"),
+        setGoalState: async ([id], result) => {
+            if (!result) return;
+            await ofGoal(id as string, "goal");
+            if ((result as { unanswered: number }).unanswered)
+                await ofGoal(id as string, "messages");
+        },
         deleteGoal: (_, result) => {
             const deleted = result as Goal | undefined;
             if (deleted) return space(deleted.space, deleted.id, "goalDeleted");
         },
         setGoalMemory: ([id], result) => result && ofGoal(id as string, "memory"),
         deleteGoalMemory: ([id], done) => done && ofGoal(id as string, "memory"),
-        linkGoalAutomation: ([id, goal]) => space(id as string, goal as string, "automations"),
+        // The whole space: the goal the automation moved from changes too.
+        linkGoalAutomation: ([id], done) => done && space(id as string, null, "automations"),
         unlinkGoalAutomation: ([goal], done) => done && ofGoal(goal as string, "automations"),
         unmarkNow: ([user, repo], done) => {
             if (done) bus.publish({ type: "now", repo: repo as string, user: user as string });

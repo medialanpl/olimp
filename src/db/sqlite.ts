@@ -2054,8 +2054,9 @@ export class SqliteDatabase {
         ];
         const rows = this.db
             .prepare(
+                // Goals made in one millisecond keep the order they were made in.
                 `SELECT * FROM goals${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ` +
-                    "ORDER BY created_at, id",
+                    "ORDER BY created_at, rowid",
             )
             .all(...args) as Row[];
         return rows.map(toGoal);
@@ -2088,15 +2089,17 @@ export class SqliteDatabase {
         this.db.prepare("UPDATE goals SET session_id = ? WHERE id = ?").run(sessionId, id);
     }
 
-    // A goal changes its state in one transaction with its automations: leaving `open` turns
-    // off those that are on (`pausedWithGoal`); coming back turns them on again only with
-    // `resume`, and forgets the mark either way. Returns the goal and the automations it paused
-    // (or found paused, coming back), or undefined when there is no goal.
+    // A goal changes its state in one transaction with its automations and its chat: leaving
+    // `open` turns off the automations that are on (`pausedWithGoal`) and ends the wait of the
+    // person's messages and answers no turn took yet, with an `unanswered` notice; coming back
+    // turns the automations on again only with `resume`, and forgets the mark either way. Returns
+    // the goal, the automations it paused (or found paused, coming back) and how many messages
+    // it left unanswered, or undefined when there is no goal.
     async setGoalState(
         id: string,
         state: GoalState,
         resume = false,
-    ): Promise<{ goal: Goal; automations: string[] } | undefined> {
+    ): Promise<{ goal: Goal; automations: string[]; unanswered: number } | undefined> {
         return this.transaction(() => {
             const row = this.db.prepare("SELECT * FROM goals WHERE id = ?").get(id) as
                 | Row
@@ -2105,7 +2108,23 @@ export class SqliteDatabase {
             const before = toGoal(row);
             const now = new Date().toISOString();
             let automations: string[] = [];
+            let unanswered = 0;
             if (before.state === "open" && state !== "open") {
+                unanswered = Number(
+                    this.db
+                        .prepare(
+                            "UPDATE space_messages SET status = 'taken' WHERE goal = ? AND " +
+                                "status = 'queued' AND role IN ('person', 'answer')",
+                        )
+                        .run(id).changes,
+                );
+                if (unanswered)
+                    this.db
+                        .prepare(
+                            "INSERT INTO space_messages (id, space, goal, role, text, notice, " +
+                                "created_at) VALUES (?, ?, ?, 'notice', ?, 'unanswered', ?)",
+                        )
+                        .run(newId(), before.space, id, state, now);
                 automations = (
                     this.db
                         .prepare(
@@ -2155,7 +2174,7 @@ export class SqliteDatabase {
                     )
                     .run(state, now, now, id);
             const goal = toGoal(this.db.prepare("SELECT * FROM goals WHERE id = ?").get(id) as Row);
-            return { goal, automations };
+            return { goal, automations, unanswered };
         });
     }
 
@@ -2300,7 +2319,7 @@ export class SqliteDatabase {
         const row = this.db
             .prepare(
                 `SELECT COUNT(*) AS n FROM space_messages WHERE space = ?${where} AND ` +
-                    "status = 'queued' AND role IN (SELECT value FROM json_each(?))",
+                    `status = 'queued' AND role IN (SELECT value FROM json_each(?))${OPEN_CHAT}`,
             )
             .get(space, ...args, JSON.stringify(roles)) as Row;
         return Number(row.n);
@@ -2312,7 +2331,7 @@ export class SqliteDatabase {
         const row = this.db
             .prepare(
                 "SELECT goal FROM space_messages WHERE space = ? AND status = 'queued' AND " +
-                    "role IN (SELECT value FROM json_each(?)) ORDER BY seq LIMIT 1",
+                    `role IN (SELECT value FROM json_each(?))${OPEN_CHAT} ORDER BY seq LIMIT 1`,
             )
             .get(space, JSON.stringify(roles)) as Row | undefined;
         return row ? (row.goal ?? null) : undefined;
@@ -2567,15 +2586,28 @@ export class SqliteDatabase {
         }));
     }
 
-    // An automation serves one goal of a space: linking it moves it from another.
-    async linkGoalAutomation(space: string, goal: string, automation: string): Promise<void> {
-        this.db
+    // An automation serves one goal: linking it moves it between goals of one space. Refused
+    // (false) while it serves a goal of another space, or when the goal is not an open goal of
+    // this space, checked in the same statement as the write.
+    async linkGoalAutomation(space: string, goal: string, automation: string): Promise<boolean> {
+        const done = this.db
             .prepare(
                 "INSERT INTO goal_automations (space, automation, goal, created_at) " +
-                    "VALUES (?, ?, ?, ?) ON CONFLICT (space, automation) DO UPDATE SET " +
-                    "goal = excluded.goal, paused_with_goal = 0",
+                    "SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM goals WHERE id = ? AND " +
+                    "space = ? AND state = 'open') ON CONFLICT (automation) DO UPDATE SET " +
+                    "goal = excluded.goal, paused_with_goal = 0 " +
+                    "WHERE goal_automations.space = excluded.space",
             )
-            .run(space, automation, goal, new Date().toISOString());
+            .run(space, automation, goal, new Date().toISOString(), goal, space);
+        return Number(done.changes) > 0;
+    }
+
+    // The goal an automation serves, if any.
+    async goalAutomation(automation: string): Promise<GoalAutomation | undefined> {
+        const row = this.db
+            .prepare("SELECT * FROM goal_automations WHERE automation = ?")
+            .get(automation) as Row | undefined;
+        return row ? toGoalAutomation(row) : undefined;
     }
 
     async unlinkGoalAutomation(goal: string, automation: string): Promise<boolean> {
@@ -2593,14 +2625,21 @@ export class SqliteDatabase {
                     "ORDER BY created_at, automation",
             )
             .all(space, ...(goal ? [goal] : [])) as Row[];
-        return rows.map((r) => ({
-            automation: r.automation as string,
-            goal: r.goal as string,
-            pausedWithGoal: Number(r.paused_with_goal) === 1,
-            createdAt: r.created_at as string,
-        }));
+        return rows.map(toGoalAutomation);
     }
 }
+
+const toGoalAutomation = (r: Row): GoalAutomation => ({
+    automation: r.automation as string,
+    space: r.space as string,
+    goal: r.goal as string,
+    pausedWithGoal: Number(r.paused_with_goal) === 1,
+    createdAt: r.created_at as string,
+});
+
+// What waits for a turn waits only in an open goal's chat or the space's own: one that left
+// `open` takes no turn (setGoalState ends the wait of what was queued in it).
+const OPEN_CHAT = " AND (goal IS NULL OR goal IN (SELECT id FROM goals WHERE state = 'open'))";
 
 // The SQL of a chat scope (see ChatScope), to follow a `space = ?` condition.
 function scoped(scope: ChatScope): [string, string[]] {

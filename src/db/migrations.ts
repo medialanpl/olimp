@@ -621,6 +621,29 @@ export const MIGRATIONS: Migration[] = [
             "CREATE INDEX goal_automations_goal ON goal_automations (goal);",
         run: managersToGoals,
     },
+    // An automation serves one goal, of one space: pausing a goal turns it off, which must not
+    // reach a goal of another space. Of the links of one automation the oldest stays, and one
+    // that stays to a goal that is not open turns its automation off.
+    {
+        version: 35,
+        sql:
+            "CREATE TABLE goal_automations_one (automation TEXT PRIMARY KEY, " +
+            "space TEXT NOT NULL, goal TEXT NOT NULL, " +
+            "paused_with_goal INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);\n" +
+            "INSERT INTO goal_automations_one (automation, space, goal, paused_with_goal, " +
+            "created_at) SELECT automation, space, goal, paused_with_goal, created_at " +
+            "FROM goal_automations g WHERE rowid = (SELECT rowid FROM goal_automations h " +
+            "WHERE h.automation = g.automation ORDER BY created_at, rowid LIMIT 1);\n" +
+            "DROP TABLE goal_automations;\n" +
+            "ALTER TABLE goal_automations_one RENAME TO goal_automations;\n" +
+            "CREATE INDEX goal_automations_goal ON goal_automations (goal);\n" +
+            // A link that stays to a goal that is not open: its automation rests with it.
+            "UPDATE goal_automations SET paused_with_goal = 1 WHERE goal IN " +
+            "(SELECT id FROM goals WHERE state != 'open') AND automation IN " +
+            "(SELECT id FROM automations WHERE enabled = 1);\n" +
+            "UPDATE automations SET enabled = 0 WHERE id IN (SELECT automation FROM " +
+            "goal_automations WHERE goal IN (SELECT id FROM goals WHERE state != 'open'));",
+    },
 ];
 
 type Row = Record<string, string | number | null>;

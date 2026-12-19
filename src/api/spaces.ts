@@ -30,6 +30,7 @@ import {
     decideCard,
     forgetSpace,
     MANAGER_AGENTS,
+    mayServe,
     queuedIn,
     removeGoalFiles,
     removeSpaceFiles,
@@ -572,7 +573,13 @@ async function goalRoute(
             if (!found || !repo)
                 throw new HttpError(404, "manager.automationNotFound", { automation });
             if (!accessOf(space, repo)) throw new HttpError(400, "goal.outsideSpace", { repo });
-            await store.linkGoalAutomation(space.id, id, automation);
+            // As approving a card that would turn it on for this goal.
+            await mayServe(store, space.id, automation, goal);
+            // Refused only when a change overtook the check: it tells which.
+            if (!(await store.linkGoalAutomation(space.id, id, automation))) {
+                await mayServe(store, space.id, automation, (await store.goal(id)) ?? null);
+                throw new HttpError(409, "goal.automationElsewhere", { automation });
+            }
             return [200, await goalAutomations(store, goal)];
         }
         if (method === "DELETE") {

@@ -18,6 +18,7 @@ import {
     automationRepo,
     automationVersion,
     countTurnTask,
+    mayServe,
     ownerMerges,
     spaceOfToken,
 } from "../managers.ts";
@@ -320,6 +321,7 @@ async function proposal(
         may(repo);
         if (automation.enabled)
             throw new HttpError(409, "manager.automationOn", { automation: id });
+        await mayServe(store, space.id, automation.id, goal);
         return created(
             await store.proposeSpaceCard(space.id, chat, {
                 kind: "automation",
