@@ -7,6 +7,7 @@ import {
     type SayGoal,
     saySegments,
     sayTitle,
+    steersGoal,
     topicWords,
 } from "../src/say.ts";
 
@@ -120,6 +121,59 @@ test("a goal's bare name and a sentence about errors start nothing by themselves
         "goal",
     );
     assert.equal(kind("TypeError: cannot read properties of undefined in cart.ts").kind, "task");
+});
+
+test("a word that steers a goal never starts a task in it: the agent of the workspace hears it", () => {
+    const goals: SayGoal[] = [
+        { id: "redesign", title: "Checkout redesign", purpose: "" },
+        { id: "ship", title: "Ship the checkout redesign", purpose: "" },
+        { id: "koszyk", title: "Przebudowa koszyka", purpose: "" },
+    ];
+    const cases: [string, string][] = [
+        ["Close the checkout redesign", "redesign"],
+        ["Finish the checkout redesign", "redesign"],
+        ["Stop the checkout redesign", "redesign"],
+        ["Archive the checkout redesign", "redesign"],
+        ["Delete the checkout redesign", "redesign"],
+        ["Remove the checkout redesign goal", "redesign"],
+        ["Resume the checkout redesign", "redesign"],
+        ["Reopen the checkout redesign", "redesign"],
+        ["Please close the checkout redesign goal", "redesign"],
+        ["Closing checkout redesign", "redesign"],
+        ["Close Ship the checkout redesign", "ship"],
+        ["Zakończ przebudowę koszyka", "koszyk"],
+        ["Zakończmy przebudowę koszyka", "koszyk"],
+        ["Zatrzymaj przebudowę koszyka", "koszyk"],
+        ["Wznów przebudowę koszyka", "koszyk"],
+        ["Usuń cel przebudowa koszyka", "koszyk"],
+        ["Zamknij przebudowę koszyka", "koszyk"],
+        ["Zarchiwizuj przebudowę koszyka", "koszyk"],
+        ["Open the checkout redesign again", "redesign"],
+    ];
+    for (const [text, goal] of cases) {
+        assert.deepEqual(planOne(goals, text), { kind: "talk", goal }, text);
+        // The goal the words name, not the first one listed whose title holds them.
+        assert.deepEqual(planOne([...goals].reverse(), text), { kind: "talk", goal }, text);
+    }
+    // A steering verb leading a longer request is the agent's too.
+    assert.equal(planOne(goals, "Let's stop the checkout redesign for now").kind, "talk");
+    assert.equal(planOne(goals, "Zatrzymajmy przebudowę koszyka do stycznia").kind, "talk");
+    // Without the whole name of a goal no goal is steered.
+    assert.equal(steersGoal("Please stop it now", "Checkout redesign"), false);
+    assert.equal(steersGoal("Close the checkout", "Checkout redesign"), false);
+    // Work in the goal beside such a verb stays work.
+    for (const work of [
+        "Remove the old banner from the checkout redesign",
+        "Checkout redesign: make the payment modal close on Escape",
+        "Checkout redesign: the spinner never stops after a reload",
+    ]) {
+        assert.equal(steersGoal(work, "Checkout redesign"), false, work);
+        assert.deepEqual(
+            planOne(goals, work),
+            { kind: "add", goal: "redesign", title: sayTitle(work), body: work },
+            work,
+        );
+    }
 });
 
 test("a pasted failure goes to the goal working on it, else to a quick task", () => {

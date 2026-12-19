@@ -196,6 +196,8 @@ export function publishing(store: Store, bus: EventBus): Store {
             if (found) await space(found.space, found.goal, "questions");
         },
         queueSpaceMessage: ([id], done) => done && space(id as string, null, "messages"),
+        unqueueSpaceEvents: ([id, goal], n) =>
+            n ? space(id as string, goal as string | null, "messages") : undefined,
         addSpaceRoute: ([id]) => space(id as string, null, "routes"),
         updateSpaceRoute: (_, result) => {
             const route = result as SpaceRoute | undefined;
