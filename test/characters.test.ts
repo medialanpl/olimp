@@ -7,28 +7,29 @@ import { CHARACTERS, characterOf, DEFAULT_CHARACTER } from "../web/src/lib/chara
 
 const root = join(import.meta.dirname, "..");
 
-test("every character is a self-contained 96×96 SVG in docs/brand/characters", () => {
+// Lossy WebP ("VP8 " chunk): the frame's 14-bit width and height follow its start code.
+function webpSize(file: Buffer): { width: number; height: number } {
+    assert.equal(file.toString("ascii", 0, 4), "RIFF");
+    assert.equal(file.toString("ascii", 8, 16), "WEBPVP8 ");
+    assert.deepEqual([...file.subarray(23, 26)], [0x9d, 0x01, 0x2a]);
+    return { width: file.readUInt16LE(26) & 0x3fff, height: file.readUInt16LE(28) & 0x3fff };
+}
+
+test("every character is a small 256×256 WebP in docs/brand/characters", () => {
     assert.equal(new Set(CHARACTERS.map((c) => c.id)).size, CHARACTERS.length);
     for (const { id, src } of CHARACTERS) {
         const file = fileURLToPath(src);
         assert.equal(dirname(file), join(root, "docs", "brand", "characters"), id);
-        assert.equal(basename(file), `${id}.svg`, id);
-        const svg = readFileSync(file, "utf8");
-        assert.match(
-            svg,
-            /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 96 96">/,
-            id,
-        );
-        assert.doesNotMatch(svg, /<(image|use|foreignObject|script|style|text)\b/, id);
-        assert.doesNotMatch(svg, /href=/, id);
-        for (const [, ref] of svg.matchAll(/url\(([^)]*)\)/g))
-            assert.match(ref, /^#[\w-]+$/, `${id}: ${ref}`);
+        assert.equal(basename(file), `${id}.webp`, id);
+        const bytes = readFileSync(file);
+        assert.deepEqual(webpSize(bytes), { width: 256, height: 256 }, id);
+        assert.ok(bytes.length < 20 * 1024, `${id}: ${bytes.length} bytes`);
     }
 });
 
 test("the folder holds only the registered characters and the preview sheet", () => {
     const files = readdirSync(join(root, "docs", "brand", "characters")).sort();
-    assert.deepEqual(files, [...CHARACTERS.map((c) => `${c.id}.svg`), "index.html"].sort());
+    assert.deepEqual(files, [...CHARACTERS.map((c) => `${c.id}.webp`), "index.html"].sort());
 });
 
 test("every character has its name and role in every catalog", () => {

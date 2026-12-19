@@ -1,37 +1,37 @@
-// The characters a manager can look like: busts of the gods of Olympus, drawn in
-// docs/brand/characters/ (one 96×96 SVG each, with its own tile, so they read in both themes).
+// The characters a manager can look like: 3D busts of the gods of Olympus, one 256×256 WebP each
+// in docs/brand/characters/, full-bleed, so CharacterAvatar rounds the tile.
 // Each URL is a literal `new URL(…, import.meta.url)`: Vite bundles the file, Node's tests read it.
 
 export const CHARACTERS = [
-    { id: "zeus", src: new URL("../../../docs/brand/characters/zeus.svg", import.meta.url).href },
+    { id: "zeus", src: new URL("../../../docs/brand/characters/zeus.webp", import.meta.url).href },
     {
         id: "hephaestus",
-        src: new URL("../../../docs/brand/characters/hephaestus.svg", import.meta.url).href,
+        src: new URL("../../../docs/brand/characters/hephaestus.webp", import.meta.url).href,
     },
     {
         id: "athena",
-        src: new URL("../../../docs/brand/characters/athena.svg", import.meta.url).href,
+        src: new URL("../../../docs/brand/characters/athena.webp", import.meta.url).href,
     },
     {
         id: "apollo",
-        src: new URL("../../../docs/brand/characters/apollo.svg", import.meta.url).href,
+        src: new URL("../../../docs/brand/characters/apollo.webp", import.meta.url).href,
     },
-    { id: "ares", src: new URL("../../../docs/brand/characters/ares.svg", import.meta.url).href },
+    { id: "ares", src: new URL("../../../docs/brand/characters/ares.webp", import.meta.url).href },
     {
         id: "hermes",
-        src: new URL("../../../docs/brand/characters/hermes.svg", import.meta.url).href,
+        src: new URL("../../../docs/brand/characters/hermes.webp", import.meta.url).href,
     },
     {
         id: "themis",
-        src: new URL("../../../docs/brand/characters/themis.svg", import.meta.url).href,
+        src: new URL("../../../docs/brand/characters/themis.webp", import.meta.url).href,
     },
     {
         id: "chronos",
-        src: new URL("../../../docs/brand/characters/chronos.svg", import.meta.url).href,
+        src: new URL("../../../docs/brand/characters/chronos.webp", import.meta.url).href,
     },
     {
         id: "artemis",
-        src: new URL("../../../docs/brand/characters/artemis.svg", import.meta.url).href,
+        src: new URL("../../../docs/brand/characters/artemis.webp", import.meta.url).href,
     },
 ] as const;
 
