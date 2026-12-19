@@ -721,18 +721,20 @@ test("the event stream delivers task changes and agent events in order, with a t
     assert.equal(res.headers.get("cache-control"), "no-store");
     const task = await store.createTask({ repo: "demo", title: "Live", body: "" });
     const running = runTask(store, cfg, task);
-    const events = await readEvents(res, 12);
+    const events = await readEvents(res, 13);
     await running;
     const ids = events.map((e) => Number(e.id));
     assert.deepEqual(
         ids,
         [...ids].sort((a, b) => a - b),
     );
-    assert.equal(new Set(ids).size, 12);
+    assert.equal(new Set(ids).size, 13);
     const shown = events.map(({ event, data }) =>
         event === "task"
             ? `task ${(data.task as Task).status}`
-            : `agent ${(data.event as { type: string }).type}`,
+            : event === "reference"
+              ? `reference ${(data.reference as { state: string }).state}`
+              : `agent ${(data.event as { type: string }).type}`,
     );
     assert.deepEqual(shown, [
         "task queued",
@@ -746,6 +748,8 @@ test("the event stream delivers task changes and agent events in order, with a t
         "agent tool",
         "agent result",
         "task running",
+        // The pull request it opened is read at once, before the task is done.
+        "reference open",
         "task done",
     ]);
     const data = (i: number) => events[i]?.data ?? {};

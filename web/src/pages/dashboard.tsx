@@ -56,7 +56,7 @@ import {
     useWorkflows,
 } from "@/lib/queries";
 import { FINISHED, needsYou as jobNeedsYou, threadsOf, unreadOf } from "@/lib/reads";
-import type { Automation, CostRow, JobRefs, RunStatus } from "@/lib/types";
+import type { Automation, CostRow, JobRefs, Reference, RunStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const VIEWS = ["overview", "usage", "automations"] as const;
@@ -77,6 +77,7 @@ interface Job {
     prUrl: string | null;
     issue: number | null;
     refs: JobRefs;
+    earlierPrs?: Reference[];
     linesAdded: number | null;
     linesDeleted: number | null;
     error: string | null;
@@ -318,7 +319,7 @@ function JobLine({ job }: { job: Job }) {
                     <span className="min-w-0 wrap-anywhere">
                         {job.repo} · {format.relative(job.updatedAt)}
                     </span>
-                    <JobRefChips refs={job.refs} prUrl={job.prUrl} />
+                    <JobRefChips refs={job.refs} prUrl={job.prUrl} earlier={job.earlierPrs} />
                 </div>
             </div>
             <StatusBadge status={job.status} />

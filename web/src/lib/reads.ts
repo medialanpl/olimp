@@ -1,4 +1,4 @@
-import type { Reads, RunStatus, Task } from "./types.ts";
+import type { Reads, Reference, RunStatus, Task } from "./types.ts";
 
 export const FINISHED: RunStatus[] = ["done", "failed", "cancelled"];
 
@@ -32,7 +32,20 @@ type ThreadStep = Pick<
 // One entry per thread, as one task: the first task's identity (its id is what pins and archives),
 // the newest step's state, the whole cost, the newest PR, and `last`, the newest step's id, whose read counts.
 // A thread whose first task fell off the list starts at its oldest step there.
-export function threadsOf<T extends ThreadStep>(tasks: T[]): (T & { last: string })[] {
+function earlierPrsOf(steps: ThreadStep[], shown: Reference | null | undefined): Reference[] {
+    const prs = new Map<string, Reference>();
+    for (const step of steps) {
+        const pr = step.refs.pr;
+        if (!pr || pr.url === shown?.url) continue;
+        prs.delete(pr.url);
+        prs.set(pr.url, pr);
+    }
+    return [...prs.values()];
+}
+
+export function threadsOf<T extends ThreadStep>(
+    tasks: T[],
+): (T & { last: string; earlierPrs: Reference[] })[] {
     const groups = new Map<string, T[]>();
     for (const task of tasks) {
         const root = task.thread ?? task.id;
@@ -42,6 +55,7 @@ export function threadsOf<T extends ThreadStep>(tasks: T[]): (T & { last: string
         const steps = [...group].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         const first = group.find((task) => task.id === root) ?? (steps[0] as T);
         const last = steps.at(-1) as T;
+        const pr = steps.findLast((task) => task.refs.pr)?.refs.pr ?? null;
         return {
             ...last,
             id: first.id,
@@ -63,9 +77,12 @@ export function threadsOf<T extends ThreadStep>(tasks: T[]): (T & { last: string
             prUrl: steps.findLast((task) => task.prUrl)?.prUrl ?? null,
             // The newest pull request's state, and the issue the thread came from.
             refs: {
-                pr: steps.findLast((task) => task.refs.pr)?.refs.pr ?? null,
+                pr,
                 issue: first.refs.issue,
             },
+            // The thread's other pull requests, oldest first, each once: a step moves to a new
+            // one only after the one before was merged or closed.
+            earlierPrs: earlierPrsOf(steps, pr),
             last: last.id,
         };
     });

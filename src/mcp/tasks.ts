@@ -179,8 +179,9 @@ export function registerTaskTools(
             description:
                 "List recent OLIMP tasks with their status and pull request. Each has refs.pr and " +
                 "refs.issue: the last known state of its pull request and issue on GitHub " +
-                "(state open, draft, merged or closed; for a pull request checks, review and " +
-                "merge; checkedAt; state null until OLIMP read it once).",
+                "(state open, draft, merged or closed, an issue also not_planned, missing when " +
+                "GitHub has no such number; for a pull request checks, review and merge; " +
+                "checkedAt; state null until OLIMP read it once).",
         },
         () => call("GET", "/api/tasks"),
     );

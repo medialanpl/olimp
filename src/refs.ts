@@ -42,13 +42,14 @@ export const NO_REFS: JobRefs = { pr: null, issue: null };
 // "checked" time stays near the truth.
 export const REF_FRESH_MS = 10 * 60_000;
 
-// Merged is final; a closed one may be opened again, so it is read again now and then.
+// Merged is final. A closed pull request or issue may be opened again and a number GitHub did not
+// find may yet appear (or was mistyped), so those are read again only after `rarelyMs`.
 export function settled(
     ref: Pick<Reference, "state" | "checkedAt">,
     now: number,
-    closedMs: number,
+    rarelyMs: number,
 ) {
     if (ref.state === "merged") return true;
-    if (ref.state !== "closed" || !ref.checkedAt) return false;
-    return now - Date.parse(ref.checkedAt) < closedMs;
+    if (!ref.state || ref.state === "open" || ref.state === "draft" || !ref.checkedAt) return false;
+    return now - Date.parse(ref.checkedAt) < rarelyMs;
 }

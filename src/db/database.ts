@@ -204,7 +204,10 @@ export interface Dispatch {
 export type Workspace = "worktree" | "checkout" | "branch";
 
 export type RefKind = "pr" | "issue";
-export type RefState = "open" | "draft" | "merged" | "closed";
+// `closed` is a pull request closed without merging, or an issue closed as done; `not_planned` an
+// issue closed as not planned (the opposite outcome, kept apart). `missing` is GitHub's answer
+// that the repository has no such number: never stored over a pull request's known state.
+export type RefState = "open" | "draft" | "merged" | "closed" | "not_planned" | "missing";
 export type RefChecks = "passing" | "failing" | "pending" | "none";
 export type RefReview = "approved" | "changes_requested" | "review_required" | "none";
 export type RefMerge = "clean" | "conflicting" | "blocked" | "behind" | "unknown";

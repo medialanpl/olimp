@@ -423,6 +423,9 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
             } catch (error) {
                 log += `\n\n---\nOLIMP: the pull request's labels were not added: ${message(error)}`;
             }
+        // A pull request just opened is read at once, so its chip does not wait for the
+        // background read; whatever fails here, that read comes within a minute.
+        if (prUrl && prUrl !== existing) await readPull(store, cfg, prUrl).catch(() => {});
         await store.update(task.id, { status: "done", prUrl, log, ...lines });
         status = "done";
     } catch (error) {

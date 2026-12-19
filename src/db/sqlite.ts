@@ -1463,6 +1463,15 @@ export class SqliteDatabase {
                 const key = refKey(read.github, read.number);
                 const row = get.get(key) as Row | undefined;
                 const before = row ? toRef(row) : null;
+                // A pull request cannot be deleted: one GitHub no longer finds was moved or its
+                // repository closed to OLIMP, and what was known of it stays. An issue can be.
+                if (
+                    read.state === "missing" &&
+                    before?.kind === "pr" &&
+                    before.state &&
+                    before.state !== "missing"
+                )
+                    continue;
                 const keep = <K extends "checks" | "review" | "merge" | "mergedAt">(field: K) =>
                     read[field] === undefined ? (before?.[field] ?? null) : (read[field] ?? null);
                 const next: Reference = {

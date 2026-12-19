@@ -132,7 +132,8 @@ test("a task's thread tells the state of its newest pull request on GitHub", asy
         state: "open",
         title: "",
         checks: "none",
-        review: "none",
+        // No decision may still hide a requested reviewer: the background read tells.
+        review: null,
         merge: "clean",
         mergedAt: null,
         stale: false,
@@ -158,7 +159,9 @@ test("a task's thread tells the state of its newest pull request on GitHub", asy
         assert.equal(draft.json.state, "draft");
         assert.equal(draft.json.title, "Fix it");
         assert.equal(draft.json.checks, "pending");
-        assert.equal(draft.json.review, "changes_requested");
+        // "Changes requested" may already be answered: only the background read tells, so the
+        // stored review stays.
+        assert.equal(draft.json.review, null);
         assert.equal(draft.json.merge, "conflicting");
         writeFileSync(view, '{"state":"MERGED","mergedAt":"2026-12-10T10:00:00Z"}');
         const merged = await call("GET", `/api/tasks/${first.id}/pull-request`);

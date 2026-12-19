@@ -10,14 +10,19 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createApi } from "../src/api.ts";
 import { type BusEvent, EventBus, publishing } from "../src/bus.ts";
 import { loadConfig } from "../src/config.ts";
+import { issueReadOf, prReadOf } from "../src/github.ts";
 import { createMcpServer } from "../src/mcp.ts";
 import {
     CLOSED_REFRESH_MS,
     parseRefs,
     RateLimited,
+    REFRESH_MAX_MS,
+    RepoUnavailable,
     refreshReferences,
     refsQuery,
+    reviewOfSignals,
 } from "../src/references.ts";
+import { settled } from "../src/refs.ts";
 import type { RefRead, Task, WorkflowRun } from "../src/store.ts";
 import { parseDefinition } from "../src/workflows.ts";
 import { chain, openStore, script, step } from "./fixtures.ts";
@@ -53,7 +58,9 @@ test("GitHub's answer becomes the state of each pull request and issue it found"
     ] as const;
     const query = refsQuery([...refs]);
     assert.match(query, /n7: pullRequest\(number: 7\)/);
-    assert.match(query, /n3: issue\(number: 3\)/);
+    assert.match(query, /n3: issueOrPullRequest\(number: 3\) \{ __typename \.\.\. on Issue/);
+    // A team's fields would need a scope a token may lack.
+    assert.doesNotMatch(query, /on Team/);
     assert.match(query, /repository\(owner: \$owner, name: \$name\)/);
     const answer = {
         data: {
@@ -134,8 +141,9 @@ test("GitHub's answer becomes the state of each pull request and issue it found"
             title: "Login fails",
         },
     ]);
-    assert.deepEqual(parseRefs("acme/demo", [...refs], { errors: [] }), []);
-    assert.deepEqual(parseRefs("acme/demo", [...refs], null), []);
+    // No repository in the answer: deleted, renamed or out of reach, told apart from a number.
+    assert.throws(() => parseRefs("acme/demo", [...refs], { errors: [] }), RepoUnavailable);
+    assert.throws(() => parseRefs("acme/demo", [...refs], null), RepoUnavailable);
 });
 
 // A gh that answers `api graphql` for each repository from a file, logs which repository and
@@ -186,6 +194,7 @@ async function setup() {
 }
 
 const issue = (number: number, state = "OPEN") => ({
+    __typename: "Issue",
     number,
     title: `Issue ${number}`,
     url: `https://github.com/acme/demo/issues/${number}`,
@@ -427,4 +436,217 @@ test("tasks and runs carry their references through the API and MCP, and the eve
         await client.close();
         await mcp.close();
     }
+});
+
+test("the review tells whose move it is, not only GitHub's decision", () => {
+    const asked = "2026-12-19T09:00:00Z";
+    const reviewed = "2026-12-19T10:00:00Z";
+    const after = "2026-12-19T11:00:00Z";
+    const changes = {
+        decision: "CHANGES_REQUESTED",
+        changesRequestedAt: reviewed,
+        changesRequestedBy: "ana",
+    };
+    // Nothing answered the review: still the author's move.
+    assert.equal(
+        reviewOfSignals({ ...changes, headAt: asked, headParents: 1 }),
+        "changes_requested",
+    );
+    // Work pushed after it, or the reviewer asked again after it: the reviewer's move.
+    assert.equal(reviewOfSignals({ ...changes, headAt: after, headParents: 1 }), "review_required");
+    assert.equal(
+        reviewOfSignals({
+            ...changes,
+            requested: ["ana"],
+            requests: [{ who: "ana", at: after }],
+        }),
+        "review_required",
+    );
+    // A request made before the review, for someone no longer asked, or for another reviewer
+    // answers nothing.
+    assert.equal(
+        reviewOfSignals({ ...changes, requested: ["ana"], requests: [{ who: "ana", at: asked }] }),
+        "changes_requested",
+    );
+    assert.equal(
+        reviewOfSignals({ ...changes, requested: [], requests: [{ who: "ana", at: after }] }),
+        "changes_requested",
+    );
+    assert.equal(
+        reviewOfSignals({ ...changes, requested: ["bob"], requests: [{ who: "bob", at: after }] }),
+        "changes_requested",
+    );
+    // A head that only merged the base in: the commit below it decides.
+    assert.equal(
+        reviewOfSignals({ ...changes, headAt: after, headParents: 2, firstParentAt: asked }),
+        "changes_requested",
+    );
+    assert.equal(
+        reviewOfSignals({ ...changes, headAt: after, headParents: 2, firstParentAt: after }),
+        "review_required",
+    );
+    // Missing dates keep the request standing.
+    assert.equal(
+        reviewOfSignals({ decision: "CHANGES_REQUESTED", headAt: after }),
+        "changes_requested",
+    );
+    // An approval is final; with no review rule a requested reviewer is still awaited.
+    assert.equal(
+        reviewOfSignals({ decision: "APPROVED", requested: ["ana"], headAt: after }),
+        "approved",
+    );
+    assert.equal(reviewOfSignals({ decision: null, requestedCount: 1 }), "review_required");
+    assert.equal(reviewOfSignals({ decision: null }), "none");
+});
+
+test("a number GitHub does not know is missing, an issue closed as not planned keeps its reason", () => {
+    const refs = [
+        { kind: "pr", number: 7 },
+        { kind: "issue", number: 3 },
+        { kind: "issue", number: 4 },
+        { kind: "issue", number: 5 },
+        { kind: "pr", number: 8 },
+        { kind: "issue", number: 6 },
+    ] as const;
+    const reads = parseRefs("acme/demo", [...refs], {
+        data: {
+            repository: {
+                n7: pr({
+                    reviewDecision: "CHANGES_REQUESTED",
+                    reviews: {
+                        nodes: [{ submittedAt: "2026-12-19T10:00:00Z", author: { login: "ana" } }],
+                    },
+                    reviewRequests: {
+                        totalCount: 1,
+                        nodes: [{ requestedReviewer: { login: "ana" } }],
+                    },
+                    timelineItems: {
+                        nodes: [
+                            {
+                                createdAt: "2026-12-19T11:00:00Z",
+                                requestedReviewer: { login: "ana" },
+                            },
+                        ],
+                    },
+                }),
+                // A team asked, in a repository without a review rule: counted, not named.
+                n8: pr({
+                    number: 8,
+                    url: "https://github.com/acme/demo/pull/8",
+                    reviewRequests: { totalCount: 1, nodes: [{ requestedReviewer: {} }] },
+                }),
+                // An issue reference whose number is a pull request: left out, not missing.
+                n6: { __typename: "PullRequest" },
+                n3: { ...issue(3, "CLOSED"), stateReason: "NOT_PLANNED" },
+                n4: null,
+                n5: null,
+            },
+        },
+        // Only a NOT_FOUND answer says the number is not there; another error says nothing.
+        errors: [
+            { type: "NOT_FOUND", path: ["repository", "n4"], message: "Could not resolve" },
+            { type: "FORBIDDEN", path: ["repository", "n5"], message: "No access" },
+        ],
+    });
+    assert.deepEqual(
+        reads.map((read) => [read.number, read.state, read.review ?? null]),
+        [
+            [7, "open", "review_required"],
+            [3, "not_planned", null],
+            [4, "missing", null],
+            [8, "open", "review_required"],
+        ],
+    );
+    // The same reason through gh: closed as completed stays closed.
+    assert.equal(
+        issueReadOf({ ...issue(3, "CLOSED"), stateReason: "NOT_PLANNED" }, issue(3).url)?.state,
+        "not_planned",
+    );
+    assert.equal(
+        issueReadOf({ ...issue(3, "CLOSED"), stateReason: "COMPLETED" }, issue(3).url)?.state,
+        "closed",
+    );
+    // gh tells only GitHub's decision: an approval is taken, "changes requested" left to the
+    // background read, which knows whether the author answered.
+    const url = "https://github.com/acme/demo/pull/7";
+    assert.equal(prReadOf({ state: "OPEN", reviewDecision: "APPROVED" }, url)?.review, "approved");
+    assert.equal(
+        prReadOf({ state: "OPEN", reviewDecision: "CHANGES_REQUESTED" }, url)?.review,
+        undefined,
+    );
+    // Missing and not planned are settled like closed: read again now and then, not every minute.
+    const now = Date.parse("2026-12-19T12:00:00Z");
+    const ref = (state: string) =>
+        ({ state, checkedAt: "2026-12-19T11:59:00Z" }) as unknown as Parameters<typeof settled>[0];
+    assert.equal(settled(ref("not_planned"), now, CLOSED_REFRESH_MS), true);
+    assert.equal(settled(ref("missing"), now, CLOSED_REFRESH_MS), true);
+    assert.equal(settled(ref("open"), now, CLOSED_REFRESH_MS), false);
+    assert.equal(settled(ref("missing"), now + CLOSED_REFRESH_MS, CLOSED_REFRESH_MS), false);
+});
+
+test("a repository GitHub does not answer for waits longer each time, and a known pull request never turns missing", async () => {
+    const { store, cfg, answer, calls, dir } = await setup();
+    let clock = Date.parse("2026-12-19T10:00:00.000Z");
+    const opened = await store.createTask({ repo: "demo", title: "Fix", body: "" });
+    await store.update(opened.id, { prUrl: "https://github.com/acme/demo/pull/7" });
+    const fromIssue = await store.createIssueTask({
+        repo: "demo",
+        title: "Bug",
+        body: "",
+        issue: 3,
+    });
+    assert.ok(fromIssue);
+    answer("acme/demo", { n7: pr(), n3: issue(3) });
+    await refreshReferences(store, cfg, clock);
+    calls();
+
+    // Deleted, renamed or out of reach: no repository in the answer.
+    const gone = JSON.stringify({
+        data: { repository: null },
+        errors: [{ type: "NOT_FOUND", path: ["repository"], message: "Could not resolve" }],
+    });
+    writeFileSync(join(dir, "answer-acme_demo.json"), gone);
+    const pauses = new Map();
+    clock += 60_000;
+    const failedAt = clock;
+    const failed = await refreshReferences(store, cfg, failedAt, pauses);
+    assert.deepEqual(failed.changed, []);
+    assert.deepEqual(calls(), ["acme_demo n7 n3"]);
+    assert.equal(((await store.task(opened.id)) as Task).refs.pr?.state, "open");
+    // The next minute it is not asked; after its pause it is, and a second failure waits longer.
+    const first = pauses.get("acme/demo")?.until as number;
+    clock += 60_000;
+    await refreshReferences(store, cfg, clock, pauses);
+    assert.deepEqual(calls(), []);
+    clock = first;
+    await refreshReferences(store, cfg, clock, pauses);
+    assert.deepEqual(calls(), ["acme_demo n7 n3"]);
+    assert.ok((pauses.get("acme/demo")?.until as number) - clock > first - failedAt);
+    // Back again: read at once after the pause, and the pause is forgotten.
+    clock += REFRESH_MAX_MS;
+    answer("acme/demo", { n7: pr({ title: "Fix it" }), n3: issue(3) });
+    await refreshReferences(store, cfg, clock, pauses);
+    assert.equal(((await store.task(opened.id)) as Task).refs.pr?.title, "Fix it");
+    assert.equal(pauses.size, 0);
+    calls();
+
+    // GitHub no longer knows the numbers: an issue says so, a pull request keeps its state.
+    writeFileSync(
+        join(dir, "answer-acme_demo.json"),
+        JSON.stringify({
+            data: { repository: { n7: null, n3: null } },
+            errors: [
+                { type: "NOT_FOUND", path: ["repository", "n7"] },
+                { type: "NOT_FOUND", path: ["repository", "n3"] },
+            ],
+        }),
+    );
+    clock += 60_000;
+    const lost = await refreshReferences(store, cfg, clock, pauses);
+    assert.deepEqual(
+        lost.changed.map((ref) => [ref.number, ref.state]),
+        [[3, "missing"]],
+    );
+    assert.equal(((await store.task(opened.id)) as Task).refs.pr?.state, "open");
+    assert.equal(((await store.task(fromIssue.id)) as Task).refs.issue?.state, "missing");
 });

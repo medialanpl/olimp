@@ -173,7 +173,15 @@ function Logo() {
     );
 }
 
-function RecentTask({ task, pinned, close }: { task: Task; pinned: boolean; close: () => void }) {
+function RecentTask({
+    task,
+    pinned,
+    close,
+}: {
+    task: Task & { earlierPrs?: Reference[] };
+    pinned: boolean;
+    close: () => void;
+}) {
     const t = useTranslations("web");
     const { pathname } = useLocation();
     const pin = usePin();
@@ -203,11 +211,18 @@ function RecentTask({ task, pinned, close }: { task: Task; pinned: boolean; clos
                             )}
                             <span className="truncate">{task.title}</span>
                             {(task.refs.pr ?? task.refs.issue) ? (
-                                <RefChip
-                                    plain
-                                    reference={(task.refs.pr ?? task.refs.issue) as Reference}
-                                    className="ml-auto h-4 px-1 text-[0.7rem]"
-                                />
+                                <span className="ml-auto flex shrink-0 items-center gap-0.5">
+                                    <RefChip
+                                        plain
+                                        reference={(task.refs.pr ?? task.refs.issue) as Reference}
+                                        className="h-4 px-1 text-[0.7rem]"
+                                    />
+                                    {task.refs.pr && !!task.earlierPrs?.length && (
+                                        <span className="text-[0.7rem] text-muted-foreground tabular-nums">
+                                            {t("ref.more", { count: task.earlierPrs.length })}
+                                        </span>
+                                    )}
+                                </span>
                             ) : (
                                 task.prUrl && (
                                     <span className="ml-auto flex shrink-0 items-center gap-0.5 font-mono text-[0.7rem] text-info">
@@ -227,6 +242,12 @@ function RecentTask({ task, pinned, close }: { task: Task; pinned: boolean; clos
                             <RefSummary
                                 reference={(task.refs.pr ?? task.refs.issue) as Reference}
                             />
+                            {task.refs.pr && !!task.earlierPrs?.length && (
+                                <p className="mt-1 opacity-80">
+                                    {t("ref.moreLabel", { count: task.earlierPrs.length })}:{" "}
+                                    {task.earlierPrs.map((ref) => `#${ref.number}`).join(", ")}
+                                </p>
+                            )}
                         </div>
                     )}
                 </TooltipContent>

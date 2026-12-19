@@ -375,7 +375,7 @@
     "web": {
         "ref": {
             "notChecked": "Not checked",
-            "neverChecked": "Not checked yet: OLIMP reads it within a minute",
+            "neverChecked": "Not read from GitHub yet",
             "checked": "Checked {when}",
             "kind": {
                 "pr": "Pull request #{number}",
@@ -386,13 +386,17 @@
                     "open": "Open",
                     "draft": "Draft",
                     "merged": "Merged",
-                    "closed": "Closed"
+                    "closed": "Closed",
+                    "not_planned": "Closed",
+                    "missing": "Not found"
                 },
                 "issue": {
                     "open": "Open",
                     "draft": "Open",
                     "merged": "Closed",
-                    "closed": "Closed"
+                    "closed": "Closed",
+                    "not_planned": "Not planned",
+                    "missing": "Not found"
                 }
             },
             "checks": {
@@ -413,7 +417,11 @@
                 "blocked": "Merging blocked",
                 "behind": "Behind the base branch",
                 "unknown": "Mergeability unknown"
-            }
+            },
+            "stale": "Last read {when}: no newer state from GitHub since",
+            "missing": "GitHub has no such number in {repo}",
+            "more": "+{count}",
+            "moreLabel": "{count, plural, one {# earlier pull request} other {# earlier pull requests}} of this thread"
         },
         "nav": {
             "tasks": "Tasks",

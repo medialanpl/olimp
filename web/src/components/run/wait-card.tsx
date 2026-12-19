@@ -14,6 +14,7 @@ import { useTranslations } from "use-intl";
 import { CATEGORY_TONE, toneOf } from "@/components/flow/graph";
 import { ChoiceCards, JobMarkdown } from "@/components/job-markdown";
 import { FormError } from "@/components/page";
+import { RefChip } from "@/components/ref-chip";
 import { ChildLink } from "@/components/run/steps";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -198,7 +199,11 @@ export function WaitCard({ run, wait }: { run: WorkflowRun; wait: RunWait }) {
                 </>
             ) : wait.kind === "ci" ? (
                 <>
-                    {run.prUrl ? (
+                    {run.refs.pr ? (
+                        <div>
+                            <RefChip reference={run.refs.pr} label />
+                        </div>
+                    ) : run.prUrl ? (
                         <a
                             href={run.prUrl}
                             target="_blank"
