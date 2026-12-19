@@ -333,8 +333,8 @@ export async function projectSecrets(
 // without hiding anything secret.
 const MASKED_LINE_MIN = 4;
 
-// The value of a `KEY=VALUE` line of an .env file: what a program that loaded the file prints.
-const ENV_LINE = /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*(.*)$/;
+// A `KEY=VALUE` line of an .env file (dotenv also takes `KEY: VALUE`), its value still raw.
+const ENV_LINE = /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*(?:\s*=|:\s)\s*(.*)$/;
 // A value an .env holds as a setting, not a secret: masking it would hide every `true` or `3000`
 // of an output and change what a workflow's `if` on it decides. Only short numbers (a port, a
 // limit, a timeout): a longer one may be a PIN or an account number.
@@ -346,40 +346,72 @@ const isPlain = (value: string) =>
     PLAIN_WORD.test(value) ||
     (PLAIN_NUMBER.test(value) && value.replace(/\D/g, "").length <= PLAIN_DIGITS_MAX);
 
-// Where a double-quoted value that starts at 0 ends: its first quote not escaped by `\`.
-function closingQuote(raw: string): number {
-    for (let i = 1; i < raw.length; i++) {
-        if (raw[i] === "\\") i++;
-        else if (raw[i] === '"') return i;
-    }
-    return -1;
+const QUOTES = `"'\``;
+const expandNewlines = (value: string) => value.replace(/\\n/g, "\n").replace(/\\r/g, "\r");
+
+// `node --env-file`: a quoted value ends at the first same quote (or, never closed, runs on to
+// the next lines), `\n` turns into a new line between double quotes; an unquoted one ends at the
+// first `#`.
+function nodeValue(raw: string): string {
+    const quote = raw[0] ?? "";
+    if (!QUOTES.includes(quote)) return raw.split("#", 1)[0]?.trim() ?? "";
+    const end = raw.indexOf(quote, 1);
+    const value = end === -1 ? raw.slice(1) : raw.slice(1, end);
+    return quote === '"' ? expandNewlines(value) : value;
 }
 
-// What a program that loaded the `KEY=VALUE` line of an .env file may print of its value. A
-// quoted value ends at its closing quote (or, never closed, runs on to the next lines); an
-// unquoted one at a comment, a `#` after a space or a tab. A double-quoted one is also what
-// dotenv and `node --env-file` make of it, `\n` turned into a new line (a private key on one
-// line), whole and line by line.
+// dotenv from npm: a quoted value ends at the first same quote not after a `\` and keeps the `\`;
+// `\n` and `\r` turn into new lines between double quotes; anything else, an unclosed quote too,
+// ends at the first `#`.
+function dotenvValue(raw: string): string {
+    const quote = raw[0] ?? "";
+    if (QUOTES.includes(quote))
+        for (let i = 1; i < raw.length; i++) {
+            if (raw[i] === "\\" && raw[i + 1] === quote) i++;
+            else if (raw[i] === quote) {
+                const value = raw.slice(1, i);
+                return quote === '"' ? expandNewlines(value) : value;
+            }
+        }
+    return raw.split("#", 1)[0]?.trim() ?? "";
+}
+
+// The shell (`set -a; . ./.env`): one word, its quotes removed, up to an unquoted blank; `\`
+// escapes the next character outside quotes and `"`, `\`, `$` and a backtick inside double ones.
+// A backtick runs a command, whose output no one can know: that word gives nothing.
+function shellValue(raw: string): string {
+    let value = "";
+    let quote = "";
+    for (let i = 0; i < raw.length; i++) {
+        const c = raw[i] as string;
+        if (quote === "'") {
+            if (c === "'") quote = "";
+            else value += c;
+        } else if (c === "`") return "";
+        else if (quote === '"') {
+            if (c === '"') quote = "";
+            else if (c === "\\" && '"\\$`'.includes(raw[i + 1] ?? "x")) value += raw[++i];
+            else value += c;
+        } else if (c === " " || c === "\t") break;
+        else if (c === "'" || c === '"') quote = c;
+        else if (c === "\\") value += raw[++i] ?? "";
+        else value += c;
+    }
+    return value;
+}
+
+// What the programs that load an .env (the shell, dotenv and `node --env-file`) may make of the
+// value of its `KEY=VALUE` line, each whole and line by line: a program that loaded the file
+// prints only that, and a secret's value is masked however it was read.
 function envValues(line: string): string[] {
     const raw = ENV_LINE.exec(line)?.[1]?.trim();
     if (!raw) return [];
-    const values: string[] = [];
-    if (raw[0] === '"') {
-        const end = closingQuote(raw);
-        const value = end === -1 ? raw.slice(1) : raw.slice(1, end);
-        values.push(value);
-        const expanded = value.replace(/\\(["nr])/g, (_, c: string) =>
-            c === "n" ? "\n" : c === "r" ? "\r" : c,
-        );
-        if (expanded !== value) {
-            values.push(expanded);
-            for (const part of expanded.split(/\r?\n/)) values.push(part.trim());
-        }
-    } else if (raw[0] === "'") {
-        const end = raw.indexOf("'", 1);
-        values.push(end === -1 ? raw.slice(1) : raw.slice(1, end));
-    } else values.push(raw.split(/[ \t]#/, 1)[0]?.trim() ?? "");
-    return values.filter((value) => value && !isPlain(value));
+    const values = new Set<string>();
+    for (const value of [nodeValue(raw), dotenvValue(raw), shellValue(raw)]) {
+        values.add(value.trim());
+        for (const part of value.split(/\r?\n/)) values.add(part.trim());
+    }
+    return [...values].filter((value) => value && !isPlain(value));
 }
 
 // `text` with every secret value replaced by ***: each whole value, each line of a multi-line one

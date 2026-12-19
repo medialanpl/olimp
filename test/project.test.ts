@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
     mkdirSync,
     mkdtempSync,
@@ -365,6 +366,71 @@ test("secret values are masked in a text, whole, line by line and by an .env lin
     const escaped = String.raw`PASS="say \"s3cr3t-q\" # not a comment" # c`;
     assert.equal(maskSecrets('say "s3cr3t-q" # not a comment.', [escaped]), "***.");
     assert.equal(maskSecrets(String.raw`say \"s3cr3t-q\" # not a comment.`, [escaped]), "***.");
+});
+
+// Every .env line the reviews of masking found a leak in, with what dotenv from npm makes of its
+// value (dotenv is no dependency here; its rules are in the notes of src/project.ts).
+// `node --env-file` and the shell are asked for real.
+const ENV_CASES: { line: string; dotenv: string; dotenvOnly?: boolean }[] = [
+    { line: "A=s3cr3t-pass # prod", dotenv: "s3cr3t-pass" },
+    { line: "A2=s3cr3t-tab\t# prod", dotenv: "s3cr3t-tab" },
+    { line: 'B="quoted-pass" # c', dotenv: "quoted-pass" },
+    { line: "C='single-pass' # c", dotenv: "single-pass" },
+    { line: "D=`back-pass` # c", dotenv: "back-pass" },
+    { line: "E=pass#w0rd-s3cr3t", dotenv: "pass" },
+    { line: "F=s3cr3t #w0rd", dotenv: "s3cr3t" },
+    {
+        line: String.raw`G="say \"s3cr3t-q\" inner" # c`,
+        dotenv: String.raw`say \"s3cr3t-q\" inner`,
+    },
+    { line: String.raw`H='say \'s3cr3t-s\' inner'`, dotenv: String.raw`say \'s3cr3t-s\' inner` },
+    {
+        line: String.raw`KEY="-----BEGIN KEY-----\nMIIE-s3cr3t-body\n-----END KEY-----"`,
+        dotenv: "-----BEGIN KEY-----\nMIIE-s3cr3t-body\n-----END KEY-----",
+    },
+    { line: String.raw`RAW='raw\nsingle-s3cr3t'`, dotenv: String.raw`raw\nsingle-s3cr3t` },
+    { line: "DB_PIN=84736251", dotenv: "84736251" },
+    { line: "export EXPORTED=exported-v4l", dotenv: "exported-v4l" },
+    { line: 'MIXED=x"s3cr3t"z', dotenv: 'x"s3cr3t"z' },
+    // Only dotenv takes `KEY: VALUE`.
+    { line: "COLON: colon-v4lue", dotenv: "colon-v4lue", dotenvOnly: true },
+];
+// Settings beside the secrets: no program's reading of them is masked.
+const ENV_SETTINGS = ["DEBUG=true # c", "CACHE='FALSE'", "PORT=65535", "RATIO=-0.75"];
+
+// What `node --env-file` and the shell (`set -a; . ./.env`) read from a one-line .env.
+function loaded(line: string) {
+    const dir = mkdtempSync(join(root, "env-"));
+    const name = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)/.exec(line)?.[1] ?? "";
+    writeFileSync(join(dir, ".env"), `${line}\n`);
+    const read = (command: string, args: string[]) => {
+        const done = spawnSync(command, args, { cwd: dir, encoding: "utf8" });
+        return done.status === 0 ? done.stdout : "";
+    };
+    const print = `process.stdout.write(process.env.${name} ?? "")`;
+    return {
+        node: read(process.execPath, ["--env-file=.env", "-e", print]),
+        shell: read("sh", ["-c", `set -a; . ./.env 2>/dev/null; printf '%s' "$${name}"`]),
+    };
+}
+
+test("a value of an .env secret is masked however the shell, dotenv or node --env-file read it", () => {
+    for (const { line, dotenv, dotenvOnly } of ENV_CASES) {
+        const read = { ...loaded(line), dotenv };
+        if (!dotenvOnly)
+            assert.notEqual(read.node + read.shell, "", `${line}: neither node nor sh read it`);
+        for (const [by, value] of Object.entries(read)) {
+            const masked = maskSecrets(`<${value}>`, [line]);
+            for (const part of value.split(/\r?\n/).map((p) => p.trim()))
+                if (part.length >= 4)
+                    assert.equal(masked.includes(part), false, `${line} read by ${by}: ${masked}`);
+        }
+    }
+    for (const line of ENV_SETTINGS) {
+        const read = loaded(line);
+        for (const value of [read.node, read.shell].filter(Boolean))
+            assert.equal(maskSecrets(`<${value}>`, [line]), `<${value}>`, line);
+    }
 });
 
 test("webhooks keep their address sealed and post a job's end in their format", async () => {

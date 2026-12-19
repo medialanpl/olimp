@@ -351,11 +351,15 @@ Instructions, Tasks, Agent config and Worktrees.
   `OLIMP_PROJECT_PATH`, `OLIMP_WORKTREE_PATH`, `OLIMP_JOB_ID` and `OLIMP_BRANCH` and the project's
   secrets by name, and `bash -n` checks each one when saved. The output a failing script leaves
   in the job's error, the log and the API has every secret value masked as `***`: whole, each
-  line of a multi-line one and the value of each `KEY=VALUE` line (`export`, quotes and a
-  trailing ` # comment` left out), so what an app that loaded the file prints is masked too. A
-  double-quoted value is also masked as dotenv and `node --env-file` load it, its `\n` turned
-  into new lines (a private key on one line), whole and line by line; a `\"` in it does not end
-  it. A value or a part shorter than 4 characters stays. A value of a `KEY=VALUE` line that is
+  line of a multi-line one and the value of each `KEY=VALUE` line as each of three ways of
+  loading the file reads it: the shell (`set -a; . ./.env`), dotenv from npm and
+  `node --env-file`. Each reading is masked whole and line by line, so what an app that loaded
+  the file prints is masked however it loaded it. They differ in quotes (`"`, `'` and a backtick,
+  which the shell runs as a command), in where a comment starts (a `#` after a space for the
+  shell, any `#` for the other two), in where a value with `\"` ends and in `\n` between double
+  quotes (a new line for dotenv and node, so a private key saved on one line is masked as they
+  load it). A program that reads the file in yet another way may print what no mask matches. A
+  value or a part shorter than 4 characters stays. A value of a `KEY=VALUE` line that is
   `true`, `false`, `null`, `yes`, `no`, `on` or `off` (in any case) or a number of at most five
   digits (a port, a limit, a timeout) stays too: it is no secret, and masking it would change what
   an `if` on a check's output decides. A longer number, such as a PIN, is masked. Every other
