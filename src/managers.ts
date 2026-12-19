@@ -91,6 +91,10 @@ const managerServers = (cfg: Config, id: string): Servers => ({
     },
 });
 
+// Only an admin merges in OLIMP, so only an admin's manager proposes merges (null: no accounts).
+// Turning an automation on asks for no role, so every manager may propose that.
+export const ownerMerges = (owner: User | null) => !owner || owner.role === "admin";
+
 export const accessOf = (manager: Manager, repo: string): ManagerAccess | null =>
     manager.projects.find((p) => p.repo === repo)?.access ?? null;
 
@@ -236,11 +240,10 @@ async function chatTurn(store: Store, cfg: Config, manager: Manager, runtime: Ru
     const text = await chatText(store, taken);
     const result = await turn(store, cfg, manager, runtime, "chat", text, taken);
     if (runtime.deleted) return;
+    if (!result.ok) await requeueEvents(store, taken);
     if (result.stopped) await notice(store, manager.id, "stopped");
-    else if (!result.ok) {
-        await requeueEvents(store, taken);
-        await notice(store, manager.id, "failed", result.error ?? "");
-    } else await reply(store, manager.id, result, false);
+    else if (!result.ok) await notice(store, manager.id, "failed", result.error ?? "");
+    else await reply(store, manager.id, result);
 }
 
 // A look at the projects: the cards that went stale close, then the Now items of every project
@@ -274,12 +277,12 @@ async function look(
         (await openWork(store, manager));
     const result = await turn(store, cfg, manager, runtime, "check", text, events);
     if (runtime.deleted) return;
+    if (!result.ok) await requeueEvents(store, events);
     if (result.stopped) {
         await notice(store, manager.id, "stopped");
         return;
     }
     if (!result.ok) {
-        await requeueEvents(store, events);
         const failures = manager.failures + 1;
         await store.saveManagerState(manager.id, {
             failures,
@@ -294,12 +297,12 @@ async function look(
         failures: 0,
         nextCheckAt: nextCheck(manager, 0),
     });
-    const posted = await reply(store, manager.id, result, true);
+    const posted = await reply(store, manager.id, result);
     if (!posted && forced) await notice(store, manager.id, "quiet");
 }
 
-// What OLIMP told the manager in a turn that failed is told again in the next one. The person's
-// own messages are not retried: the failure notice asks them to write again.
+// What OLIMP told the manager in a turn that failed or was stopped is told again in the next one.
+// The person's own messages are not retried: the notice asks them to write again.
 const requeueEvents = (store: Store, taken: ManagerMessage[]) =>
     store.requeueManagerMessages(taken.filter((m) => m.role === "event").map((m) => m.id));
 
@@ -310,30 +313,22 @@ const notice = (
     text = "",
 ) => store.addManagerMessage(manager, { role: "notice", notice: kind, text });
 
-export const isQuiet = (answer: string) =>
-    !answer.trim() ||
+// The answer without the quiet marker's lines; empty when the manager chose to say nothing.
+export const withoutQuiet = (answer: string) =>
     answer
-        .trim()
         .split("\n")
-        .some((line) => line.trim() === QUIET_MARKER);
+        .filter((line) => line.trim() !== QUIET_MARKER)
+        .join("\n")
+        .trim();
 
-// Posts the agent's answer; a quiet one posts nothing. True when something was posted.
-async function reply(
-    store: Store,
-    manager: string,
-    result: TurnResult,
-    look: boolean,
-): Promise<boolean> {
-    const text = look
-        ? result.answer
-        : result.answer
-              .split("\n")
-              .filter((line) => line.trim() !== QUIET_MARKER)
-              .join("\n");
-    if (look ? isQuiet(text) : !text.trim()) return false;
+// Posts the agent's answer without the quiet marker; an answer that is only the marker posts
+// nothing. True when something was posted.
+async function reply(store: Store, manager: string, result: TurnResult): Promise<boolean> {
+    const text = withoutQuiet(result.answer);
+    if (!text) return false;
     await store.addManagerMessage(manager, {
         role: "manager",
-        text: text.trim(),
+        text,
         costUsd: result.usage.costUsd,
         inputTokens: result.usage.inputTokens,
         outputTokens: result.usage.outputTokens,
@@ -356,7 +351,11 @@ async function turn(
 ): Promise<TurnResult> {
     const controller = new AbortController();
     runtime.controller = controller;
-    await store.setManagerTurn(manager.id, kind);
+    await store.setManagerTurn(
+        manager.id,
+        kind,
+        own.map((m) => m.id),
+    );
     try {
         const owner = manager.author ? ((await store.user(manager.author)) ?? null) : null;
         const resume = manager.sessionId && resumes(manager.agent) ? manager.sessionId : null;
@@ -485,10 +484,16 @@ function preamble(manager: Manager, owner: User | null): string {
         "olimp_create_task or continue one with olimp_continue_task, in a project where you have " +
         "write access, and a coding agent does the work on its own branch and opens a pull " +
         "request. Say in the task what to do and how to check it, as you would to a colleague.\n" +
-        "- You never merge and never turn an automation on yourself. When a pull request is " +
-        "ready, propose its merge with olimp_propose_merge, naming the head commit you looked at; " +
-        `to turn an automation on, use olimp_propose_automation. ${who} approves or rejects the ` +
-        "card in the chat, and OLIMP tells you how it went.\n" +
+        (ownerMerges(owner)
+            ? "- You never merge and never turn an automation on yourself. When a pull request " +
+              "is ready, propose its merge with olimp_propose_merge, naming the head commit you " +
+              "looked at; to turn an automation on, use olimp_propose_automation. " +
+              `${who} approves or rejects the card in the chat, and OLIMP tells you how it went.\n`
+            : `- You never merge and never turn an automation on yourself. Only an admin merges ` +
+              `in OLIMP and ${who} is not one, so do not propose merges: when a pull request is ` +
+              `ready, say so in your answer or ask ${who} with olimp_ask_question. To turn an ` +
+              "automation on, use olimp_propose_automation; they approve or reject the card in " +
+              "the chat, and OLIMP tells you how it went.\n") +
         `- When ${who} has to choose, ask with olimp_ask_question (two to six options) rather ` +
         "than in prose; their answer starts a turn.\n" +
         "- olimp_manager_overview shows your projects with your access, your open cards and " +

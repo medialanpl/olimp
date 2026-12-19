@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -7,6 +15,7 @@ import { join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { LOGIN_FILES } from "../src/agents.ts";
 import { createApi } from "../src/api.ts";
 import { type Config, loadConfig } from "../src/config.ts";
 import {
@@ -19,7 +28,7 @@ import {
 import { createMcpServer } from "../src/mcp.ts";
 import { noSettings } from "../src/project.ts";
 import type { Manager, ManagerCard, Store } from "../src/store.ts";
-import { hashToken } from "../src/users.ts";
+import { hashToken, userHome } from "../src/users.ts";
 import { openStore, script } from "./fixtures.ts";
 
 const root = mkdtempSync(join(tmpdir(), "olimp-managers-"));
@@ -234,6 +243,12 @@ test("Stop ends the turn at work, and a message that waited still gets its turn"
     const s = await setup();
     s.plan([{ answer: "never", sleepMs: 20_000 }, { answer: "After the stop" }]);
     const manager = await s.create();
+    // OLIMP's word on a card rides with the turn; a stopped turn hands it to the next one.
+    await s.store.addManagerMessage(manager.id, {
+        role: "event",
+        text: "Card x was rejected.",
+        queued: true,
+    });
     await s.api("POST", `/api/managers/${manager.id}/messages`, { text: "Long one" });
     await until("the turn", async () => (await s.store.manager(manager.id))?.turn !== null);
     await until("the agent", () => s.calls().length === 1);
@@ -245,6 +260,7 @@ test("Stop ends the turn at work, and a message that waited still gets its turn"
     assert.deepEqual(
         messages.filter((m) => m.role !== "person").map((m) => [m.role, m.notice, m.text]),
         [
+            ["event", null, "Card x was rejected."],
             ["notice", "stopped", ""],
             ["manager", null, "After the stop"],
         ],
@@ -252,6 +268,46 @@ test("Stop ends the turn at work, and a message that waited still gets its turn"
     assert.deepEqual((await s.api("POST", `/api/managers/${manager.id}/stop`, {})).body, {
         stopped: false,
     });
+    const [first, second] = s.calls();
+    assert.match(prompt(first as string[]), /OLIMP: Card x was rejected\./);
+    assert.match(prompt(second as string[]), /OLIMP: Card x was rejected\.[\s\S]*Message:\nNext/);
+    assert.doesNotMatch(
+        prompt(second as string[]),
+        /Message:\nLong one/,
+        "the person's message is not retried",
+    );
+});
+
+test("a restart puts back OLIMP's events the interrupted turn took, not the person's messages", async () => {
+    const s = await setup();
+    const manager = await s.create();
+    const before = await s.store.addManagerMessage(manager.id, {
+        role: "event",
+        text: "Earlier, already told",
+        queued: true,
+    });
+    await s.store.takeManagerMessages(manager.id);
+    await s.store.addManagerMessage(manager.id, { role: "event", text: "Told now", queued: true });
+    await s.store.addManagerMessage(manager.id, { role: "person", text: "Hi", queued: true });
+    const taken = await s.store.takeManagerMessages(manager.id);
+    await s.store.setManagerTurn(
+        manager.id,
+        "chat",
+        taken.map((m) => m.id),
+    );
+    assert.deepEqual(await s.store.recoverManagers(), [manager.id]);
+    const messages = await chat(s.store, manager.id);
+    assert.deepEqual(
+        messages.map((m) => [m.text, m.status, m.notice]),
+        [
+            [before.text, "taken", null],
+            ["Told now", "queued", null],
+            ["Hi", "taken", null],
+            ["", null, "interrupted"],
+        ],
+    );
+    assert.equal((await s.store.manager(manager.id))?.turn, null);
+    assert.deepEqual(await s.store.recoverManagers(), []);
 });
 
 test("a session the CLI lost starts a new one told of the chat so far", async () => {
@@ -285,12 +341,12 @@ test("a session the CLI lost starts a new one told of the chat so far", async ()
     assert.equal((await s.store.manager(manager.id))?.sessionId, null);
 });
 
-test("a look calls the model only for new items; the quiet marker posts nothing; Check now forces it", async () => {
+test("a look calls the model only for new items; the quiet marker alone posts nothing; Check now forces it", async () => {
     const s = await setup();
     s.plan([
         { answer: QUIET_MARKER },
-        { answer: "Task Fix two failed: I will retry it." },
-        { answer: `Nothing new.\n${QUIET_MARKER}` },
+        { answer: `Task Fix two failed: I will retry it.\n${QUIET_MARKER}` },
+        { answer: ` ${QUIET_MARKER} \n` },
     ]);
     const failed = async (title: string) => {
         const task = await s.store.createTask({ repo: "demo", title, body: "" });
@@ -680,7 +736,8 @@ test("with accounts a manager is its owner's alone, and goes with the account", 
         headers: { "x-olimp-manager": "olimp_m_forged" },
     });
     assert.equal(forged.status, 401);
-    // A member's manager may propose a merge, but only an admin merges, as on the merge route.
+    // Only an admin merges: a member's manager is told not to propose merges and cannot, while
+    // turning an automation on, which a member may do, stays open to it.
     const bobs = await s.api(
         "POST",
         "/api/managers",
@@ -688,6 +745,57 @@ test("with accounts a manager is its owner's alone, and goes with the account", 
         bob.token,
     );
     s.pull(7, { headRefOid: SHA("a") });
+    const automation = await s.store.createAutomation({
+        name: "Nightly",
+        cron: "0 3 * * *",
+        repo: "demo",
+        title: "Nightly",
+        body: "",
+        agent: "claude",
+        skill: null,
+        integrations: [],
+        workflow: null,
+        enabled: false,
+    });
+    mkdirSync(join(userHome(s.cfg, bob.id), ".claude"), { recursive: true });
+    writeFileSync(join(userHome(s.cfg, bob.id), LOGIN_FILES.claude), "{}");
+    s.plan([
+        {
+            answer: "PR 7 is ready.",
+            calls: [
+                {
+                    method: "POST",
+                    path: "/api/manager/proposals",
+                    body: {
+                        kind: "merge",
+                        repo: "demo",
+                        number: 7,
+                        sha: SHA("a"),
+                        reason: "Ready",
+                    },
+                },
+                {
+                    method: "POST",
+                    path: "/api/manager/proposals",
+                    body: { kind: "automation", automation: automation.id, reason: "Useful" },
+                },
+            ],
+        },
+    ]);
+    await s.api("POST", `/api/managers/${bobs.body.id}/messages`, { text: "Go" }, bob.token);
+    await idle(bobs.body.id as string);
+    const [bobCalls] = s.results();
+    assert.deepEqual(
+        bobCalls?.map((r) => [r.status, r.body.code ?? null]),
+        [
+            [403, "manager.mergeNeedsAdmin"],
+            [201, null],
+        ],
+    );
+    const bobPrompt = prompt(s.calls()[0] as string[]);
+    assert.match(bobPrompt, /bob is not one, so do not propose merges/);
+    assert.doesNotMatch(bobPrompt, /propose its merge with olimp_propose_merge/);
+    // A card from before this rule still cannot be approved by a member.
     const proposed = await s.store.proposeManagerCard(bobs.body.id as string, {
         kind: "merge",
         repo: "demo",
@@ -720,7 +828,7 @@ test("with accounts a manager is its owner's alone, and goes with the account", 
     await s.store.addManagerMessage(old.id, { role: "person", text: "Hi", queued: true });
     wakeManager(s.store, s.cfg, old.id);
     await idle(old.id);
-    assert.equal(s.calls().length, 0);
+    assert.equal(s.calls().length, 1, "only Bob's manager ran");
     const annSees = (await s.api("GET", "/api/managers", undefined, ann.token)).body as unknown as {
         id: string;
     }[];

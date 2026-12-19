@@ -1925,11 +1925,23 @@ export class SqliteDatabase {
         this.db.prepare(`UPDATE managers SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
     }
 
-    // Marks a turn as running (a kind) or over (null).
-    async setManagerTurn(id: string, kind: ManagerTurnKind | null): Promise<void> {
+    // Marks a turn as running (a kind, with the ids of the messages it took) or over (null).
+    async setManagerTurn(
+        id: string,
+        kind: ManagerTurnKind | null,
+        messages: string[] = [],
+    ): Promise<void> {
         this.db
-            .prepare("UPDATE managers SET turn_kind = ?, turn_started_at = ? WHERE id = ?")
-            .run(kind, kind ? new Date().toISOString() : null, id);
+            .prepare(
+                "UPDATE managers SET turn_kind = ?, turn_started_at = ?, turn_messages = ? " +
+                    "WHERE id = ?",
+            )
+            .run(
+                kind,
+                kind ? new Date().toISOString() : null,
+                kind ? JSON.stringify(messages) : null,
+                id,
+            );
     }
 
     async addManagerMessage(manager: string, input: ManagerMessageInput): Promise<ManagerMessage> {
@@ -2017,20 +2029,33 @@ export class SqliteDatabase {
             .run(JSON.stringify(ids));
     }
 
-    // After a restart: turns that were running end with a notice, and cards OLIMP was carrying
-    // out are undecided again (a person's approval reads GitHub again). Returns those managers.
+    // After a restart: turns that were running end with a notice, OLIMP's events they took go back
+    // to the queue (the person's messages do not: the notice asks to send them again), and cards
+    // OLIMP was carrying out are undecided again (a person's approval reads GitHub again).
+    // Returns those managers.
     async recoverManagers(): Promise<string[]> {
         const now = new Date().toISOString();
         return this.transaction(() => {
             const rows = this.db
-                .prepare("SELECT id FROM managers WHERE turn_started_at IS NOT NULL")
+                .prepare("SELECT id, turn_messages FROM managers WHERE turn_started_at IS NOT NULL")
                 .all() as Row[];
+            const requeue = this.db.prepare(
+                "UPDATE manager_messages SET status = 'queued' WHERE manager = ? AND " +
+                    "role = 'event' AND status = 'taken' AND " +
+                    "id IN (SELECT value FROM json_each(?))",
+            );
+            for (const r of rows) requeue.run(r.id, r.turn_messages ?? "[]");
             const insert = this.db.prepare(
                 "INSERT INTO manager_messages (id, manager, role, text, notice, created_at) " +
                     "VALUES (?, ?, 'notice', '', 'interrupted', ?)",
             );
             for (const r of rows) insert.run(newId(), r.id, now);
-            this.db.prepare("UPDATE managers SET turn_kind = NULL, turn_started_at = NULL").run();
+            this.db
+                .prepare(
+                    "UPDATE managers SET turn_kind = NULL, turn_started_at = NULL, " +
+                        "turn_messages = NULL",
+                )
+                .run();
             this.db
                 .prepare(
                     "UPDATE manager_cards SET status = 'pending', updated_at = ? " +

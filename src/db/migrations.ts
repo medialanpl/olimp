@@ -535,4 +535,10 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
             "CREATE TABLE manager_tasks (manager TEXT NOT NULL, task TEXT NOT NULL, " +
             "started INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (manager, task));",
     },
+    // The messages a manager's running turn took, so a restart puts OLIMP's events back in the
+    // queue; JSON list of ids, null between turns.
+    {
+        version: 31,
+        sql: "ALTER TABLE managers ADD COLUMN turn_messages TEXT;",
+    },
 ];

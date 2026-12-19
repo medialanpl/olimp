@@ -212,7 +212,8 @@
         "automationOn": "Automatyzacja {automation} jest już włączona.",
         "invalidProposal": "kind: oczekiwano merge (repo, number, sha) albo automation (automation).",
         "cardBusy": "OLIMP właśnie wykonuje kartę {card} dla tego samego celu.",
-        "turnTasksLimit": "Jedna tura managera zaczyna lub kontynuuje najwyżej {max} zadań."
+        "turnTasksLimit": "Jedna tura managera zaczyna lub kontynuuje najwyżej {max} zadań.",
+        "mergeNeedsAdmin": "W OLIMP-ie scala tylko admin, a właściciel tego managera nim nie jest: napisz w czacie, że pull request jest gotowy, albo zapytaj pytaniem."
     },
     "integration": {
         "invalidName": "name: od 1 do {max} liter, cyfr, _ albo -.",

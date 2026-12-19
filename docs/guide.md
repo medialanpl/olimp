@@ -1166,7 +1166,9 @@ curl 'localhost:4850/api/managers/<id>/messages'          # → {messages, cards
   `DELETE /api/managers/:id` read (with `tasks`, the ones it started or follows), change and delete
   it. Only `claude` runs a manager for now (`manager.agentUnsupported`): it is the agent OLIMP can
   hold to its tools and whose session it resumes. A new name, goal or instructions start a new
-  session, which reads them. Approving a merge card takes an admin, as merging does in the panel.
+  session, which reads them. Only an admin merges: a manager whose owner is not one is told not
+  to propose merges, and its proposal is refused (`403 manager.mergeNeedsAdmin`); approving a
+  merge card takes an admin too.
   Deleting an account deletes its managers; one made before accounts rests once they exist, and
   only an admin sees it, to delete it.
 - `GET /api/managers/:id/messages` (`before`, a message's `seq`, and `limit`, 50 by default, page
@@ -1177,10 +1179,11 @@ curl 'localhost:4850/api/managers/<id>/messages'          # → {messages, cards
   one turn runs at a time, and the next takes every message that waited. `POST …/stop` stops the
   turn at work (the waiting messages still get theirs); `POST …/check` makes it look now. When a
   turn fails, the chat gets a `failed` notice with the CLI's error: write again; what OLIMP told
-  the manager about its cards is told again in its next turn.
+  the manager about its cards is told again in its next turn, after a stop or a restart too.
 - A look reads the Now page of each project as you see it. When no item waits for you that the
   manager has not seen, the model is not called at all; a look you asked for always calls it. A
-  manager with nothing worth your attention answers `OLIMP:QUIET`, and nothing is added to the chat.
+  manager with nothing worth your attention answers `OLIMP:QUIET` alone, and nothing is added to
+  the chat; an answer with more than the marker is posted without it.
   Failed looks space the next ones out (up to 16 times the cadence), and the chat hears of it at
   the third in a row.
 - Cards: a merge pinned to the head commit the manager looked at and a method (`squash` by
