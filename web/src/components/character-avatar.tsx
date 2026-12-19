@@ -2,7 +2,7 @@ import { useTranslations } from "use-intl";
 import { type CharacterId, characterOf } from "@/lib/characters";
 import { cn } from "@/lib/utils";
 
-// The same sizes as Avatar from ui; the rounded tile is part of the drawing, so no frame here.
+// The same sizes as Avatar from ui; the render fills its square, so the tile is rounded here.
 const SIZE = { sm: "size-6", default: "size-8", lg: "size-10" } as const;
 
 export function CharacterAvatar({
@@ -21,10 +21,10 @@ export function CharacterAvatar({
             data-slot="character-avatar"
             src={character.src}
             alt={t(`characters.${character.id}.name`)}
-            width={96}
-            height={96}
+            width={256}
+            height={256}
             draggable={false}
-            className={cn("shrink-0 select-none", SIZE[size], className)}
+            className={cn("shrink-0 select-none rounded-[22%] object-cover", SIZE[size], className)}
         />
     );
 }
