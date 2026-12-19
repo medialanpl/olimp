@@ -1,14 +1,21 @@
 import type { CellData, Column } from "@tanstack/react-table";
-import { BotIcon, MessageSquareIcon, PlusIcon, SettingsIcon, Trash2Icon } from "lucide-react";
+import {
+    BoxesIcon,
+    MessageSquareIcon,
+    MessageSquarePlusIcon,
+    PlusIcon,
+    SettingsIcon,
+    Trash2Icon,
+} from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 import { agentLabel } from "@/components/agent-mark";
-import { CharacterAvatar } from "@/components/character-avatar";
 import { EmptyState } from "@/components/empty-state";
-import { useCadenceLabel } from "@/components/manager/labels";
 import { ErrorState, FormError, PageHeader } from "@/components/page";
 import { PageHeaderSkeleton, TableSkeleton } from "@/components/skeletons";
+import { SpaceStateText, useCadenceLabel } from "@/components/spaces/labels";
+import { openSay } from "@/components/spaces/say";
 import { ColumnHead, useTableLabels } from "@/components/table-labels";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -25,24 +32,23 @@ import {
 } from "@/components/ui/dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
-import { useFormat } from "@/lib/format";
-import { useDeleteManager, useManagers } from "@/lib/manager-queries";
-import { managerPath, managerSettingsPath, NEW_MANAGER } from "@/lib/managers";
-import type { ManagerView } from "@/lib/types";
+import { useDeleteSpace, useSpaces } from "@/lib/space-queries";
+import { byCreation, NEW_SPACE, spacePath, spaceSettingsPath, waitingOf } from "@/lib/spaces";
+import type { SpaceView } from "@/lib/types";
 
-const COLUMN_NAMES = ["manager", "projects", "cadence", "model", "nextCheck"] as const;
+const COLUMN_NAMES = ["space", "projects", "goals", "waiting", "cadence", "model"] as const;
 
 function Head<TValue extends CellData>({
     column,
     name,
     end,
 }: {
-    column: Column<DataTableFeatures, ManagerView, TValue>;
+    column: Column<DataTableFeatures, SpaceView, TValue>;
     name: (typeof COLUMN_NAMES)[number];
     end?: boolean;
 }) {
     const t = useTranslations("web");
-    return <ColumnHead column={column} title={t(`managers.all.columns.${name}`)} end={end} />;
+    return <ColumnHead column={column} title={t(`spaces.all.columns.${name}`)} end={end} />;
 }
 
 function CadenceCell({ minutes }: { minutes: number }) {
@@ -50,87 +56,88 @@ function CadenceCell({ minutes }: { minutes: number }) {
     return <span className="text-sm whitespace-nowrap">{cadence(minutes)}</span>;
 }
 
-function NextCell({ manager }: { manager: ManagerView }) {
-    const t = useTranslations("web");
-    const format = useFormat();
-    const next = manager.nextCheckAt;
-    return (
-        <span className="block text-right text-xs whitespace-nowrap text-muted-foreground">
-            {next && Date.parse(next) > Date.now()
-                ? format.relative(next)
-                : t("managers.aside.soon")}
-        </span>
-    );
-}
-
-function ModelCell({ manager }: { manager: ManagerView }) {
+function ModelCell({ space }: { space: SpaceView }) {
     const t = useTranslations("web");
     return (
         <span className="text-sm">
-            {agentLabel(manager.agent)}
+            {agentLabel(space.agent)}
             <span className="text-muted-foreground">
                 {" · "}
-                {manager.model ?? t("settings.autoModel")}
+                {space.model ?? t("settings.autoModel")}
             </span>
         </span>
     );
 }
 
-function ActionsCell({
-    manager,
-    onDelete,
-}: {
-    manager: ManagerView;
-    onDelete: (m: ManagerView) => void;
-}) {
+function ActionsCell({ space, onDelete }: { space: SpaceView; onDelete: (s: SpaceView) => void }) {
     const t = useTranslations("web");
     const navigate = useNavigate();
     return (
-        <DataTableRowActions label={t("managers.all.actions", { name: manager.name })}>
-            <DropdownMenuItem onSelect={() => navigate(managerPath(manager.id))}>
+        <DataTableRowActions label={t("spaces.all.actions", { name: space.name })}>
+            <DropdownMenuItem onSelect={() => navigate(spacePath(space.id))}>
                 <MessageSquareIcon />
-                {t("managers.settings.openChat")}
+                {t("spaces.open")}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => navigate(managerSettingsPath(manager.id))}>
+            <DropdownMenuItem onSelect={() => openSay(space.id)}>
+                <MessageSquarePlusIcon />
+                {t("spaces.say.title")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => navigate(spaceSettingsPath(space.id))}>
                 <SettingsIcon />
-                {t("managers.chat.settings")}
+                {t("spaces.settings.nav")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => onDelete(manager)}>
+            <DropdownMenuItem variant="destructive" onSelect={() => onDelete(space)}>
                 <Trash2Icon />
-                {t("managers.settings.delete")}
+                {t("spaces.settings.delete")}
             </DropdownMenuItem>
         </DataTableRowActions>
     );
 }
 
-function columns(onDelete: (m: ManagerView) => void): DataTableColumnDef<ManagerView>[] {
+function columns(onDelete: (s: SpaceView) => void): DataTableColumnDef<SpaceView>[] {
     return [
         {
             id: "search",
-            accessorFn: (m) => `${m.name} ${m.goal} ${m.projects.map((p) => p.repo).join(" ")}`,
+            accessorFn: (s) => `${s.name} ${s.projects.map((p) => p.repo).join(" ")}`,
             enableHiding: false,
         },
         {
-            id: "manager",
+            id: "space",
             accessorKey: "name",
             enableHiding: false,
-            header: ({ column }) => <Head column={column} name="manager" />,
+            header: ({ column }) => <Head column={column} name="space" />,
             cell: ({ row }) => (
-                <span className="flex items-center gap-2 py-1">
-                    <CharacterAvatar id={row.original.character} />
+                <span className="grid gap-0.5 py-1">
                     <span className="font-medium wrap-anywhere">{row.original.name}</span>
+                    <SpaceStateText space={row.original} className="text-xs" />
                 </span>
             ),
         },
         {
             id: "projects",
-            accessorFn: (m) => m.projects.length,
+            accessorFn: (s) => s.projects.length,
             header: ({ column }) => <Head column={column} name="projects" />,
             cell: ({ row }) => (
                 <span className="font-mono text-xs break-all">
                     {row.original.projects.map((p) => p.repo).join(", ") || "–"}
                 </span>
+            ),
+        },
+        {
+            id: "goals",
+            accessorKey: "openGoals",
+            header: ({ column }) => <Head column={column} name="goals" />,
+            cell: ({ row }) => (
+                <span className="text-sm tabular-nums">{row.original.openGoals}</span>
+            ),
+        },
+        {
+            id: "waiting",
+            accessorFn: (s) => waitingOf(s),
+            header: ({ column }) => <Head column={column} name="waiting" />,
+            cell: ({ row }) => (
+                <span className="text-sm tabular-nums">{waitingOf(row.original) || "–"}</span>
             ),
         },
         {
@@ -141,45 +148,38 @@ function columns(onDelete: (m: ManagerView) => void): DataTableColumnDef<Manager
         },
         {
             id: "model",
-            accessorFn: (m) => m.model ?? "",
-            header: ({ column }) => <Head column={column} name="model" />,
-            cell: ({ row }) => <ModelCell manager={row.original} />,
-        },
-        {
-            id: "nextCheck",
-            accessorFn: (m) => m.nextCheckAt ?? "",
-            header: ({ column }) => <Head column={column} name="nextCheck" end />,
-            cell: ({ row }) => <NextCell manager={row.original} />,
+            accessorFn: (s) => s.model ?? "",
+            header: ({ column }) => <Head column={column} name="model" end />,
+            cell: ({ row }) => <ModelCell space={row.original} />,
         },
         {
             id: "actions",
             enableHiding: false,
-            cell: ({ row }) => <ActionsCell manager={row.original} onDelete={onDelete} />,
+            cell: ({ row }) => <ActionsCell space={row.original} onDelete={onDelete} />,
         },
     ];
 }
 
-// The managers of the account in one table, each row to its settings.
-export function ManagersSettingsPage() {
+// The workspaces of the account in one table, each row to its page.
+export function SpacesPage() {
     const t = useTranslations("web");
     const tableLabels = useTableLabels();
-    const managers = useManagers();
-    const remove = useDeleteManager();
-    const [deleting, setDeleting] = useState<ManagerView | null>(null);
+    const spaces = useSpaces();
+    const remove = useDeleteSpace();
+    const [deleting, setDeleting] = useState<SpaceView | null>(null);
     return (
         <>
-            {managers.isPending ? (
+            {spaces.isPending ? (
                 <PageHeaderSkeleton actions={1} />
             ) : (
                 <PageHeader
-                    title={t("managers.all.title")}
-                    description={t("managers.all.description")}
+                    title={t("spaces.title")}
+                    description={t("spaces.description")}
                     actions={
-                        // Below lg the bar above the page has it.
-                        <Button asChild className="max-lg:hidden">
-                            <Link to={NEW_MANAGER}>
+                        <Button asChild variant="outline">
+                            <Link to={NEW_SPACE}>
                                 <PlusIcon />
-                                {t("managers.new")}
+                                {t("spaces.new")}
                             </Link>
                         </Button>
                     }
@@ -187,35 +187,43 @@ export function ManagersSettingsPage() {
             )}
             <div className="space-y-4">
                 <Alert variant="info">
-                    <AlertDescription>{t("managers.all.hint")}</AlertDescription>
+                    <AlertDescription>{t("spaces.all.hint")}</AlertDescription>
                 </Alert>
-                {managers.isError ? (
-                    <ErrorState error={managers.error} onRetry={() => void managers.refetch()} />
-                ) : managers.isPending ? (
+                {spaces.isError ? (
+                    <ErrorState error={spaces.error} onRetry={() => void spaces.refetch()} />
+                ) : spaces.isPending ? (
                     <TableSkeleton columns={6} className="rounded-xl bg-card" />
-                ) : managers.data.length ? (
+                ) : spaces.data.length ? (
                     <DataTable
                         columns={columns(setDeleting)}
-                        data={managers.data}
+                        data={byCreation(spaces.data)}
                         labels={{
                             empty: t("table.noResults"),
-                            search: t("managers.all.search"),
+                            search: t("spaces.all.search"),
                             ...tableLabels,
                         }}
                         searchColumn="search"
                         columnLabels={Object.fromEntries(
-                            COLUMN_NAMES.map((name) => [name, t(`managers.all.columns.${name}`)]),
+                            COLUMN_NAMES.map((name) => [name, t(`spaces.all.columns.${name}`)]),
                         )}
-                        getRowId={(m) => m.id}
-                        getRowHref={(m) => managerSettingsPath(m.id)}
+                        getRowId={(s) => s.id}
+                        getRowHref={(s) => spacePath(s.id)}
                         initialColumnVisibility={{ search: false }}
                     />
                 ) : (
-                    <EmptyState icon={<BotIcon />} title={t("managers.none")}>
-                        <Button asChild>
-                            <Link to={NEW_MANAGER}>
+                    <EmptyState
+                        icon={<BoxesIcon />}
+                        title={t("spaces.none")}
+                        description={t("spaces.noneHint")}
+                    >
+                        <Button onClick={() => openSay()}>
+                            <MessageSquarePlusIcon />
+                            {t("spaces.say.title")}
+                        </Button>
+                        <Button asChild variant="outline">
+                            <Link to={NEW_SPACE}>
                                 <PlusIcon />
-                                {t("managers.new")}
+                                {t("spaces.new")}
                             </Link>
                         </Button>
                     </EmptyState>
@@ -231,9 +239,9 @@ export function ManagersSettingsPage() {
             >
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>{t("managers.settings.delete")}</DialogTitle>
+                        <DialogTitle>{t("spaces.settings.delete")}</DialogTitle>
                         <DialogDescription>
-                            {t("managers.settings.deleteQuestion", { name: deleting?.name ?? "" })}
+                            {t("spaces.settings.deleteQuestion", { name: deleting?.name ?? "" })}
                         </DialogDescription>
                     </DialogHeader>
                     <FormError error={remove.error} />
@@ -250,7 +258,7 @@ export function ManagersSettingsPage() {
                             }
                         >
                             {remove.isPending ? <Spinner /> : <Trash2Icon />}
-                            {t("managers.settings.delete")}
+                            {t("spaces.settings.delete")}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

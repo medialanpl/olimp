@@ -6,7 +6,6 @@ import { dispatchRoute } from "./api/dispatch.ts";
 import { folderRoute } from "./api/folder.ts";
 import { githubRoute } from "./api/github.ts";
 import { integrationsRoute } from "./api/integrations.ts";
-import { managersRoute } from "./api/managers.ts";
 import { memoryRoute, stepMemoryRoute } from "./api/memory.ts";
 import { nowRoute } from "./api/now.ts";
 import { previewRoute } from "./api/preview.ts";
@@ -92,7 +91,6 @@ async function route(
         (await integrationsRoute(store, req, path)) ??
         (await nowRoute(store, req, path, actor)) ??
         (await spacesRoute(store, cfg, req, url, actor)) ??
-        (await managersRoute(store, cfg, req, url, actor)) ??
         (await memoryRoute(store, cfg, req, url, actor)) ??
         (await skillsRoute(store, cfg, req, url, home)) ??
         (await tasksRoute(store, cfg, req, url, actor, home)) ??

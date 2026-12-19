@@ -7,8 +7,8 @@ import { type AgentName, agentRunner, resumes, type Servers } from "./agents.ts"
 import type { Config } from "./config.ts";
 import { ghJson, mergePr, prReadOf } from "./github.ts";
 import { HttpError } from "./http.ts";
-import { message as errorText } from "./jobs.ts";
-import { MANAGER_TURN_GOALS_MAX, MANAGER_TURN_TASKS_MAX } from "./limits.ts";
+import { cancelRunning, message as errorText } from "./jobs.ts";
+import { MANAGER_GOAL_MAX, MANAGER_TURN_GOALS_MAX, MANAGER_TURN_TASKS_MAX } from "./limits.ts";
 import { type NowItem, projectNow } from "./now.ts";
 import { stream } from "./proc.ts";
 import { refKey } from "./refs.ts";
@@ -18,6 +18,7 @@ import type {
     Automation,
     ChatScope,
     Goal,
+    GoalState,
     Space,
     SpaceAccess,
     SpaceCard,
@@ -601,9 +602,10 @@ function preamble(space: Space, goal: Goal | null, owner: User | null): string {
         "message tells you what went where: answer and act only on the rest. Questions about " +
         "how things stand, rules, and what concerns a goal as a whole stay with you.\n" +
         "- You keep the workspace's goals in order: create one with olimp_create_goal when " +
-        "work needs a goal of its own, set a goal paused, done or closed with " +
-        `olimp_set_goal_state when ${who} says so, and move a task to another goal or under ` +
-        "none with olimp_move_task. When it is unclear what they mean, ask first.\n" +
+        "work needs a goal of its own, pause one with olimp_set_goal_state when " +
+        `${who} says so, and propose to mark one done or closed with olimp_set_goal_state ` +
+        "and to move a task to another goal or under none with olimp_move_task: those are " +
+        `cards ${who} approves, as merges are. When it is unclear what they mean, ask first.\n` +
         "- olimp_manager_overview shows the workspace's projects with your access, its goals, " +
         "your open cards and questions and the tasks you follow; follow a task with " +
         "olimp_track_task.\n" +
@@ -861,6 +863,23 @@ async function staleness(
     space: Space,
     card: SpaceCard,
 ): Promise<SpaceCard["closed"]> {
+    if (card.kind === "goal") {
+        const goal = card.goal ? await store.goal(card.goal) : undefined;
+        if (!goal || goal.space !== space.id) return "gone";
+        if (goal.state === card.state) return "settled";
+        return goal.state === "open" || goal.state === "paused" ? null : "changed";
+    }
+    if (card.kind === "move") {
+        const followed = card.task
+            ? (await store.spaceTasks(space.id)).find((t) => t.task === card.task)
+            : undefined;
+        if (!followed) return "gone";
+        if (followed.goal === card.toGoal) return "settled";
+        if (!card.toGoal) return null;
+        const to = await store.goal(card.toGoal);
+        if (!to || to.space !== space.id) return "gone";
+        return to.state === "open" ? null : "changed";
+    }
     if (!accessOf(space, card.repo) || !(await store.repo(card.repo))) return "gone";
     if (card.kind === "automation") {
         const automation = card.automation ? await store.automation(card.automation) : undefined;
@@ -882,13 +901,136 @@ const CLOSED_TEXT: Record<NonNullable<SpaceCard["closed"]>, string> = {
     closed: "the pull request was closed",
     headChanged:
         "the pull request got new commits; propose it again for the new head if it is still ready",
-    changed: "the automation changed since you proposed it",
+    changed: "what it was about changed since you proposed it",
     gone: "what it was about is gone, or the workspace no longer has its project",
     replaced: "a newer proposal replaced it",
+    settled: "it is so already",
 };
 
-const cardName = (card: SpaceCard) =>
-    `card ${card.id} (${card.kind === "merge" ? "merge of" : "turning on automation"} ${card.kind === "merge" ? card.target : (card.automation ?? "")})`;
+const cardName = (card: SpaceCard) => {
+    const what =
+        card.kind === "merge"
+            ? `merge of ${card.target}`
+            : card.kind === "automation"
+              ? `turning on automation ${card.automation ?? ""}`
+              : card.kind === "goal"
+                ? `marking goal ${card.goal ?? ""} ${card.state ?? ""}`
+                : `moving task ${card.task ?? ""} to ${card.toGoal ? `the goal ${card.toGoal}` : "no goal"}`;
+    return `card ${card.id} (${what})`;
+};
+
+const quote = (text: string, max = 120) => {
+    const flat = text.replace(/\s+/g, " ").trim();
+    return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+};
+
+// Tells the agent in the chat a task moved into (a goal's, or the workspace's for none) that it
+// follows it there now; with `request`, that the goal was made for that request, which the task
+// already carries out. What OLIMP told about the task in the chat it left and no turn read yet
+// leaves that chat's queue.
+export async function tellMoved(
+    store: Store,
+    space: string,
+    task: string,
+    from: string | null,
+    to: string | null,
+    by: "person" | "agent",
+    request?: string,
+): Promise<void> {
+    if (from === to) return;
+    await store.unqueueSpaceEvents(space, from, task);
+    const found = await store.task(task);
+    await store.addSpaceMessage(space, to, {
+        role: "event",
+        text:
+            `${by === "person" ? "The person" : "You"} moved task ${task}` +
+            `${found ? ` ("${quote(found.title)}")` : ""} here from ` +
+            `${from ? `the goal ${from}` : "under no goal"}; you follow it here now.` +
+            (request === undefined
+                ? ""
+                : " This goal was made for the person's request in the workspace's own chat, " +
+                  `which task ${task} already carries out, so do not start another task for ` +
+                  `it. The request: "${quote(request, MANAGER_GOAL_MAX)}"`),
+        ref: task,
+        queued: true,
+    });
+}
+
+// The task a request started moved, by the person or the agent: the route follows it.
+export async function followMoved(
+    store: Store,
+    space: string,
+    task: string,
+    goal: string | null,
+): Promise<void> {
+    const route = await store.spaceRouteOfTask(space, task);
+    if (route && route.goal !== goal)
+        await store.updateSpaceRoute(route.id, {
+            kind: goal ? "added" : "task",
+            goal,
+            moved: true,
+        });
+}
+
+// Files a task the workspace follows under another goal (null: under none): the chat it lands
+// in hears of it, and a request that started it follows it.
+export async function moveTask(
+    store: Store,
+    space: string,
+    task: string,
+    to: string | null,
+    by: "person" | "agent",
+): Promise<void> {
+    const from = (await store.spaceTasks(space)).find((t) => t.task === task)?.goal ?? null;
+    await store.trackSpaceTask(space, task, false, to);
+    await tellMoved(store, space, task, from, to, by);
+    await followMoved(store, space, task, to);
+}
+
+// A goal's new state, set by a person (`actor`, `card` the card they approved) or the agent:
+// the store's change (its automations, the waiting messages and a notice in its chat), and
+// closing it cancels the tasks filed under it that are queued or running, as in Cezar. Comes back
+// with the store's answer, or undefined when the goal is gone.
+export async function changeGoalState(
+    store: Store,
+    goal: string,
+    state: GoalState,
+    by: { actor: User | null; agent: boolean; card?: string | null },
+    resume = false,
+) {
+    const changed = await store.setGoalState(goal, state, resume, {
+        author: by.actor?.id ?? null,
+        agent: by.agent,
+        card: by.card ?? null,
+    });
+    if (!changed || changed.previous === state || state !== "closed") return changed;
+    const reason = by.actor
+        ? `cancelled by ${by.actor.name}: goal closed`
+        : "cancelled: goal closed";
+    // Only the tasks the workspace started, in projects it may still write to: a task it only
+    // follows (perhaps someone else's, or of a read-only project) is not its to cancel. All at
+    // once, since each running one may take its grace period to stop.
+    const space = await store.space(changed.goal.space);
+    const tasks = (await store.spaceTasks(changed.goal.space, { goal })).filter((t) => t.started);
+    await Promise.all(
+        tasks.map(async (tracked) => {
+            try {
+                const task = await store.task(tracked.task);
+                if (!task || !space || accessOf(space, task.repo) !== "write") return;
+                if (
+                    task?.status === "queued" &&
+                    (await store.cancelQueued("task", task.id, reason))
+                )
+                    return;
+                if (task?.status === "queued" || task?.status === "running")
+                    await cancelRunning(task.id, reason);
+            } catch (error) {
+                console.error(`goal ${goal}: cancelling task ${tracked.task}: ${errorText(error)}`);
+            }
+        }),
+    );
+    return changed;
+}
 
 // OLIMP tells the agent about a card in the card's chat; it reads it in its next turn there or
 // in its next look.
@@ -1003,6 +1145,27 @@ export async function decideCard(
                 { closed },
                 `The person approved ${cardName(card)}, but it was not carried out: ${CLOSED_TEXT[closed]}.`,
             );
+        if (claimed.kind === "goal") {
+            const state = claimed.state as GoalState;
+            await changeGoalState(store, claimed.goal as string, state, {
+                actor,
+                agent: false,
+                card: claimed.id,
+            });
+            return await end(
+                "done",
+                {},
+                `The person approved ${cardName(card)}: the goal is ${state} now.`,
+            );
+        }
+        if (claimed.kind === "move") {
+            await moveTask(store, space.id, claimed.task as string, claimed.toGoal, "person");
+            return await end(
+                "done",
+                {},
+                `The person approved ${cardName(card)}: the task is filed there now.`,
+            );
+        }
         if (claimed.kind === "merge") {
             const repo = await store.repo(claimed.repo);
             await mergePr(

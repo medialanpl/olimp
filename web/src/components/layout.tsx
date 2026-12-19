@@ -1,14 +1,15 @@
-import { PlusIcon } from "lucide-react";
+import { MessageSquarePlusIcon, PlusIcon } from "lucide-react";
 import { Link, Outlet, useLocation, useMatch, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 import { AppSidebar } from "@/components/app-sidebar";
 import { OlimpLogo } from "@/components/logo";
+import { openSay, SayDialog, useSayShortcut } from "@/components/spaces/say";
 import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { useLiveEvents } from "@/lib/events";
-import { isManagerChat, isManagerPath, NEW_MANAGER } from "@/lib/managers";
 import { NEW_TASK, useCurrentRepo } from "@/lib/nav";
 import { notifyEnabled } from "@/lib/notify";
+import { isChatPage, isSpacesPath, spaceIdOf } from "@/lib/spaces";
 
 // The event stream keeps every list live; a finished job notifies only while the tab is in the
 // background.
@@ -34,7 +35,7 @@ function MobileBar() {
     const repo = useCurrentRepo();
     const { pathname } = useLocation();
     const composing = useMatch(NEW_TASK);
-    const manager = isManagerPath(pathname);
+    const spaces = isSpacesPath(pathname);
     return (
         <header className="flex h-14 shrink-0 items-center gap-1 px-2 lg:hidden">
             <SidebarTrigger />
@@ -45,23 +46,21 @@ function MobileBar() {
             >
                 <OlimpLogo className="h-10" />
             </Link>
-            {manager
-                ? pathname !== NEW_MANAGER && (
-                      <Button asChild className="ml-auto">
-                          <Link to={NEW_MANAGER}>
-                              <PlusIcon />
-                              {t("managers.new")}
-                          </Link>
-                      </Button>
-                  )
-                : !composing && (
-                      <Button asChild className="ml-auto">
-                          <Link to={repo ? `${NEW_TASK}?repo=${repo}` : NEW_TASK}>
-                              <PlusIcon />
-                              {t("nav.newTask")}
-                          </Link>
-                      </Button>
-                  )}
+            {spaces ? (
+                <Button className="ml-auto" onClick={() => openSay(spaceIdOf(pathname))}>
+                    <MessageSquarePlusIcon />
+                    {t("spaces.say.title")}
+                </Button>
+            ) : (
+                !composing && (
+                    <Button asChild className="ml-auto">
+                        <Link to={repo ? `${NEW_TASK}?repo=${repo}` : NEW_TASK}>
+                            <PlusIcon />
+                            {t("nav.newTask")}
+                        </Link>
+                    </Button>
+                )
+            )}
         </header>
     );
 }
@@ -74,9 +73,10 @@ export function AppLayout() {
     const memory = useMatch("/project/:id/memory/*");
     const skills = useMatch("/project/:id/skills");
     const apiDocs = useMatch("/docs/api");
-    const managerChat = isManagerChat(useLocation().pathname);
-    const bleed = Boolean(task || editor || memory || skills || apiDocs || managerChat);
+    const chat = isChatPage(useLocation().pathname);
+    const bleed = Boolean(task || editor || memory || skills || apiDocs || chat);
     useLiveNotifications();
+    useSayShortcut();
     return (
         <SidebarProvider className="h-svh">
             <AppSidebar />
@@ -92,6 +92,7 @@ export function AppLayout() {
                     <Outlet />
                 </div>
             </SidebarInset>
+            <SayDialog />
         </SidebarProvider>
     );
 }

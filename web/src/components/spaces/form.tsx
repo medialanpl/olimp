@@ -2,7 +2,8 @@ import { useTranslations } from "use-intl";
 import { agentLabel } from "@/components/agent-mark";
 import { AgentSelect, EffortSelect, ModelSelect } from "@/components/agent-select";
 import { CharacterAvatar } from "@/components/character-avatar";
-import { useCadenceLabel } from "@/components/manager/labels";
+import { Loading } from "@/components/page";
+import { useCadenceLabel } from "@/components/spaces/labels";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
@@ -15,13 +16,13 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CHARACTERS } from "@/lib/characters";
-import type { ManagerFields } from "@/lib/manager-queries";
-import { CADENCES, MANAGER_AGENTS } from "@/lib/managers";
 import { useRepos } from "@/lib/queries";
-import type { ManagerAccess, ManagerProject } from "@/lib/types";
+import type { SpaceFields } from "@/lib/space-queries";
+import { CADENCES, MANAGER_AGENTS } from "@/lib/spaces";
+import type { SpaceAccess, SpaceProject } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-// The nine looks, as a group of radio tiles: the look is the manager's face, not its job.
+// The nine looks of a goal's chat, as a group of radio tiles: a face, not a job.
 export function CharacterGallery({
     value,
     onChange,
@@ -32,7 +33,7 @@ export function CharacterGallery({
     const t = useTranslations("web");
     return (
         <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">{t("managers.form.look")}</legend>
+            <legend className="text-sm font-medium">{t("spaces.form.look")}</legend>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-9">
                 {CHARACTERS.map(({ id }) => (
                     <label
@@ -44,7 +45,7 @@ export function CharacterGallery({
                     >
                         <input
                             type="radio"
-                            name="manager-character"
+                            name="goal-character"
                             value={id}
                             checked={value === id}
                             onChange={() => onChange(id)}
@@ -58,18 +59,19 @@ export function CharacterGallery({
                     </label>
                 ))}
             </div>
-            <p className="text-xs text-muted-foreground">{t("managers.form.lookHint")}</p>
+            <p className="text-xs text-muted-foreground">{t("spaces.form.lookHint")}</p>
         </fieldset>
     );
 }
 
-// The projects it watches, each with write access (it may start tasks) or read-only.
+// The projects a workspace watches, each with write access (its agent may start tasks) or
+// read-only.
 export function ProjectsPicker({
     value,
     onChange,
 }: {
-    value: ManagerProject[];
-    onChange: (projects: ManagerProject[]) => void;
+    value: SpaceProject[];
+    onChange: (projects: SpaceProject[]) => void;
 }) {
     const t = useTranslations("web");
     const repos = useRepos();
@@ -85,21 +87,21 @@ export function ProjectsPicker({
                 ? [...value, { repo, access: "write" }]
                 : value.filter((project) => project.repo !== repo),
         );
-    const access = (repo: string, next: ManagerAccess) =>
+    const access = (repo: string, next: SpaceAccess) =>
         onChange(value.map((p) => (p.repo === repo ? { ...p, access: next } : p)));
     return (
         <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">{t("managers.form.projects")}</legend>
+            <legend className="text-sm font-medium">{t("spaces.form.projects")}</legend>
             {repos.isPending ? (
-                <div className="space-y-2">
+                <Loading className="space-y-2">
                     <Skeleton className="h-9 w-full" />
                     <Skeleton className="h-9 w-full" />
-                </div>
+                </Loading>
             ) : rows.length ? (
                 <ul className="divide-y rounded-lg border">
                     {rows.map((repo) => {
                         const picked = value.find((p) => p.repo === repo.id);
-                        const field = `manager-project-${repo.id}`;
+                        const field = `space-project-${repo.id}`;
                         return (
                             <li
                                 key={repo.id}
@@ -117,7 +119,7 @@ export function ProjectsPicker({
                                     {repo.id}
                                     {repo.gone && (
                                         <span className="ml-2 font-sans text-xs text-destructive">
-                                            {t("managers.form.gone")}
+                                            {t("spaces.form.gone")}
                                         </span>
                                     )}
                                 </Label>
@@ -128,15 +130,15 @@ export function ProjectsPicker({
                                         size="sm"
                                         value={picked.access}
                                         onValueChange={(next) =>
-                                            next && access(repo.id, next as ManagerAccess)
+                                            next && access(repo.id, next as SpaceAccess)
                                         }
-                                        aria-label={t("managers.form.accessOf", { repo: repo.id })}
+                                        aria-label={t("spaces.form.accessOf", { repo: repo.id })}
                                     >
                                         <ToggleGroupItem value="write">
-                                            {t("managers.access.write")}
+                                            {t("spaces.access.write")}
                                         </ToggleGroupItem>
                                         <ToggleGroupItem value="read">
-                                            {t("managers.access.read")}
+                                            {t("spaces.access.read")}
                                         </ToggleGroupItem>
                                     </ToggleGroup>
                                 )}
@@ -145,9 +147,9 @@ export function ProjectsPicker({
                     })}
                 </ul>
             ) : (
-                <p className="text-sm text-muted-foreground">{t("managers.form.noRepos")}</p>
+                <p className="text-sm text-muted-foreground">{t("spaces.form.noRepos")}</p>
             )}
-            <p className="text-xs text-muted-foreground">{t("managers.form.projectsHint")}</p>
+            <p className="text-xs text-muted-foreground">{t("spaces.form.projectsHint")}</p>
         </fieldset>
     );
 }
@@ -167,9 +169,9 @@ export function CadenceSelect({
         : [...CADENCES, value].sort((a, b) => a - b);
     return (
         <div className="space-y-2">
-            <Label htmlFor="manager-cadence">{t("managers.form.cadence")}</Label>
+            <Label htmlFor="space-cadence">{t("spaces.form.cadence")}</Label>
             <Select value={String(value)} onValueChange={(next) => onChange(Number(next))}>
-                <SelectTrigger id="manager-cadence" className="w-full sm:w-56">
+                <SelectTrigger id="space-cadence" className="w-full sm:w-56">
                     <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -180,27 +182,27 @@ export function CadenceSelect({
                     ))}
                 </SelectContent>
             </Select>
-            <p className="text-xs text-muted-foreground">{t("managers.form.cadenceHint")}</p>
+            <p className="text-xs text-muted-foreground">{t("spaces.form.cadenceHint")}</p>
         </div>
     );
 }
 
-// The agent a manager runs on (today only Claude can), its model and effort level.
+// The agent a workspace runs on (today only Claude can), its model and effort level.
 export function AgentFields({
     value,
     onChange,
 }: {
-    value: Pick<ManagerFields, "agent" | "model" | "effort">;
-    onChange: (next: Pick<ManagerFields, "agent" | "model" | "effort">) => void;
+    value: Pick<SpaceFields, "agent" | "model" | "effort">;
+    onChange: (next: Pick<SpaceFields, "agent" | "model" | "effort">) => void;
 }) {
     const t = useTranslations("web");
     const only = MANAGER_AGENTS.length === 1;
     return (
         <div className="space-y-2">
-            <Label htmlFor="manager-agent">{t("managers.form.agent")}</Label>
+            <Label htmlFor="space-agent">{t("spaces.form.agent")}</Label>
             <div className="grid gap-2 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto]">
                 <AgentSelect
-                    id="manager-agent"
+                    id="space-agent"
                     value={value.agent}
                     fallback={{ agent: "claude", label: agentLabel("claude") }}
                     disabled={only}
@@ -224,7 +226,7 @@ export function AgentFields({
             </div>
             {only && (
                 <p className="text-xs text-muted-foreground">
-                    {t("managers.form.agentOnly", {
+                    {t("spaces.form.agentOnly", {
                         agent: agentLabel(MANAGER_AGENTS[0] ?? "claude"),
                     })}
                 </p>

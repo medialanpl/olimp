@@ -287,10 +287,13 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
         [
             "approve",
             "Approve a card of a workspace: OLIMP reads GitHub again and merges the pull " +
-                "request at the head the card names with its method, or turns the automation on " +
-                "as it was proposed (and files it under the card's goal). A card that went stale " +
-                "meanwhile is closed instead (status dismissed, closed says why); a refused merge " +
-                "ends failed with GitHub's reason. Replies with the card.",
+                "request at the head the card names with its method, turns the automation on " +
+                "as it was proposed (and files it under the card's goal), sets the goal's state " +
+                "the card asks for (done, or closed, which cancels the tasks the workspace started " +
+                "there that are at work), or moves " +
+                "the task to the goal it names (none when toGoal is null). A card that went " +
+                "stale meanwhile is closed instead (status dismissed, closed says why); a " +
+                "refused merge ends failed with GitHub's reason. Replies with the card.",
         ],
         ["reject", "Reject a card of a workspace; its agent learns it in its next turn."],
         [
@@ -367,8 +370,10 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
             description:
                 "Change a goal: what is left out stays; a new title, purpose or instructions " +
                 "starts a new session in its chat. state open, paused, done (reached) or closed " +
-                "(dropped): leaving open turns its automations off, and coming back turns them on " +
-                "again only with resumeAutomations; pausedAutomations names them.",
+                "(dropped, which cancels the queued and running tasks the workspace started under it): leaving open turns its " +
+                "automations off, and coming back turns them on again only with " +
+                "resumeAutomations; pausedAutomations names them. Each change leaves a notice " +
+                "in the goal's chat.",
             inputSchema: {
                 goal,
                 title: goalFields.title.optional(),
@@ -447,8 +452,10 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
         "olimp_file_goal_task",
         {
             description:
-                "File a task of one of the workspace's projects under a goal, moving it from " +
-                "another goal of the workspace; the workspace's agent follows it from then on.",
+                "File a task of one of the workspace's projects under an open goal (409 " +
+                "goal.notOpen otherwise); the workspace's agent follows it from then on. A task " +
+                "it followed already moves there from another goal or from none, and the agent " +
+                "hears of the move in that goal's chat.",
             inputSchema: { goal, task },
         },
         ({ goal, task }) => call("PUT", `/api/goals/${goal}/tasks/${task}`),

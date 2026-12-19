@@ -11,9 +11,17 @@ export interface AgentConfigListing {
 }
 export type { AgentDefaults, AgentName, RepoAgents } from "../../../src/agents.ts";
 export type { AutomationView as Automation } from "../../../src/api/automations.ts";
-export type { ManagerDetail, ManagerView } from "../../../src/api/managers.ts";
+export type { RouteView } from "../../../src/api/say.ts";
 export type { RepoView as Repo } from "../../../src/api/shared.ts";
-export type { BusEvent, ManagerChange } from "../../../src/bus.ts";
+export type {
+    GoalAutomationView,
+    GoalDetail,
+    GoalView,
+    SpaceDetail,
+    SpaceView,
+    TrackedTask,
+} from "../../../src/api/spaces.ts";
+export type { BusEvent, SpaceChange } from "../../../src/bus.ts";
 export type {
     BranchCommits,
     BranchFile,
@@ -29,12 +37,9 @@ export type {
     Child,
     CostGroup,
     CostRow,
+    GoalMemoryEntry,
+    GoalState,
     JobRefs,
-    ManagerAccess,
-    ManagerCard,
-    ManagerMessage,
-    ManagerProject,
-    ManagerQuestion,
     MemoryPage,
     MemorySection,
     Note,
@@ -49,6 +54,12 @@ export type {
     RunStatus,
     RunSummary,
     RunWait,
+    SpaceAccess,
+    SpaceCard,
+    SpaceMessage,
+    SpaceProject,
+    SpaceQuestion,
+    SpaceRouteKind,
     Step,
     StepStatus,
     Task,

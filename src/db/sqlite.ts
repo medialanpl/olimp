@@ -2097,13 +2097,21 @@ export class SqliteDatabase {
     // `open` turns off the automations that are on (`pausedWithGoal`) and ends the wait of the
     // person's messages and answers no turn took yet, with an `unanswered` notice; coming back
     // turns the automations on again only with `resume`, and forgets the mark either way. Returns
-    // the goal, the automations it paused (or found paused, coming back) and how many messages
-    // it left unanswered, or undefined when there is no goal.
+    // the goal, the state it had, the automations it paused (or found paused, coming back) and
+    // how many messages it left unanswered, or undefined when there is no goal. A change leaves
+    // a notice in the goal's chat: `state` with the person (`by.author`, `by.card` the card they
+    // approved) or `agentState` by the agent.
     async setGoalState(
         id: string,
         state: GoalState,
         resume = false,
-    ): Promise<{ goal: Goal; automations: string[]; unanswered: number } | undefined> {
+        by: { author: string | null; agent: boolean; card?: string | null } = {
+            author: null,
+            agent: false,
+        },
+    ): Promise<
+        { goal: Goal; previous: GoalState; automations: string[]; unanswered: number } | undefined
+    > {
         return this.transaction(() => {
             const row = this.db.prepare("SELECT * FROM goals WHERE id = ?").get(id) as
                 | Row
@@ -2170,15 +2178,31 @@ export class SqliteDatabase {
                     .prepare("UPDATE goal_automations SET paused_with_goal = 0 WHERE goal = ?")
                     .run(id);
             }
-            if (before.state !== state)
+            if (before.state !== state) {
                 this.db
                     .prepare(
                         "UPDATE goals SET state = ?, state_changed_at = ?, updated_at = ? " +
                             "WHERE id = ?",
                     )
                     .run(state, now, now, id);
+                this.db
+                    .prepare(
+                        "INSERT INTO space_messages (id, space, goal, role, text, notice, ref, " +
+                            "author, created_at) VALUES (?, ?, ?, 'notice', ?, ?, ?, ?, ?)",
+                    )
+                    .run(
+                        newId(),
+                        before.space,
+                        id,
+                        state,
+                        by.agent ? "agentState" : "state",
+                        by.card ?? null,
+                        by.agent ? null : by.author,
+                        now,
+                    );
+            }
             const goal = toGoal(this.db.prepare("SELECT * FROM goals WHERE id = ?").get(id) as Row);
-            return { goal, automations, unanswered };
+            return { goal, previous: before.state, automations, unanswered };
         });
     }
 
@@ -2418,6 +2442,8 @@ export class SqliteDatabase {
                 before.sha === input.sha &&
                 before.method === input.method &&
                 before.version === input.version &&
+                before.state === input.state &&
+                before.toGoal === input.toGoal &&
                 before.goal === goal
             )
                 return { card: before, existing: true, replaced: null };
@@ -2432,9 +2458,9 @@ export class SqliteDatabase {
             this.db
                 .prepare(
                     "INSERT INTO space_cards (id, space, goal, kind, repo, target, title, " +
-                        "reason, number, url, sha, method, automation, version, status, " +
-                        "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-                        "'pending', ?, ?)",
+                        "reason, number, url, sha, method, automation, version, state, task, " +
+                        "to_goal, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, " +
+                        "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
                 )
                 .run(
                     id,
@@ -2451,6 +2477,9 @@ export class SqliteDatabase {
                     input.method,
                     input.automation,
                     input.version,
+                    input.state,
+                    input.task,
+                    input.toGoal,
                     now,
                     now,
                 );

@@ -453,7 +453,7 @@ test("deleting a goal stops the turn in its chat and leaves the space and its ot
     assert.ok(await s.store.space(space.id));
 });
 
-test("one goal's Stop in /api/managers leaves another goal's turn, and an edit during a turn drops its session", async () => {
+test("Stop ends the turn of one goal's chat, and an edit during a turn drops its session", async () => {
     const s = await setup();
     s.plan([
         { session: "a-1", answer: "On A", sleepMs: 20_000 },
@@ -464,10 +464,8 @@ test("one goal's Stop in /api/managers leaves another goal's turn, and an edit d
     const b = await s.addGoal(space.id, { title: "Docs" });
     await send(s, a.id, "Long one");
     await until("the agent", () => s.calls().length === 1);
-    const other = await s.api("POST", `/api/managers/${b.id}/stop`, {});
-    assert.deepEqual(other.body, { stopped: false });
     assert.equal((await s.store.space(space.id))?.turn?.goal, a.id);
-    assert.deepEqual((await s.api("POST", `/api/managers/${a.id}/stop`, {})).body, {
+    assert.deepEqual((await s.api("POST", `/api/spaces/${space.id}/stop`, {})).body, {
         stopped: true,
     });
     await idle(space.id);
@@ -501,6 +499,9 @@ test("a paused goal takes no answer and no automation; a deleted goal or automat
         method: null,
         automation: automation.id,
         version: "x",
+        state: null,
+        task: null,
+        toGoal: null,
     });
     const card = "card" in proposed ? proposed.card.id : "";
     const question = await s.store.addSpaceQuestion(space.id, goal.id, "Which?", [
@@ -1192,7 +1193,6 @@ test("with accounts a space is its owner's alone, and goes with the account", as
         ["POST", `/api/goals/${goalId}/messages`, { text: "Hi" }, "goal.notFound"],
         ["PUT", `/api/goals/${goalId}/memory/x`, { text: "Hi" }, "goal.notFound"],
         ["DELETE", `/api/goals/${goalId}`, undefined, "goal.notFound"],
-        ["GET", `/api/managers/${goalId}`, undefined, "manager.notFound"],
     ] as const)
         assert.equal(
             (await s.api(method, path, body, bob.token)).body.code,
@@ -1273,6 +1273,9 @@ test("with accounts a space is its owner's alone, and goes with the account", as
         method: "squash",
         automation: null,
         version: null,
+        state: null,
+        task: null,
+        toGoal: null,
     });
     const cardId = "card" in proposed ? proposed.card.id : "";
     const merged = await s.api(
@@ -1319,97 +1322,7 @@ test("with accounts a space is its owner's alone, and goes with the account", as
     assert.ok(!existsSync(spaceDir(s.cfg, id)));
 });
 
-test("/api/managers shows every goal as the manager it was, its chat with the space's own beside it", async () => {
-    const s = await setup();
-    s.plan([{ answer: "Hi from the goal" }]);
-    // A manager made the old way is a new space with one goal.
-    const made = await s.api("POST", "/api/managers", {
-        name: "Ops",
-        goal: "Keep CI green",
-        instructions: "Be brief",
-        character: "athena",
-        projects: [{ repo: "demo", access: "write" }],
-        cadence: 30,
-    });
-    assert.equal(made.status, 201, JSON.stringify(made.body));
-    const id = made.body.id as string;
-    const goal = (await s.store.goal(id)) as Goal;
-    assert.deepEqual(
-        [goal.title, goal.purpose, goal.instructions, goal.character],
-        ["Ops", "Keep CI green", "Be brief", "athena"],
-    );
-    const space = (await s.store.space(goal.space)) as Space;
-    assert.deepEqual([space.name, space.cadence, space.instructions], ["Ops", 30, ""]);
-    // A second goal of the space is a second manager on the same projects.
-    const other = await s.addGoal(space.id, { title: "Docs" });
-    const listed = (await s.api("GET", "/api/managers")).body as unknown as {
-        id: string;
-        name: string;
-        projects: unknown;
-    }[];
-    assert.deepEqual(
-        listed.map((m) => [m.id, m.name, m.projects]),
-        [
-            [id, "Ops", space.projects],
-            [other.id, "Docs", space.projects],
-        ],
-    );
-    // The space's own chat shows in each goal's; another goal's does not.
-    await s.store.addSpaceMessage(space.id, null, { role: "manager", text: "Look report" });
-    await s.store.addSpaceMessage(space.id, other.id, { role: "manager", text: "Docs only" });
-    const sent = await s.api("POST", `/api/managers/${id}/messages`, { text: "Hello" });
-    assert.deepEqual([sent.status, sent.body.manager, sent.body.space], [201, id, undefined]);
-    await idle(space.id);
-    const page = (await s.api("GET", `/api/managers/${id}/messages`)).body as {
-        messages: { text: string; manager: string; goal?: string }[];
-    };
-    assert.deepEqual(
-        page.messages.map((m) => m.text),
-        ["Look report", "Hello", "Hi from the goal"],
-    );
-    assert.ok(page.messages.every((m) => m.manager === id && m.goal === undefined));
-    // A change of the name or goal is the goal's; of the cadence, the space's, for both goals.
-    const patched = await s.api("PATCH", `/api/managers/${id}`, {
-        name: "Ops 2",
-        goal: "Ship",
-        cadence: 45,
-    });
-    assert.equal(patched.status, 200);
-    assert.deepEqual(
-        [(await s.store.goal(id))?.title, (await s.store.goal(id))?.purpose],
-        ["Ops 2", "Ship"],
-    );
-    assert.deepEqual(
-        [(await s.store.space(space.id))?.cadence, (await s.store.space(space.id))?.name],
-        [45, "Ops"],
-    );
-    assert.equal((await s.api("GET", `/api/managers/${other.id}`)).body.cadence, 45);
-    // A card of the space's own chat is decided from either goal's.
-    const automation = await nightly(s.store);
-    const proposed = await s.store.proposeSpaceCard(space.id, null, {
-        kind: "automation",
-        repo: "demo",
-        target: `automation:${automation.id}`,
-        title: "Nightly",
-        reason: "Useful",
-        number: null,
-        url: null,
-        sha: null,
-        method: null,
-        automation: automation.id,
-        version: "x",
-    });
-    const cardId = "card" in proposed ? proposed.card.id : "";
-    const rejected = await s.api("POST", `/api/managers/${other.id}/cards/${cardId}/reject`, {});
-    assert.deepEqual([rejected.body.status, rejected.body.manager], ["rejected", other.id]);
-    // Deleting one of two goals leaves the space; deleting the last deletes it.
-    assert.equal((await s.api("DELETE", `/api/managers/${id}`)).status, 200);
-    assert.ok(await s.store.space(space.id));
-    assert.equal((await s.api("DELETE", `/api/managers/${other.id}`)).status, 200);
-    assert.equal(await s.store.space(space.id), undefined);
-});
-
-test("changes are published as space events, and as manager events of the goals they touch", async () => {
+test("changes are published as space events of the goals they touch", async () => {
     const raw = await openStore(mkdtempSync(join(root, "events-")));
     const bus = new EventBus();
     const seen: BusEvent[] = [];
@@ -1434,36 +1347,20 @@ test("changes are published as space events, and as manager events of the goals 
     const after = async (work: () => Promise<unknown>) => {
         seen.length = 0;
         await work();
-        return seen.map((e) =>
-            e.type === "space"
-                ? [e.type, e.goal, e.what]
-                : e.type === "manager"
-                  ? [e.type, e.id, e.what]
-                  : [e.type],
-        );
+        return seen.map((e) => (e.type === "space" ? [e.type, e.goal, e.what] : [e.type]));
     };
     const message = { role: "person" as const, text: "x" };
     assert.deepEqual(await after(() => store.addSpaceMessage(space.id, a.id, message)), [
         ["space", a.id, "messages"],
-        ["manager", a.id, "messages"],
     ]);
     assert.deepEqual(await after(() => store.addSpaceMessage(space.id, null, message)), [
         ["space", null, "messages"],
-        ["manager", a.id, "messages"],
-        ["manager", b.id, "messages"],
     ]);
     assert.deepEqual(await after(() => store.setGoalMemory(a.id, "k", "v", null, false, 40)), [
         ["space", a.id, "memory"],
-        ["manager", a.id, "manager"],
     ]);
-    assert.deepEqual(await after(() => store.deleteGoal(b.id)), [
-        ["space", b.id, "goalDeleted"],
-        ["manager", b.id, "deleted"],
-    ]);
-    assert.deepEqual(await after(() => store.deleteSpace(space.id)), [
-        ["space", null, "deleted"],
-        ["manager", a.id, "deleted"],
-    ]);
+    assert.deepEqual(await after(() => store.deleteGoal(b.id)), [["space", b.id, "goalDeleted"]]);
+    assert.deepEqual(await after(() => store.deleteSpace(space.id)), [["space", null, "deleted"]]);
 });
 
 // A database as OLIMP left it with managers (migrations 1 to 33).
@@ -1700,6 +1597,9 @@ test("an automation serves one goal: another space's link, card or proposal is r
         method: null,
         automation: automation.id,
         version: "x",
+        state: null,
+        task: null,
+        toGoal: null,
     });
     const card = "card" in proposed ? proposed.card.id : "";
     const approved = await s.api("POST", `/api/spaces/${other.id}/cards/${card}/approve`, {});
@@ -1742,6 +1642,8 @@ test("a goal that leaves open ends the wait of its queued messages with a notice
             // OLIMP's word on a card still reaches the agent in its next look.
             ["event", "queued", null, "event"],
             ["notice", null, "unanswered", "done"],
+            // Every change of state leaves a notice in the goal's chat.
+            ["notice", null, "state", "done"],
         ],
     );
     // A message that slips in after the change waits without a turn, and counts nowhere.
@@ -1752,9 +1654,14 @@ test("a goal that leaves open ends the wait of its queued messages with a notice
     await idle(space.id);
     assert.equal(s.calls().length, 1, "only the other goal's message gets a turn");
     assert.match(prompt(s.calls()[0] as string[]), /chat of the goal "Docs"/);
-    // Leaving open again with nothing queued adds no notice.
+    // Leaving open with nothing queued leaves only the change's notice.
     await s.api("PATCH", `/api/goals/${other.id}`, { state: "paused" });
-    assert.ok((await chat(s.store, space.id, other.id)).every((m) => m.notice === null));
+    assert.deepEqual(
+        (await chat(s.store, space.id, other.id))
+            .filter((m) => m.role === "notice")
+            .map((m) => [m.notice, m.text]),
+        [["state", "paused"]],
+    );
 });
 
 test("a goal that is not open takes no automation, linked or by a card", async () => {
@@ -1781,6 +1688,9 @@ test("a goal that is not open takes no automation, linked or by a card", async (
         method: null,
         automation: automation.id,
         version: "x",
+        state: null,
+        task: null,
+        toGoal: null,
     });
     const card = "card" in proposed ? proposed.card.id : "";
     const approved = await s.api("POST", `/api/spaces/${space.id}/cards/${card}/approve`, {});
@@ -2161,12 +2071,13 @@ test("Say something without a workspace makes one for the project and routes the
     assert.equal(read.body.code, "space.invalidAccess");
 });
 
-test("the agent creates goals, pauses, finishes and closes them and moves tasks, in its own space only", async () => {
+test("the agent creates and pauses goals at once, and asks the person to finish, close and move", async () => {
     const s = await setup();
     const { space, goal } = await s.create();
     const b = await s.addGoal(space.id, { title: "B" });
+    const c = await s.addGoal(space.id, { title: "C" });
     const { goal: foreign } = await s.create({ name: "Foreign" });
-    // A task a request of the workspace's chat started: its route follows the agent's move.
+    // A task a request of the workspace's chat started: its route follows the move.
     const said = await say(s, space.id, "Bump vite in storefront");
     await idle(space.id);
     const mine = (await s.store.task(said.routes[0]?.task as string)) as { id: string };
@@ -2174,6 +2085,9 @@ test("the agent creates goals, pauses, finishes and closes them and moves tasks,
     const loose = await s.store.createTask({ repo: "demo", title: "Loose", body: "" });
     const secret = await s.store.createTask({ repo: "secret", title: "Hidden", body: "" });
     await s.store.trackSpaceTask(space.id, secret.id, false, null);
+    // A quick task the workspace follows under no goal: filing it under one is a move too.
+    const quick = await s.store.createTask({ repo: "demo", title: "Quick", body: "" });
+    await s.store.trackSpaceTask(space.id, quick.id, true, null);
     const goalCall = (title: string) => ({
         method: "POST",
         path: "/api/manager/goals",
@@ -2182,12 +2096,17 @@ test("the agent creates goals, pauses, finishes and closes them and moves tasks,
     const state = (id: string, value: string) => ({
         method: "PATCH",
         path: `/api/manager/goals/${id}`,
-        body: { state: value },
+        body: { state: value, reason: "It shipped" },
     });
     const moveCall = (task: string, to: string | null | undefined) => ({
         method: "POST",
         path: `/api/manager/tasks/${task}/move`,
-        body: to === undefined ? {} : { goal: to },
+        body: to === undefined ? {} : { goal: to, reason: "Belongs there" },
+    });
+    const track = (task: string, to: string) => ({
+        method: "PUT",
+        path: `/api/manager/tasks/${task}`,
+        body: { goal: to },
     });
     s.plan([
         {
@@ -2199,13 +2118,19 @@ test("the agent creates goals, pauses, finishes and closes them and moves tasks,
                 goalCall("Four"),
                 state(b.id, "paused"),
                 state(b.id, "open"),
+                state(b.id, "paused"),
                 state(foreign.id, "closed"),
                 moveCall(mine.id, null),
                 moveCall(mine.id, b.id),
+                moveCall(mine.id, goal.id),
                 moveCall(loose.id, goal.id),
                 moveCall(secret.id, goal.id),
                 moveCall(mine.id, undefined),
                 state(goal.id, "done"),
+                state(c.id, "closed"),
+                track(loose.id, c.id),
+                track(quick.id, c.id),
+                { method: "DELETE", path: `/api/manager/tasks/${loose.id}` },
             ],
         },
     ]);
@@ -2221,27 +2146,102 @@ test("the agent creates goals, pauses, finishes and closes them and moves tasks,
             [429, "manager.turnGoalsLimit"],
             [200, null],
             [400, "goal.invalidState"],
-            [404, "goal.notFound"],
-            [200, null],
             [409, "goal.notOpen"],
+            [404, "goal.notFound"],
+            [201, null],
+            [409, "goal.notOpen"],
+            [409, "manager.taskThere"],
             [404, "manager.taskNotFollowed"],
             [403, "manager.projectForbidden"],
             [400, "goal.required"],
+            [201, null],
+            [201, null],
             [200, null],
+            [201, null],
+            [201, null],
         ],
     );
+    // Pausing is at once, with the agent's notice; finishing, closing and moving wait.
     const goals = await s.store.goals(space.id);
     assert.deepEqual(
         goals.map((g) => [g.title, g.state]),
         [
-            ["Ship", "done"],
+            ["Ship", "open"],
             ["B", "paused"],
+            ["C", "open"],
             ["One", "open"],
             ["Two", "open"],
             ["Three", "open"],
         ],
     );
-    assert.equal(goals[2]?.purpose, "Reach One");
+    assert.deepEqual(
+        (await chat(s.store, space.id, b.id))
+            .filter((m) => m.role === "notice")
+            .map((m) => [m.notice, m.text, m.author]),
+        [["agentState", "paused", null]],
+    );
     assert.equal((await s.store.goal(foreign.id))?.state, "open");
+    assert.equal(
+        (await s.store.spaceTasks(space.id)).find((t) => t.task === mine.id)?.goal,
+        goal.id,
+    );
+    const cards = await s.store.spaceCards(space.id, {}, ["pending"]);
+    const move = cards.find((card) => card.kind === "move" && card.task === mine.id);
+    // A task followed for the first time is filed at once; one followed under none waits.
+    const tasks = await s.store.spaceTasks(space.id);
+    assert.deepEqual(
+        [
+            tasks.find((t) => t.task === loose.id)?.goal,
+            tasks.find((t) => t.task === quick.id)?.goal,
+        ],
+        [c.id, null],
+    );
+    const refile = cards.find((card) => card.kind === "move" && card.task === quick.id);
+    assert.deepEqual([refile?.goal, refile?.toGoal], [goal.id, c.id]);
+    // Untracking a task filed under a goal only proposes to take it out.
+    const unfile = cards.find((card) => card.kind === "move" && card.task === loose.id);
+    assert.deepEqual([unfile?.toGoal, tasks.some((t) => t.task === loose.id)], [null, true]);
+    const done = cards.find((card) => card.kind === "goal" && card.state === "done");
+    const close = cards.find((card) => card.kind === "goal" && card.state === "closed");
+    assert.deepEqual(
+        [move?.goal, move?.task, move?.toGoal, move?.target, move?.reason],
+        [goal.id, mine.id, null, `task:${mine.id}`, "Belongs there"],
+    );
+    assert.deepEqual([done?.goal, done?.target, done?.title], [goal.id, `goal:${goal.id}`, "Ship"]);
+    assert.equal(close?.goal, c.id);
+    // The person approves: the task moves, its route follows, the goal is done with a notice.
+    const decide = (card: string, decision: string) =>
+        s.api("POST", `/api/spaces/${space.id}/cards/${card}/${decision}`);
+    assert.equal((await decide(move?.id as string, "approve")).body.status, "done");
     assert.equal((await s.store.spaceTasks(space.id)).find((t) => t.task === mine.id)?.goal, null);
+    assert.deepEqual([(await s.store.spaceRoute(said.routes[0]?.id as string))?.kind], ["task"]);
+    assert.equal((await decide(done?.id as string, "approve")).body.status, "done");
+    assert.equal((await s.store.goal(goal.id))?.state, "done");
+    const notice = (await chat(s.store, space.id, goal.id)).find((m) => m.notice === "state");
+    assert.deepEqual([notice?.text, notice?.ref], ["done", done?.id]);
+    // A card on a goal that changed meanwhile closes without effect.
+    await s.api("PATCH", `/api/goals/${c.id}`, { state: "closed" });
+    const stale = await decide(close?.id as string, "approve");
+    assert.deepEqual([stale.body.status, stale.body.closed], ["dismissed", "settled"]);
+    await idle(space.id);
+});
+
+test("closing a goal cancels the queued tasks it started, finishing it does not", async () => {
+    const s = await setup();
+    const { space, goal } = await s.create();
+    const other = await s.addGoal(space.id, { title: "Other" });
+    const queued = await s.store.createTask({ repo: "demo", title: "Queued", body: "" });
+    const kept = await s.store.createTask({ repo: "demo", title: "Kept", body: "" });
+    // A task the workspace only follows (someone else's) is not its to cancel.
+    const followed = await s.store.createTask({ repo: "demo", title: "Followed", body: "" });
+    await s.store.trackSpaceTask(space.id, queued.id, true, goal.id);
+    await s.store.trackSpaceTask(space.id, kept.id, true, other.id);
+    await s.store.trackSpaceTask(space.id, followed.id, false, goal.id);
+    await s.api("PATCH", `/api/goals/${other.id}`, { state: "done" });
+    assert.equal((await s.store.task(kept.id))?.status, "queued");
+    const closed = await s.api("PATCH", `/api/goals/${goal.id}`, { state: "closed" });
+    assert.equal(closed.status, 200, JSON.stringify(closed.body));
+    const task = await s.store.task(queued.id);
+    assert.deepEqual([task?.status, task?.error], ["cancelled", "cancelled: goal closed"]);
+    assert.equal((await s.store.task(followed.id))?.status, "queued");
 });
