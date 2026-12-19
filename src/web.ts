@@ -6,13 +6,15 @@ import { extname, join, normalize, sep } from "node:path";
 // Where `pnpm build` puts the panel.
 export const WEB_DIR = join(import.meta.dirname, "..", "web", "dist");
 
-const TYPES: Record<string, string> = {
+// nosniff keeps a wrong type as it is: every kind of file the panel ships needs its own here.
+export const TYPES: Record<string, string> = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".json": "application/json",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".webp": "image/webp",
     ".ico": "image/x-icon",
     ".woff2": "font/woff2",
     ".txt": "text/plain; charset=utf-8",
