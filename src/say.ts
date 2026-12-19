@@ -198,6 +198,43 @@ const DONE = anywhere(
         "wydane|mamy to|domknięte",
 );
 const MOVE = lead("move|reassign|shift|przenieś|przesuń|przypisz");
+// Verbs that steer a goal as a whole: closing, finishing, stopping, archiving, resuming or
+// reopening it is the agent's, with its tools, never a task. Deleting and removing are work as
+// often as not, so they steer a goal only when nothing but the goal's name is beside them.
+const STEER_FORMS =
+    "clos(?:e|es|ed|ing)|finish(?:es|ed|ing)?|stop(?:s|ped|ping)?|archiv(?:e|es|ed|ing)|" +
+    "resum(?:e|es|ed|ing)|reopen(?:s|ed|ing)?|" +
+    "zamknij(?:my|cie)?|zamkn\\p{L}*|zamyk\\p{L}*|zakończ\\p{L}*|kończ\\p{L}*|" +
+    "zatrzymaj(?:my|cie)?|zatrzym\\p{L}*|wstrzym\\p{L}*|wznów(?:my|cie)?|wznow\\p{L}*|" +
+    "wznaw\\p{L}*|zarchiwizuj\\p{L}*|zarchiwizow\\p{L}*|archiwizuj\\p{L}*|przywróć\\p{L}*";
+// At the start of a request only: in a sentence ("make the modal close on Escape") they are work.
+const STEER = lead(STEER_FORMS);
+const STEER_WORD = new RegExp(
+    `^(?:${STEER_FORMS}|delet(?:e|es|ed|ing)|remov(?:e|es|ed|ing)|usuń(?:my|cie)?|usun\\p{L}*|` +
+        "skasuj\\p{L}*|open(?:s|ed|ing)?|otwórz|otwórzmy)$",
+    "iu",
+);
+// What may stand beside a goal's name and a steering verb without being work of its own.
+const STEER_FILLER = new Set(
+    words(
+        "the a an this that it its goal please now again whole entire let lets s we " +
+            "cel celu celem ten tę ta to proszę ponownie teraz cały całą",
+    ),
+);
+
+// `text` names every topic word of the goal `title` and its other words are only verbs that
+// steer a goal ("Close the checkout redesign", "Zakończ przebudowę koszyka"): it is about the
+// goal, not work in it.
+export function steersGoal(text: string, title: string): boolean {
+    const titleWords = topicWords(title);
+    const said = topicWords(text);
+    if (titleWords.size === 0 || [...titleWords].some((w) => !said.has(w))) return false;
+    const named = new Set(normalize(title).split(" ").map(stem));
+    const rest = normalize(text)
+        .split(" ")
+        .filter((w) => w && !named.has(stem(w)) && !STEER_FILLER.has(w));
+    return rest.length > 0 && rest.every((w) => STEER_WORD.test(w));
+}
 // "For search, try…": a note for a goal named at the start, or "also" or "try" for a clear one.
 const ADDRESS = lead("for|on|about|regarding|dla|w sprawie|co do|odnośnie|przy|w");
 const FOLLOW = anywhere("also|try|instead|też|także|również|spróbuj|zamiast");
@@ -319,6 +356,11 @@ export function planOne(goals: readonly SayGoal[], raw: string): SayPlan {
         (clear && normalize(text) === normalize(clear.title))
     )
         return talk(clear?.id ?? near);
+    // Steering a goal by its name alone is never work in it.
+    const steered = goals
+        .filter((goal) => steersGoal(text, goal.title))
+        .sort((a, b) => topicWords(b.title).size - topicWords(a.title).size)[0];
+    if (steered) return talk(steered.id);
     if (
         QUESTION.test(text) ||
         /\?\s*$/.test(text) ||
@@ -329,9 +371,16 @@ export function planOne(goals: readonly SayGoal[], raw: string): SayPlan {
         MOVE.test(text)
     )
         return talk();
-    // A topic word of a goal's title: enough for the agent to close, pause or finish it.
+    // A topic word of a goal's title: enough for the agent to close, pause, finish or resume it.
     const hit = ranked.find((entry) => entry.score >= 2)?.goal;
-    if (hit && (CLOSE.test(text) || PAUSE.test(text) || DONE.test(text))) return talk(hit.id);
+    if (
+        hit &&
+        (CLOSE.test(text) ||
+            PAUSE.test(text) ||
+            DONE.test(text) ||
+            STEER.test(text.replace(POLITE, "")))
+    )
+        return talk(hit.id);
     const addressed = ADDRESS.test(text) ? hit : clear;
     if (addressed && (ADDRESS.test(text) || FOLLOW.test(text)))
         return { kind: "pass", goal: addressed.id };

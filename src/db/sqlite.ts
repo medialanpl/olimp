@@ -2380,6 +2380,19 @@ export class SqliteDatabase {
             .run(JSON.stringify(ids));
     }
 
+    // OLIMP's events about `ref` in a chat (a goal's, null for the space's own) that wait for a
+    // turn leave the queue unread, and those a running turn took are not given back to the queue
+    // if it fails: what they told no longer holds there. How many changed.
+    async unqueueSpaceEvents(space: string, goal: string | null, ref: string): Promise<number> {
+        const done = this.db
+            .prepare(
+                "UPDATE space_messages SET status = NULL WHERE space = ? AND goal IS ? AND " +
+                    "role = 'event' AND ref = ? AND status IN ('queued', 'taken')",
+            )
+            .run(space, goal, ref);
+        return Number(done.changes);
+    }
+
     // A new card, unless the space has one undecided for the same target: the same proposal
     // returns that one (`existing`), another one (a new head, method, version or goal) replaces
     // it. `busy` while OLIMP carries the target's card out.
