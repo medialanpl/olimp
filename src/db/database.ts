@@ -62,6 +62,8 @@ export type { CostGroup };
 export interface CostRow extends Usage {
     key: string | null;
     agent?: AgentName;
+    // By model, the effort level the calls ran at; null is the CLI's own.
+    effort?: string | null;
     jobs: number;
     done: number;
     failed: number;
@@ -180,6 +182,8 @@ export interface TaskTemplate {
 // the files attached to it, kept beside the task in OLIMP_HOME, not in the repository.
 export interface TaskExtras {
     model: string | null;
+    // The effort level (null is the agent's default: the project's, the installation's, the CLI's).
+    effort: string | null;
     attachments: string[];
 }
 
@@ -190,6 +194,7 @@ export interface Dispatch {
     // The subtasks' agent and model; null is the dispatched task's own.
     agent?: AgentName | null;
     model?: string | null;
+    effort?: string | null;
     // What the user would like one subtask to cost at most: told to the agent, not enforced.
     budgetUsd?: number | null;
 }
@@ -240,6 +245,9 @@ export interface Task extends TaskTemplate, TaskExtras, Authored, Usage {
     // The model the step ran on, as the CLI reported it, else the one asked for; null is the
     // agent's own default, or a task that has not run (or ran before migration 25).
     usedModel: string | null;
+    // The effort level the step ran at, the one asked for or the agent's default; null is the
+    // CLI's own, an agent without levels, or a task from before migration 27.
+    usedEffort: string | null;
     createdAt: string;
     updatedAt: string;
 }
@@ -256,6 +264,7 @@ export type TaskInput = Pick<Task, "repo" | "title" | "body"> &
             | "thread"
             | "retryOf"
             | "model"
+            | "effort"
             | "attachments"
             | "variantGroup"
             | "variant"
@@ -280,6 +289,7 @@ export type TaskPatch = Partial<
         | "linesDeleted"
         | "sessionId"
         | "usedModel"
+        | "usedEffort"
         | keyof Usage
     >
 >;
@@ -296,6 +306,9 @@ export interface Automation extends Authored {
     title: string | null;
     body: string | null;
     agent: AgentName | null;
+    // The template's model and effort level; null is the agent's default.
+    model: string | null;
+    effort: string | null;
     skill: string | null;
     integrations: string[] | null;
     // A shell command run before each scheduled start; any exit code but 0 skips that start.
@@ -311,8 +324,8 @@ export type Builtin = "weave" | "lint";
 // The author is set when the automation is created and stays when someone else changes it.
 export type AutomationInput = Omit<
     Automation,
-    "id" | "lastRunAt" | "createdAt" | "author" | "builtin" | "condition"
-> & { condition?: string | null };
+    "id" | "lastRunAt" | "createdAt" | "author" | "builtin" | "condition" | "model" | "effort"
+> & { condition?: string | null; model?: string | null; effort?: string | null };
 
 export interface Workflow extends Authored {
     id: string;
@@ -336,8 +349,9 @@ export interface Step extends Partial<Usage> {
     // Old runs store the types agent, condition and pr.
     type: NodeType | "condition" | "pr";
     agent?: AgentName;
-    // An agent step's model, as a task's `usedModel`.
+    // An agent step's model and effort level, as a task's `usedModel` and `usedEffort`.
     model?: string | null;
+    effort?: string | null;
     status: StepStatus;
     startedAt: string;
     finishedAt: string | null;
@@ -414,6 +428,12 @@ export interface WorkflowRun extends Authored, Usage {
     thread: string | null;
     // What the user who started the run asked; every agent step sees it.
     input: string | null;
+    // The agent, model and effort level the user picked for the run: its agent steps without an
+    // agent of their own run on that agent, and those on it take the model and level unless the
+    // step sets its own. Null is the project's.
+    agent: AgentName | null;
+    model: string | null;
+    effort: string | null;
     // The run of a sub-workflow node that started this one.
     parentRun: string | null;
     status: RunStatus;
@@ -428,6 +448,9 @@ export interface WorkflowRun extends Authored, Usage {
 }
 
 export type RunSummary = Omit<WorkflowRun, "definition" | "steps" | "state">;
+
+// The agent, model and effort level picked when a run is started or continued.
+export type RunPick = Pick<WorkflowRun, "agent" | "model" | "effort">;
 
 export type RunPatch = Partial<
     Pick<

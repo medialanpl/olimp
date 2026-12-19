@@ -14,7 +14,7 @@ import {
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useFormatter, useNow, useTranslations } from "use-intl";
-import { AgentMark, agentLabel } from "@/components/agent-mark";
+import { ModelChip } from "@/components/model-chip";
 import {
     ErrorState,
     FormError,
@@ -41,9 +41,6 @@ import {
     DropdownMenu,
     DropdownMenuCheckboxItem,
     DropdownMenuContent,
-    DropdownMenuRadioGroup,
-    DropdownMenuRadioItem,
-    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -68,7 +65,6 @@ import {
     keys,
     useAgentDefaults,
     useAutomations,
-    useInstalled,
     useIntegrations,
     useRepo,
     useRuns,
@@ -112,6 +108,9 @@ export interface Draft {
     body: string;
     // null follows the project's agent; only a new automation has it, the API stores the agent.
     agent: AgentName | null;
+    // The template's model and effort level; null is the agent's default.
+    model: string | null;
+    effort: string | null;
     skill: string | null;
     workflow: { id: string; name: string } | null;
     integrations: string[];
@@ -125,6 +124,8 @@ export const blankDraft = (): Draft => ({
     enabled: true,
     body: "",
     agent: null,
+    model: null,
+    effort: null,
     skill: null,
     workflow: null,
     integrations: [],
@@ -137,6 +138,8 @@ export const draftOf = (a: Automation, workflows: Workflow[]): Draft => ({
     enabled: a.enabled,
     body: a.body ?? "",
     agent: a.agent,
+    model: a.model,
+    effort: a.effort,
     skill: a.skill,
     workflow: a.workflow
         ? { id: a.workflow, name: workflows.find((w) => w.id === a.workflow)?.name ?? a.workflow }
@@ -165,6 +168,8 @@ const payloadOf = (repo: string, d: Draft, builtin: boolean) => {
         skill: d.skill,
         integrations: d.integrations,
         ...(d.agent ? { agent: d.agent } : {}),
+        model: d.model,
+        effort: d.effort,
     };
 };
 
@@ -490,62 +495,26 @@ function When({ value, onChange }: { value: Schedule; onChange: (s: Schedule) =>
     );
 }
 
-const PROJECT_AGENT = "project";
-
+// The template's agent, model and level, picked as in a new task; a new automation that picks
+// none runs on the project's agent.
 function AgentChip({
     repo,
-    value,
-    allowDefault,
+    draft,
     onChange,
 }: {
     repo: string;
-    value: AgentName | null;
-    allowDefault: boolean;
-    onChange: (agent: AgentName | null) => void;
+    draft: Draft;
+    onChange: (patch: Pick<Draft, "agent" | "model" | "effort">) => void;
 }) {
-    const t = useTranslations("web");
-    const installed = useInstalled();
     const project = useRepo(repo);
     const defaults = useAgentDefaults();
     const fallback = project.data?.agents.agent ?? defaults.data?.agent ?? "claude";
-    const shown = value ?? fallback;
     return (
-        <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <PromptChip aria-label={t("fields.agent")}>
-                    <AgentMark agent={shown} />
-                    <span>
-                        {value
-                            ? agentLabel(value)
-                            : t("automations.projectAgent", { agent: agentLabel(shown) })}
-                    </span>
-                    <ChevronDownIcon />
-                </PromptChip>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-56">
-                <DropdownMenuRadioGroup
-                    value={value ?? PROJECT_AGENT}
-                    onValueChange={(agent) =>
-                        onChange(agent === PROJECT_AGENT ? null : (agent as AgentName))
-                    }
-                >
-                    {allowDefault && (
-                        <>
-                            <DropdownMenuRadioItem value={PROJECT_AGENT}>
-                                {t("automations.projectAgent", { agent: agentLabel(fallback) })}
-                            </DropdownMenuRadioItem>
-                            <DropdownMenuSeparator />
-                        </>
-                    )}
-                    {[...new Set([...installed, ...(value ? [value] : [])])].map((agent) => (
-                        <DropdownMenuRadioItem key={agent} value={agent}>
-                            <AgentMark agent={agent} />
-                            {agentLabel(agent)}
-                        </DropdownMenuRadioItem>
-                    ))}
-                </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-        </DropdownMenu>
+        <ModelChip
+            value={{ agent: draft.agent ?? fallback, model: draft.model, effort: draft.effort }}
+            primary={fallback}
+            onChange={onChange}
+        />
     );
 }
 
@@ -600,13 +569,11 @@ function IntegrationsChip({
 function WhatToRun({
     repo,
     draft,
-    isNew,
     builtin,
     set,
 }: {
     repo: string;
     draft: Draft;
-    isNew: boolean;
     builtin: boolean;
     set: (change: Partial<Draft>) => void;
 }) {
@@ -665,12 +632,7 @@ function WhatToRun({
                 )}
                 {!draft.workflow && (
                     <>
-                        <AgentChip
-                            repo={repo}
-                            value={draft.agent}
-                            allowDefault={isNew}
-                            onChange={(agent) => set({ agent })}
-                        />
+                        <AgentChip repo={repo} draft={draft} onChange={set} />
                         <IntegrationsChip
                             repo={repo}
                             value={draft.integrations}
@@ -947,13 +909,7 @@ function Editor({
                         <When value={draft.schedule} onChange={(schedule) => set({ schedule })} />
                     </Section>
                     <Section title={t("automations.whatToRun")}>
-                        <WhatToRun
-                            repo={repo}
-                            draft={draft}
-                            isNew={!saved}
-                            builtin={!!saved?.builtin}
-                            set={set}
-                        />
+                        <WhatToRun repo={repo} draft={draft} builtin={!!saved?.builtin} set={set} />
                     </Section>
                     <Section title={t("automations.condition")}>
                         <Input

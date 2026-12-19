@@ -1,7 +1,8 @@
 import { SlidersHorizontalIcon } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { AgentMark, agentLabel } from "@/components/agent-mark";
-import { ModelSelect } from "@/components/agent-select";
+import { EffortSelect, ModelSelect } from "@/components/agent-select";
+import { useEffortLabel } from "@/components/model-chip";
 import { ErrorState, FormError, Loading } from "@/components/page";
 import { times } from "@/components/skeletons";
 import {
@@ -59,6 +60,7 @@ function AgentsSkeleton() {
 // What this project runs on; anything left on default follows the installation's.
 export function Agents({ repo }: { repo: Repo }) {
     const t = useTranslations("web");
+    const effortLabel = useEffortLabel();
     const agents = useAgents();
     const defaults = useAgentDefaults();
     const write = useRepoWrite(repo.id);
@@ -118,6 +120,7 @@ export function Agents({ repo }: { repo: Repo }) {
                     <ul className="divide-y rounded-lg border">
                         {agents.data.map(({ agent, logins }) => {
                             const login = chosen.logins[agent] ?? DEFAULT;
+                            const inherited = defaults.data.efforts[agent];
                             const names = logins.map((l) => l.name);
                             return (
                                 <li
@@ -128,19 +131,57 @@ export function Agents({ repo }: { repo: Repo }) {
                                         <AgentMark agent={agent} />
                                         {agentLabel(agent)}
                                     </span>
-                                    <ModelSelect
-                                        agent={agent}
-                                        value={chosen.models[agent] ?? null}
-                                        disabled={write.isPending}
-                                        autoLabel={t("repo.byDefault", {
-                                            value: defaults.data.models[agent] ?? "auto",
-                                        })}
-                                        onChange={(model) =>
-                                            set({
-                                                models: withAgentValue(chosen.models, agent, model),
-                                            })
-                                        }
-                                    />
+                                    <div className="flex min-w-0 gap-2 max-sm:flex-col">
+                                        <ModelSelect
+                                            agent={agent}
+                                            value={chosen.models[agent] ?? null}
+                                            disabled={write.isPending}
+                                            autoLabel={t("repo.byDefault", {
+                                                value: defaults.data.models[agent] ?? "auto",
+                                            })}
+                                            onChange={(model) =>
+                                                // A new model goes back to its default level.
+                                                set({
+                                                    models: withAgentValue(
+                                                        chosen.models,
+                                                        agent,
+                                                        model,
+                                                    ),
+                                                    efforts: withAgentValue(
+                                                        chosen.efforts,
+                                                        agent,
+                                                        null,
+                                                    ),
+                                                })
+                                            }
+                                        />
+                                        <EffortSelect
+                                            agent={agent}
+                                            model={
+                                                chosen.models[agent] ??
+                                                defaults.data.models[agent] ??
+                                                null
+                                            }
+                                            value={chosen.efforts[agent] ?? null}
+                                            disabled={write.isPending}
+                                            defaultLabel={
+                                                inherited
+                                                    ? t("repo.byDefault", {
+                                                          value: effortLabel(inherited),
+                                                      })
+                                                    : undefined
+                                            }
+                                            onChange={(effort) =>
+                                                set({
+                                                    efforts: withAgentValue(
+                                                        chosen.efforts,
+                                                        agent,
+                                                        effort,
+                                                    ),
+                                                })
+                                            }
+                                        />
+                                    </div>
                                     <Select
                                         value={login}
                                         disabled={write.isPending}

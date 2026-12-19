@@ -19,6 +19,7 @@ import {
     agent,
     type Call,
     changesNote,
+    effort,
     folderAddress,
     folderFileNote,
     folderListNote,
@@ -54,6 +55,7 @@ export function registerTaskTools(
                 body: z.string().max(TASK_BODY_MAX).optional(),
                 agent: agent.optional(),
                 model: model.optional(),
+                effort: effort.optional(),
                 skill: skill.optional(),
                 integrations: integrations.optional(),
                 attachments: attachments.optional(),
@@ -70,6 +72,12 @@ export function registerTaskTools(
                             model: model
                                 .optional()
                                 .describe("The subtasks' model; the task's by default"),
+                            effort: effort
+                                .optional()
+                                .describe(
+                                    "The subtasks' effort level; the task's by default, on the " +
+                                        "same agent",
+                                ),
                             budgetUsd: z
                                 .number()
                                 .positive()
@@ -408,6 +416,12 @@ export function registerTaskTools(
                 id: id.describe("Any task of the thread"),
                 body: z.string().min(1).max(TASK_BODY_MAX).describe("What to do next"),
                 model: model.optional().describe("By default the model the thread used"),
+                effort: effort
+                    .optional()
+                    .describe(
+                        "By default the level the thread used, unless model changes it, " +
+                            "which goes back to the agent's default",
+                    ),
                 attachments: attachments.optional(),
                 title: z
                     .string()

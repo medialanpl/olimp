@@ -39,6 +39,7 @@ import {
     useTerminalShortcut,
 } from "@/components/job-page";
 import { Markdown } from "@/components/markdown";
+import { useEffortLabel } from "@/components/model-chip";
 import { NotesView } from "@/components/notes-view";
 import { Fact } from "@/components/page";
 import { RunView } from "@/components/run/run-view";
@@ -139,6 +140,7 @@ function TaskActions({ first, last, onUnread }: { first: Task; last: Task; onUnr
 
 function Meta({ task, thread }: { task: Task; thread: Task[] }) {
     const t = useTranslations("web");
+    const effortLabel = useEffortLabel();
     const added = thread.some((step) => step.linesAdded !== null)
         ? thread.reduce((total, step) => total + (step.linesAdded ?? 0), 0)
         : null;
@@ -177,6 +179,11 @@ function Meta({ task, thread }: { task: Task; thread: Task[] }) {
             )}
             {(task.usedModel ?? task.model) && (
                 <span className="font-mono">{task.usedModel ?? task.model}</span>
+            )}
+            {(task.usedEffort ?? task.effort) && (
+                <span title={t("prompt.effort")}>
+                    {effortLabel(task.usedEffort ?? task.effort)}
+                </span>
             )}
             {task.archivedAt && (
                 <Badge variant="secondary">

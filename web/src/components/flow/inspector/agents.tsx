@@ -2,7 +2,7 @@ import { PlugIcon, PlusIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslations } from "use-intl";
 import { agentLabel } from "@/components/agent-mark";
-import { AgentSelect, ModelSelect } from "@/components/agent-select";
+import { AgentSelect } from "@/components/agent-select";
 import {
     Field,
     NONE,
@@ -13,6 +13,7 @@ import {
     TimeoutField,
 } from "@/components/flow/inspector/fields";
 import { IntegrationLogo } from "@/components/integrations/integration-logo";
+import { ModelChip } from "@/components/model-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -33,8 +34,8 @@ import { useAgentDefaults, useIntegrations, useModels, useRepos, useSkills } fro
 import type { AskOption, Definition, GraphNode, IntegrationView } from "@/lib/types";
 
 // Who runs a step, the same for every node that starts an agent: the agent is the CLI that does
-// the work, the model is what that agent works with. With neither picked the step follows the
-// project, so both selects name what that is.
+// the work, the model and its effort level are what that agent works with, picked with the
+// composer's chip. With nothing picked the step follows the run, then the project.
 function RunnerFields({
     node,
     repo,
@@ -49,7 +50,6 @@ function RunnerFields({
     const project = repos.data?.find((r) => r.id === repo)?.agents;
     const fallback = project?.agent ?? defaults.data?.agent ?? "claude";
     const agent = node.agent ?? fallback;
-    const inherited = project?.models[agent] ?? defaults.data?.models[agent];
     return (
         // One under the other: side by side a narrow inspector cuts the names.
         <div className="space-y-3 rounded-xl border p-3">
@@ -62,12 +62,15 @@ function RunnerFields({
                         label: t("flow.field.projectAgent", { agent: agentLabel(fallback) }),
                     }}
                     disabled={readOnly}
-                    // A model belongs to its agent, so another agent starts from its default.
-                    onChange={(next) => set({ agent: next ?? undefined, model: undefined })}
+                    // A model belongs to its agent, so another agent starts from its defaults.
+                    onChange={(next) =>
+                        set({ agent: next ?? undefined, model: undefined, effort: undefined })
+                    }
                 />
             </Field>
             <Field id={field("model")} label={t("flow.field.model")}>
-                {models.isSuccess && !models.data.some((m) => m.agent === agent) ? (
+                {models.isSuccess &&
+                !models.data.some((m) => m.agent === agent && m.value !== "") ? (
                     // A CLI that lists no models still takes one by name.
                     <Input
                         id={field("model")}
@@ -77,18 +80,23 @@ function RunnerFields({
                         onChange={(e) => set({ model: e.target.value || undefined })}
                     />
                 ) : (
-                    <ModelSelect
-                        id={field("model")}
-                        agent={agent}
-                        value={node.model ?? null}
-                        autoLabel={
-                            inherited
-                                ? `${t("flow.field.defaultModel")} (${inherited})`
-                                : t("flow.field.defaultModel")
-                        }
-                        disabled={readOnly}
-                        onChange={(model) => set({ model: model ?? undefined })}
-                    />
+                    <div id={field("model")}>
+                        <ModelChip
+                            value={{
+                                agent,
+                                model: node.model ?? null,
+                                effort: node.effort ?? null,
+                            }}
+                            agents={[agent]}
+                            disabled={readOnly}
+                            onChange={(choice) =>
+                                set({
+                                    model: choice.model ?? undefined,
+                                    effort: choice.effort ?? undefined,
+                                })
+                            }
+                        />
+                    </div>
                 )}
             </Field>
             <p className="text-xs text-muted-foreground">{t("flow.field.runnerHint")}</p>

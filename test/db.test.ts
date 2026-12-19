@@ -19,7 +19,7 @@ after(() => rmSync(root, { recursive: true, force: true }));
 let n = 0;
 const home = () => join(root, `home-${n++}`);
 const stdio: ServerSpec = { kind: "stdio", command: "mcp", args: [], env: {} };
-const ALL_MIGRATIONS = Array.from({ length: 26 }, (_, i) => i + 1);
+const ALL_MIGRATIONS = Array.from({ length: 27 }, (_, i) => i + 1);
 
 test("the database is SQLite in OLIMP_HOME", async () => {
     const h = home();

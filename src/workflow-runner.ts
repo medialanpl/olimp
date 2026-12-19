@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { projectAgent, runAgent, threadBlock } from "./agent-step.ts";
-import { resumes } from "./agents.ts";
+import { type AgentName, resumes } from "./agents.ts";
 import type { Config } from "./config.ts";
 import { labelPr } from "./github.ts";
 import { HttpError } from "./http.ts";
@@ -10,7 +10,17 @@ import { SCRATCH_KEEP_DAYS } from "./limits.ts";
 import { must } from "./proc.ts";
 import { projectSecrets } from "./project.ts";
 import { openPullRequest, requestedBy } from "./pull-requests.ts";
-import type { Child, JobKind, RunState, RunWait, Step, Store, Task, WorkflowRun } from "./store.ts";
+import type {
+    Child,
+    JobKind,
+    RunPick,
+    RunState,
+    RunWait,
+    Step,
+    Store,
+    Task,
+    WorkflowRun,
+} from "./store.ts";
 import { totalUsage } from "./trace.ts";
 import { notifyJob } from "./webhooks.ts";
 import {
@@ -138,9 +148,30 @@ function agentPrompt(walk: Walk, prompt: string): string {
 
 const inMs = (ms: number | undefined) => (ms ? new Date(Date.now() + ms).toISOString() : null);
 
+// A node's agent, model and effort level: its own, else what the run was started with. The run's
+// model and level go only to steps on the run's agent; the rest is the project's, then the
+// installation's (runAgent). A node without an agent of its own picked its model for the
+// project's agent, so a run on another agent leaves that model and level out.
+async function pickOf(
+    walk: Walk,
+    node: { agent?: AgentName; model?: string; effort?: string },
+): Promise<{ agent: AgentName; model: string | null; effort: string | null }> {
+    const { wr } = walk;
+    const project = await projectAgent(walk.store, wr.repo);
+    const runAgent = wr.agent ?? project;
+    const agent = node.agent ?? runAgent;
+    const own = node.agent !== undefined || agent === project;
+    const ours = agent === runAgent;
+    return {
+        agent,
+        model: (own ? node.model : undefined) ?? (ours ? wr.model : null),
+        effort: (own ? node.effort : undefined) ?? (ours ? wr.effort : null),
+    };
+}
+
 async function agentNode(walk: Walk, node: NodeOf<"agent">, step: Step): Promise<NodeResult> {
     const { store, cfg, wr, state } = walk;
-    const agent = node.agent ?? (await projectAgent(store, wr.repo));
+    const { agent, model, effort } = await pickOf(walk, node);
     let prompt = agentPrompt(walk, node.prompt);
     const failedCheck = state.failedCheck;
     if (failedCheck && !node.prompt.includes(`nodes.${failedCheck.node}.output`))
@@ -174,7 +205,8 @@ async function agentNode(walk: Walk, node: NodeOf<"agent">, step: Step): Promise
                 agent,
                 skill: node.skill ?? null,
                 integrations: node.integrations ?? [],
-                model: node.model ?? null,
+                model,
+                effort,
                 resume: session,
                 ...(node.allowedTools && { tools: node.allowedTools }),
                 ...(node.bashAllowlist && { commands: node.bashAllowlist }),
@@ -200,7 +232,7 @@ async function agentNode(walk: Walk, node: NodeOf<"agent">, step: Step): Promise
         }
     }
     if (result.sessionId) state.sessions[node.id] = { agent, id: result.sessionId };
-    Object.assign(step, usage, { model: result.model });
+    Object.assign(step, usage, { model: result.model, effort: result.effort });
     state.outputs[node.id] = {
         summary: stripVerdict(result.output.trim()).slice(-SUMMARY_MAX),
         verdict: verdict ?? "",
@@ -298,6 +330,7 @@ async function subtaskOf(
         skill: template.skill ?? null,
         integrations: template.integrations ?? [],
         model: template.model ?? null,
+        effort: template.effort ?? null,
         author: walk.wr.author,
         parentRun: walk.wr.id,
     });
@@ -366,7 +399,7 @@ async function execute(walk: Walk, node: GraphNode, step: Step): Promise<Outcome
                 walk,
                 node,
                 agentPrompt(walk, node.prompt) + budgetNote(node.budgetUsd),
-                { ...(node.agent && { agent: node.agent }), model: node.model ?? null },
+                await pickOf(walk, node),
             );
             return {
                 wait: {
@@ -388,10 +421,9 @@ async function execute(walk: Walk, node: GraphNode, step: Step): Promise<Outcome
                     agentPrompt(walk, agent.prompt || "{{task}}") +
                     budgetNote(agent.budgetUsd);
                 const task = await subtaskOf(walk, agent, body, {
-                    ...(agent.agent && { agent: agent.agent }),
+                    ...(await pickOf(walk, agent)),
                     skill: agent.skill ?? null,
                     integrations: agent.integrations ?? [],
-                    model: agent.model ?? null,
                 });
                 children.push({
                     kind: "task",
@@ -849,6 +881,8 @@ export async function continueThread(
     found: WorkflowRun,
     input: string,
     author: string | null,
+    // What the continuation runs on; by default what the thread's last run had.
+    pick?: RunPick,
 ): Promise<WorkflowRun> {
     const thread = found.thread ?? found.id;
     const last = (await store.threadRuns(thread)).at(-1) ?? found;
@@ -870,7 +904,16 @@ export async function continueThread(
             run: last.id,
             node: String(misfit.params.node),
         });
-    return store.createRun({ ...current, definition }, null, author, null, input, null, thread);
+    return store.createRun(
+        { ...current, definition },
+        null,
+        author,
+        null,
+        input,
+        null,
+        thread,
+        pick ?? { agent: last.agent, model: last.model, effort: last.effort },
+    );
 }
 
 // A person's answer to the gate or question a run waits at; false when it does not wait for one.

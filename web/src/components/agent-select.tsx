@@ -1,5 +1,6 @@
 import { useTranslations } from "use-intl";
 import { AGENT_NAMES, AgentMark, agentLabel } from "@/components/agent-mark";
+import { useEffortLabel } from "@/components/model-chip";
 import {
     Select,
     SelectContent,
@@ -7,6 +8,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+import { EFFORT_AGENTS, levelsOf } from "@/lib/model-choice";
 import { useAgents, useModels } from "@/lib/queries";
 import type { AgentName } from "@/lib/types";
 
@@ -73,10 +75,10 @@ export function ModelSelect({
     const models = useModels();
     const agents = useAgents();
     const installed = agents.data?.some((a) => a.agent === agent && a.bin) ?? false;
-    const listed = models.data?.filter((m) => m.agent === agent) ?? [];
+    const listed = models.data?.filter((m) => m.agent === agent && m.value !== "") ?? [];
     const options =
         value && !listed.some((m) => m.value === value)
-            ? [...listed, { agent, value, label: value, description: "" }]
+            ? [...listed, { agent, value, label: value, description: "", efforts: [] }]
             : listed;
     return (
         <Select
@@ -97,6 +99,57 @@ export function ModelSelect({
                 {options.map((m) => (
                     <SelectItem key={m.value} value={m.value}>
                         {m.label}
+                    </SelectItem>
+                ))}
+            </SelectContent>
+        </Select>
+    );
+}
+
+// The second choice beside a model: its effort level, as its CLI lists them; "Default" leaves it
+// to the next default. Only Claude and Codex take one; a model without levels leaves it disabled.
+// The saved level is kept even when the CLI no longer lists it.
+export function EffortSelect({
+    id,
+    agent,
+    model,
+    value,
+    disabled,
+    onChange,
+    defaultLabel,
+}: {
+    id?: string;
+    agent: AgentName;
+    model: string | null;
+    value: string | null;
+    disabled?: boolean;
+    onChange: (effort: string | null) => void;
+    defaultLabel?: string;
+}) {
+    const t = useTranslations("web");
+    const effortLabel = useEffortLabel();
+    const models = useModels();
+    if (!EFFORT_AGENTS.includes(agent)) return null;
+    const levels = levelsOf(models.data, agent, model);
+    const options = value && !levels.includes(value) ? [...levels, value] : levels;
+    return (
+        <Select
+            value={value ?? AUTO}
+            disabled={disabled || !options.length}
+            onValueChange={(effort) => onChange(effort === AUTO ? null : effort)}
+        >
+            <SelectTrigger
+                id={id}
+                aria-label={t("settings.effortOf", { agent })}
+                className="w-full shrink-0 sm:w-36"
+            >
+                <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+                <SelectItem value={AUTO}>{defaultLabel ?? effortLabel(null)}</SelectItem>
+                {options.map((level) => (
+                    <SelectItem key={level} value={level}>
+                        {effortLabel(level)}
                     </SelectItem>
                 ))}
             </SelectContent>

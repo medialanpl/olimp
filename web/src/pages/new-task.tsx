@@ -18,8 +18,9 @@ import { type ReactNode, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { AddRepoMenu } from "@/components/add-repo";
-import { AgentMark, agentLabel } from "@/components/agent-mark";
+import { agentLabel } from "@/components/agent-mark";
 import { EmptyState } from "@/components/empty-state";
+import { ModelChip, useEffortLabel } from "@/components/model-chip";
 import { ErrorState, FormError, Loading } from "@/components/page";
 import { PromptBox, PromptChip } from "@/components/prompt-box";
 import { times } from "@/components/skeletons";
@@ -58,6 +59,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { useAttachments } from "@/lib/attachments";
+import { choiceBody, levelsOf, type ModelChoice } from "@/lib/model-choice";
 import { lastRepo, rememberRepo } from "@/lib/nav";
 import {
     useAgentDefaults,
@@ -136,91 +138,6 @@ function ProjectChip({
     );
 }
 
-export type ModelChoice = { agent: AgentName; model: string | null };
-
-const choiceKey = (c: ModelChoice) => `${c.agent}:${c.model ?? "auto"}`;
-
-// The model is picked, not the agent: a Codex model runs the task with Codex.
-// "auto" is no model at all, so the agent's CLI takes its own default.
-export function ModelChip({
-    value,
-    onChange,
-}: {
-    value: ModelChoice;
-    onChange: (choice: ModelChoice) => void;
-}) {
-    const t = useTranslations("web");
-    const models = useModels();
-    const [open, setOpen] = useState(false);
-    const installed = useInstalled();
-    const current = models.data?.find((m) => m.agent === value.agent && m.value === value.model);
-    const item = (choice: ModelChoice, label: string, description: string) => (
-        <CommandItem
-            key={choiceKey(choice)}
-            value={choiceKey(choice)}
-            keywords={[label]}
-            data-checked={choiceKey(choice) === choiceKey(value)}
-            onSelect={() => {
-                onChange(choice);
-                setOpen(false);
-            }}
-        >
-            <div className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{label}</span>
-                {description && (
-                    <span className="truncate text-xs text-muted-foreground">{description}</span>
-                )}
-            </div>
-        </CommandItem>
-    );
-    return (
-        <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger asChild>
-                <PromptChip aria-label={t("prompt.model")}>
-                    <AgentMark agent={value.agent} />
-                    <span>{value.model ? (current?.label ?? value.model) : t("prompt.auto")}</span>
-                    <ChevronDownIcon />
-                </PromptChip>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-80 p-0">
-                <Command defaultValue={choiceKey(value)}>
-                    <CommandList className="max-h-96">
-                        {models.isPending && (
-                            <Loading className="space-y-4 p-3">
-                                {times(3).map((row) => (
-                                    <div key={row} className="space-y-1.5">
-                                        <Skeleton className="h-4 w-32" />
-                                        <Skeleton className="h-3 w-48" />
-                                    </div>
-                                ))}
-                            </Loading>
-                        )}
-                        {models.isError && (
-                            <p className="px-3 pt-3 text-xs text-destructive">
-                                {t("prompt.modelsError")}
-                            </p>
-                        )}
-                        {installed.map((agent) => (
-                            <CommandGroup key={agent} heading={agentLabel(agent)}>
-                                {item(
-                                    { agent, model: null },
-                                    t("prompt.auto"),
-                                    t("prompt.autoHint"),
-                                )}
-                                {models.data
-                                    ?.filter((m) => m.agent === agent)
-                                    .map((m) =>
-                                        item({ agent, model: m.value }, m.label, m.description),
-                                    )}
-                            </CommandGroup>
-                        ))}
-                    </CommandList>
-                </Command>
-            </PopoverContent>
-        </Popover>
-    );
-}
-
 // A setting chosen behind "+", shown so it is not forgotten; × puts it back to the default.
 function ActiveChip({
     icon,
@@ -247,6 +164,7 @@ export interface DispatchSettings {
     inFlight: number;
     agent: AgentName | null;
     model: string | null;
+    effort: string | null;
     budgetUsd: number | null;
 }
 
@@ -257,6 +175,7 @@ const DISPATCH_DEFAULT: DispatchSettings = {
     inFlight: IN_FLIGHT_MAX,
     agent: null,
     model: null,
+    effort: null,
     budgetUsd: null,
 };
 // Radix Select has no empty value, so "as the parent" is this one.
@@ -300,13 +219,17 @@ function DispatchChip({
     onChange,
 }: {
     value: DispatchSettings;
-    parent: AgentName;
+    parent: ModelChoice;
     onChange: (value: DispatchSettings | null) => void;
 }) {
     const t = useTranslations("web");
+    const effortLabel = useEffortLabel();
     const models = useModels();
     const installed = useInstalled();
-    const runner = value.agent ?? parent;
+    const runner = value.agent ?? parent.agent;
+    // Subtasks on the parent's agent run on its model unless they get their own.
+    const subModel = value.model ?? (runner === parent.agent ? parent.model : null);
+    const levels = levelsOf(models.data, runner, subModel);
     const set = (patch: Partial<DispatchSettings>) => onChange({ ...value, ...patch });
     const counts = (list: number[]) => list.map((n): [string, string] => [String(n), String(n)]);
     return (
@@ -357,7 +280,11 @@ function DispatchChip({
                         ...installed.map((agent): [string, string] => [agent, agentLabel(agent)]),
                     ]}
                     onChange={(agent) =>
-                        set({ agent: agent === PARENT ? null : (agent as AgentName), model: null })
+                        set({
+                            agent: agent === PARENT ? null : (agent as AgentName),
+                            model: null,
+                            effort: null,
+                        })
                     }
                 />
                 <Choice
@@ -366,11 +293,25 @@ function DispatchChip({
                     options={[
                         [PARENT, t("prompt.dispatch_parent")],
                         ...(models.data ?? [])
-                            .filter((m) => m.agent === runner)
+                            // Auto has no value of its own: "as the parent" stands for it.
+                            .filter((m) => m.agent === runner && m.value !== "")
                             .map((m): [string, string] => [m.value, m.label]),
                     ]}
-                    onChange={(model) => set({ model: model === PARENT ? null : model })}
+                    onChange={(model) =>
+                        set({ model: model === PARENT ? null : model, effort: null })
+                    }
                 />
+                {levels.length > 0 && (
+                    <Choice
+                        label={t("prompt.dispatch_effort")}
+                        value={value.effort ?? PARENT}
+                        options={[
+                            [PARENT, t("prompt.dispatch_parent")],
+                            ...levels.map((level): [string, string] => [level, effortLabel(level)]),
+                        ]}
+                        onChange={(effort) => set({ effort: effort === PARENT ? null : effort })}
+                    />
+                )}
                 <Label className="flex items-center justify-between gap-3 font-normal">
                     {t("prompt.dispatch_budget")}
                     <Input
@@ -602,10 +543,8 @@ export function NewTaskPage() {
     const repo =
         repos.data?.find((entry) => entry.id === picked) ??
         (repos.data?.length === 1 ? repos.data[0] : undefined);
-    const choice = ownChoice ?? {
-        agent: repo?.agents.agent ?? defaults.data?.agent ?? "claude",
-        model: null,
-    };
+    const projectAgent = repo?.agents.agent ?? defaults.data?.agent ?? "claude";
+    const choice: ModelChoice = ownChoice ?? { agent: projectAgent, model: null, effort: null };
     const worktree = ownWorktree ?? repo?.settings.workspace !== "checkout";
     const inCheckout = !!repo?.git && !worktree;
     const skill = ownSkill !== undefined ? ownSkill : skillOf(repo?.settings.defaultSkill ?? null);
@@ -620,7 +559,7 @@ export function NewTaskPage() {
                     ...(ownChoice ? { agent: ownChoice.agent } : {}),
                     integrations: chosen,
                     attachments: attachments.ids,
-                    ...(choice.model ? { model: choice.model } : {}),
+                    ...choiceBody(choice),
                     ...(skill ? { skill: skill.id } : {}),
                     ...(variants > 1 && repo?.git && !dispatch ? { variants } : {}),
                     ...(dispatch && repo?.git ? { dispatch } : {}),
@@ -646,7 +585,10 @@ export function NewTaskPage() {
         mutationFn: (prompt: string) =>
             api<RunSummary>(`/api/workflows/${workflow?.id}/run`, {
                 method: "POST",
-                body: { input: prompt.trim() },
+                body: {
+                    input: prompt.trim(),
+                    ...(ownChoice ? { agent: ownChoice.agent, ...choiceBody(ownChoice) } : {}),
+                },
             }),
         onSuccess: (run) => navigate(`/tasks/${run.id}`),
     });
@@ -810,9 +752,15 @@ export function NewTaskPage() {
                                                     setSkill(undefined);
                                             }}
                                         />
-                                        {asTask && (
-                                            <ModelChip value={choice} onChange={setChoice} />
-                                        )}
+                                        <ModelChip
+                                            value={choice}
+                                            onChange={(next) => {
+                                                setChoice(next);
+                                                // Subtasks may run on the new model, which may not take their level.
+                                                setDispatch((d) => d && { ...d, effort: null });
+                                            }}
+                                            primary={projectAgent}
+                                        />
                                         {skill && (
                                             <ActiveChip
                                                 icon={<SparklesIcon />}
@@ -862,7 +810,7 @@ export function NewTaskPage() {
                                         {repo?.git && asTask && dispatch && (
                                             <DispatchChip
                                                 value={dispatch}
-                                                parent={choice.agent}
+                                                parent={choice}
                                                 onChange={setDispatch}
                                             />
                                         )}

@@ -1,17 +1,73 @@
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
-import { AGENTS, type AgentName } from "./agents.ts";
+import { AGENTS, type AgentName, isEffort } from "./agents.ts";
 import type { Config } from "./config.ts";
 import { run } from "./proc.ts";
 import { agentEnv } from "./sandbox.ts";
 
 export interface ModelOption {
     agent: AgentName;
-    // What the agent's model flag (or Junie's model option) takes.
+    // What the agent's model flag (or Junie's model option) takes; "" is Auto, no model at all,
+    // so the CLI takes its own default (listed only when the CLI says what that default takes).
     value: string;
     label: string;
     description: string;
+    // The effort levels the model takes, as its CLI lists them; empty when it takes none.
+    efforts: string[];
+}
+
+const LEVELS_MAX = 16;
+
+// A model's effort levels, read leniently: a malformed entry is skipped and never hides the model.
+// Codex lists them as strings or as `{ reasoningEffort }`.
+export function effortLevels(listed: unknown, supported?: unknown): string[] {
+    if (supported === false || !Array.isArray(listed)) return [];
+    const levels: string[] = [];
+    for (const raw of listed) {
+        const level =
+            typeof raw === "string"
+                ? raw.trim()
+                : typeof raw?.reasoningEffort === "string"
+                  ? raw.reasoningEffort.trim()
+                  : "";
+        if (isEffort(level) && !levels.includes(level) && levels.length < LEVELS_MAX)
+            levels.push(level);
+    }
+    return levels;
+}
+
+// An alias (`opus`, `sonnet`, `opus[1m]`) follows the newest version, so it comes before the
+// pinned ones; otherwise the CLI's order stays.
+const isAlias = (value: string) => /^[a-z]+(\[[^\]]*\])?$/i.test(value);
+export const aliasesFirst = (models: ModelOption[]): ModelOption[] => [
+    ...models.filter((m) => m.value === ""),
+    ...models.filter((m) => m.value !== "" && isAlias(m.value)),
+    ...models.filter((m) => m.value !== "" && !isAlias(m.value)),
+];
+
+// The Claude CLI's answer to list_models: its `default` entry becomes Auto (value "").
+export function claudeModels(answer: unknown): ModelOption[] {
+    const listed = (answer as { models?: unknown } | null)?.models;
+    if (!Array.isArray(listed)) throw new Error("the CLI does not list its models");
+    const models: ModelOption[] = [];
+    for (const m of listed as Record<string, unknown>[]) {
+        const value = typeof m?.value === "string" ? m.value.trim() : "";
+        if (!value || models.length >= 50) continue;
+        const auto = value === "default";
+        const efforts = effortLevels(m.supportedEffortLevels, m.supportsEffort);
+        // Auto is listed only for its levels: the panel and the API name it themselves.
+        if (auto && !efforts.length) continue;
+        if (models.some((known) => known.value === (auto ? "" : value))) continue;
+        models.push({
+            agent: "claude",
+            value: auto ? "" : value,
+            label: (typeof m.displayName === "string" && m.displayName.trim()) || value,
+            description: typeof m.description === "string" ? m.description : "",
+            efforts,
+        });
+    }
+    return aliasesFirst(models);
 }
 
 const DISCOVERY_TIMEOUT_MS = 20_000;
@@ -82,23 +138,31 @@ export async function discoverClaudeModels(
     bin: string,
     env: Record<string, string>,
 ): Promise<ModelOption[]> {
-    const answer = (await claudeControl(bin, env, { subtype: "list_models" })) as {
-        models?: unknown;
-    } | null;
-    const listed = answer?.models;
-    if (!Array.isArray(listed)) throw new Error("the CLI does not list its models");
-    return listed
-        .filter(
-            (m): m is { value: string; displayName?: string; description?: string } =>
-                typeof m?.value === "string" && m.value !== "default",
-        )
-        .slice(0, 50)
-        .map((m) => ({
-            agent: "claude",
-            value: m.value,
-            label: m.displayName || m.value,
-            description: m.description ?? "",
-        }));
+    return claudeModels(await claudeControl(bin, env, { subtype: "list_models" }));
+}
+
+// One page of Codex's model/list; its default model's levels are Auto's too.
+export function codexModels(data: unknown, into: ModelOption[]): void {
+    if (!Array.isArray(data)) return;
+    for (const m of data as Record<string, unknown>[]) {
+        if (typeof m?.model !== "string" || m.hidden || into.length >= 100) continue;
+        const efforts = effortLevels(m.supportedReasoningEfforts);
+        if (m.isDefault === true && efforts.length && !into.some((known) => known.value === ""))
+            into.unshift({
+                agent: "codex",
+                value: "",
+                label: "Auto",
+                description: typeof m.displayName === "string" ? m.displayName : m.model,
+                efforts,
+            });
+        into.push({
+            agent: "codex",
+            value: m.model,
+            label: (typeof m.displayName === "string" && m.displayName) || m.model,
+            description: typeof m.description === "string" ? m.description : "",
+            efforts,
+        });
+    }
 }
 
 // `codex app-server` lists the models the login offers over JSON-RPC (`model/list`,
@@ -149,20 +213,7 @@ export function discoverCodexModels(
                 return list(null);
             }
             if (typeof message.id !== "number" || !message.result) return;
-            const data = Array.isArray(message.result.data) ? message.result.data : [];
-            for (const m of data as {
-                model?: unknown;
-                displayName?: string;
-                description?: string;
-                hidden?: boolean;
-            }[])
-                if (typeof m.model === "string" && !m.hidden && models.length < 100)
-                    models.push({
-                        agent: "codex",
-                        value: m.model,
-                        label: m.displayName || m.model,
-                        description: m.description ?? "",
-                    });
+            codexModels(message.result.data, models);
             const next = message.result.nextCursor;
             if (typeof next === "string" && next && page < MAX_PAGES) list(next);
             else finish(null);
@@ -181,7 +232,8 @@ export function discoverCodexModels(
 const MAX_PAGES = 10;
 
 // CLIs that print their models one per line, and how to read a line.
-const LISTED: Partial<Record<AgentName, (line: string) => Omit<ModelOption, "agent"> | null>> = {
+type Listed = Omit<ModelOption, "agent" | "efforts">;
+const LISTED: Partial<Record<AgentName, (line: string) => Listed | null>> = {
     // provider/model
     opencode: (line) => {
         const [provider, ...rest] = line.split("/");
@@ -211,9 +263,9 @@ async function listed(
         .replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g"), "")
         .split("\n")
         .map((line) => read(line.trim()))
-        .filter((m): m is Omit<ModelOption, "agent"> => m !== null)
+        .filter((m): m is Listed => m !== null)
         .slice(0, 100)
-        .map((m) => ({ agent, ...m }));
+        .map((m) => ({ agent, ...m, efforts: [] }));
 }
 
 const DISCOVER: Partial<
@@ -225,32 +277,67 @@ const DISCOVER: Partial<
     cursor: (bin, env) => listed(bin, "cursor", env),
 };
 
-const cache = new Map<string, { at: number; models: ModelOption[] }>();
+// A failure is kept a few minutes for the checks of effort levels, so steps do not each wait for
+// a CLI that cannot answer; the panel's list asks again at once.
+const FAILURE_MS = 5 * 60 * 1000;
+const cache = new Map<string, { at: number; models: ModelOption[] | null }>();
+const asking = new Map<string, Promise<ModelOption[] | null>>();
+
+// What one agent's CLI lists for the caller's login; null when it is not installed or cannot
+// answer. An answer is kept an hour per agent and HOME, and calls at once share one question.
+async function agentModels(
+    cfg: Config,
+    home: string,
+    agent: AgentName,
+    retry = false,
+): Promise<ModelOption[] | null> {
+    const bin = cfg[agent];
+    const discover = DISCOVER[agent];
+    if (!bin || !discover) return null;
+    const key = `${agent}:${bin}:${home}`;
+    const hit = cache.get(key);
+    const age = hit ? Date.now() - hit.at : Number.POSITIVE_INFINITY;
+    if (hit?.models && age < CACHE_MS) return hit.models;
+    if (hit && !hit.models && !retry && age < FAILURE_MS) return null;
+    const running = asking.get(key);
+    if (running) return running;
+    const ask = (async () => {
+        try {
+            const models = await discover(
+                bin,
+                agentEnv(agent, {}, cfg.agentEnv, process.env, home),
+            );
+            cache.set(key, { at: Date.now(), models });
+            return models;
+        } catch (error) {
+            console.warn(`${agent} models: ${error instanceof Error ? error.message : error}`);
+            cache.set(key, { at: Date.now(), models: null });
+            return null;
+        } finally {
+            asking.delete(key);
+        }
+    })();
+    asking.set(key, ask);
+    return ask;
+}
 
 // Only what the installed CLIs list for the caller's login: no list of OLIMP's own,
 // so an agent that is not installed or cannot answer offers none (its CLI's default still runs).
-// An answer is kept an hour per agent and HOME; a failure is not, so the next call asks again.
 export async function listModels(cfg: Config, home: string): Promise<ModelOption[]> {
     const lists = await Promise.all(
-        AGENTS.map(async (agent) => {
-            const bin = cfg[agent];
-            const discover = DISCOVER[agent];
-            if (!bin || !discover) return [];
-            const key = `${agent}:${bin}:${home}`;
-            const hit = cache.get(key);
-            if (hit && Date.now() - hit.at < CACHE_MS) return hit.models;
-            try {
-                const models = await discover(
-                    bin,
-                    agentEnv(agent, {}, cfg.agentEnv, process.env, home),
-                );
-                cache.set(key, { at: Date.now(), models });
-                return models;
-            } catch (error) {
-                console.warn(`${agent} models: ${error instanceof Error ? error.message : error}`);
-                return [];
-            }
-        }),
+        AGENTS.map(async (agent) => (await agentModels(cfg, home, agent, true)) ?? []),
     );
     return lists.flat();
+}
+
+// The levels the CLI lists for a model of the agent (null for Auto); null when its catalog does
+// not know the model, so a level for it cannot be checked.
+export async function modelEfforts(
+    cfg: Config,
+    home: string,
+    agent: AgentName,
+    model: string | null,
+): Promise<string[] | null> {
+    const models = await agentModels(cfg, home, agent);
+    return models?.find((m) => m.value === (model ?? ""))?.efforts ?? null;
 }

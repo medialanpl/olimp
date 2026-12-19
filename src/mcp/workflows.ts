@@ -13,15 +13,29 @@ import {
 import { EVENT_RETENTION_DAYS } from "../trace.ts";
 import { NODE_ID, WORKSPACES } from "../workflow-graph.ts";
 import {
+    agent,
     type Call,
     changesNote,
+    effort,
     folderAddress,
     folderFileNote,
     folderListNote,
     folderPath,
     id,
+    model,
     repo,
 } from "./shared.ts";
+
+// What a run is started or continued on, each left out for the project's.
+const RUN_PICK =
+    "agent, model and effort pick what the run's agent steps run on: steps without an agent of " +
+    "their own take agent, and steps on that agent take model and effort unless the step sets " +
+    "its own (a step's level wins over the run's).";
+const runPick = {
+    agent: agent.optional(),
+    model: model.optional(),
+    effort: effort.optional(),
+};
 
 // A guide to the node types for agents; the API validates every field.
 const NODE_GUIDE = [
@@ -29,7 +43,7 @@ const NODE_GUIDE = [
     "end {status: success|failed} closes the run with that status",
     "loop {max: 1..20} → repeat, exhausted. Leaves by repeat until it was entered more than max " +
         "times; a cycle is allowed only through a loop",
-    "agent {prompt, skill?, agent?, model?, integrations?, allowedTools?, bashAllowlist?, verdicts?, " +
+    "agent {prompt, skill?, agent?, model?, effort?, integrations?, allowedTools?, bashAllowlist?, verdicts?, " +
         "session.continue?, review?, budgetUsd?} → done, failed (with verdicts: one port per verdict " +
         "plus failed). Runs an agent in the run's worktree; outputs summary, verdict, costUsd, status",
     "check {command, retryOn?} → pass, fail. A shell command in the worktree with the project's " +
@@ -39,7 +53,7 @@ const NODE_GUIDE = [
         "{kind: branch, op: equals|matches, value}",
     "gate.human {message, timeoutMs?} → approve, reject, plus timeout when it has one",
     "ask-user {question, options? (up to 6: labels, or {label, description?, recommended?} with at most one recommended), timeoutMs?} → answered, plus timeout when it has one; output answer (the label picked)",
-    "dispatch {prompt, agent?, model?, budgetUsd?} → done, failed. A subtask from the run's branch",
+    "dispatch {prompt, agent?, model?, effort?, budgetUsd?} → done, failed. A subtask from the run's branch",
     "fork {branches: 2..4} → 1..n. Each port leads to one agent that runs as a subtask, all at once; " +
         "their done and failed ports all lead into the same join {wait: all|any} → done, failed",
     "workflow {workflow: the id of another workflow of this repository, prompt?} → done, failed",
@@ -162,14 +176,16 @@ export function registerWorkflowTools(
             description:
                 "Queue a run of the workflow now. input is the request for this run; every agent " +
                 "step reads it after its own instructions. title names this run in lists and " +
-                "notifications instead of the workflow's name.",
+                "notifications instead of the workflow's name. " +
+                RUN_PICK,
             inputSchema: {
                 id,
                 input: z.string().max(TASK_BODY_MAX).optional(),
                 title: z.string().max(NAME_MAX).optional(),
+                ...runPick,
             },
         },
-        ({ id, input, title }) => call("POST", `/api/workflows/${id}/run`, { input, title }),
+        ({ id, ...body }) => call("POST", `/api/workflows/${id}/run`, body),
     );
     server.registerTool(
         "olimp_build_workflow",
@@ -304,13 +320,16 @@ export function registerWorkflowTools(
                 "Queue the next run of a finished run's thread: the workflow as it is now, with " +
                 "input as its request, on the thread's branch and in its worktree, updating its " +
                 "pull request. Every agent step reads the earlier runs' requests and last answers " +
-                "first. Refused while a run of the thread is still queued, running or waiting.",
+                "first. Refused while a run of the thread is still queued, running or waiting. " +
+                RUN_PICK +
+                " None of them given keeps what the run continued had.",
             inputSchema: {
                 id: id.describe("Any run of the thread"),
                 input: z.string().min(1).max(TASK_BODY_MAX),
+                ...runPick,
             },
         },
-        ({ id, input }) => call("POST", `/api/workflow-runs/${id}/continue`, { input }),
+        ({ id, ...body }) => call("POST", `/api/workflow-runs/${id}/continue`, body),
     );
     server.registerTool(
         "olimp_get_workflow_run_thread",

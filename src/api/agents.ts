@@ -19,7 +19,7 @@ import {
     setLoginToken,
     userHome,
 } from "../users.ts";
-import type { Answer } from "./shared.ts";
+import { type Answer, checkEfforts } from "./shared.ts";
 
 // A second login may live in any folder, which does not have to exist yet; only
 // without accounts, since with them one account could point at another's login.
@@ -101,6 +101,7 @@ export async function agentsRoute(
             const defaults = agentDefaultsOf(await readJson(req));
             if (!defaults)
                 throw new HttpError(400, "agents.invalid", { agents: AGENTS.join(", ") });
+            await checkEfforts(store, cfg, actor ? userHome(cfg, actor.id) : homedir(), defaults);
             await store.saveSettings({ agentDefaults: JSON.stringify(defaults) });
             return [200, defaults];
         }
