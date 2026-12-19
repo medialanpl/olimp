@@ -199,7 +199,7 @@
         "cardDecided": "O tej karcie już zdecydowano (ma stan {status}).",
         "invalidAnswer": "answer: oczekiwano jednej z opcji: {options}.",
         "questionAnswered": "To pytanie ma już odpowiedź.",
-        "toolForbidden": "Manager nie może tego zrobić: czyta swoje projekty, zaczyna i kontynuuje zadania, proponuje karty i zadaje pytania.",
+        "toolForbidden": "Manager nie może tego zrobić: czyta swoje projekty, zaczyna i kontynuuje zadania, porządkuje cele swojej przestrzeni, proponuje karty i zadaje pytania.",
         "invalidToken": "Token managera jest nieprawidłowy albo jego tura się skończyła.",
         "projectForbidden": "Manager nie ma do tego dostępu w projekcie {repo}.",
         "invalidOptions": "options: oczekiwano od {min} do {max} opcji o różnych etykietach.",
@@ -213,10 +213,17 @@
         "invalidProposal": "kind: oczekiwano merge (repo, number, sha) albo automation (automation).",
         "cardBusy": "OLIMP właśnie wykonuje kartę {card} dla tego samego celu.",
         "turnTasksLimit": "Jedna tura managera zaczyna lub kontynuuje najwyżej {max} zadań.",
-        "mergeNeedsAdmin": "W OLIMP-ie scala tylko admin, a właściciel tego managera nim nie jest: napisz w czacie, że pull request jest gotowy, albo zapytaj pytaniem."
+        "mergeNeedsAdmin": "W OLIMP-ie scala tylko admin, a właściciel tego managera nim nie jest: napisz w czacie, że pull request jest gotowy, albo zapytaj pytaniem.",
+        "turnGoalsLimit": "Jedna tura managera zakłada najwyżej {max} cele.",
+        "taskNotFollowed": "Przestrzeń nie śledzi zadania {task}: najpierw zacznij je śledzić."
     },
     "space": {
-        "notFound": "Przestrzeń robocza {space} nie istnieje."
+        "notFound": "Przestrzeń robocza {space} nie istnieje.",
+        "invalidRoute": "route: oczekiwano true, by przydzielić wiadomość, albo false, by całą przekazać agentowi.",
+        "routeNotFound": "W czacie tej przestrzeni nie ma niczego o id {route}.",
+        "routeNotMovable": "Przenieść można tylko prośbę, która zaczęła zadanie śledzone wciąż przez przestrzeń.",
+        "invalidMove": "Oczekiwano goal (id otwartego celu albo null dla zadania bez celu) albo newGoal true.",
+        "invalidAccess": "access: oczekiwano write albo read."
     },
     "goal": {
         "notFound": "Cel {goal} nie istnieje w tej przestrzeni roboczej.",
@@ -230,6 +237,15 @@
         "taskNotFiled": "Zadanie {task} nie jest przypisane do tego celu.",
         "automationNotLinked": "Automatyzacja {automation} nie służy temu celowi.",
         "automationElsewhere": "Automatyzacja {automation} służy już celowi innej przestrzeni roboczej: najpierw odepnij ją tam."
+    },
+    "say": {
+        "question": "Gdzie ma trafić „{title}”?",
+        "newGoal": "Nowy cel",
+        "newGoalNote": "Cel „{title}” zaplanuje pracę i będzie ją prowadził.",
+        "addTo": "Dodaj do „{goal}”",
+        "addToNote": "W tym celu startuje zadanie.",
+        "quickTask": "Szybkie zadanie",
+        "quickTaskNote": "Jedno zadanie, bez celu."
     },
     "integration": {
         "invalidName": "name: od 1 do {max} liter, cyfr, _ albo -.",

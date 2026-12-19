@@ -8,7 +8,7 @@ import type { Config } from "./config.ts";
 import { ghJson, mergePr, prReadOf } from "./github.ts";
 import { HttpError } from "./http.ts";
 import { message as errorText } from "./jobs.ts";
-import { MANAGER_TURN_TASKS_MAX } from "./limits.ts";
+import { MANAGER_TURN_GOALS_MAX, MANAGER_TURN_TASKS_MAX } from "./limits.ts";
 import { type NowItem, projectNow } from "./now.ts";
 import { stream } from "./proc.ts";
 import { refKey } from "./refs.ts";
@@ -23,6 +23,7 @@ import type {
     SpaceCard,
     SpaceMessage,
     SpaceQuestion,
+    SpaceRoute,
     SpaceTurnKind,
     Store,
     Usage,
@@ -132,8 +133,12 @@ const runtimes = new Map<string, Runtime>();
 // Spaces being deleted: nothing wakes them again.
 const forgotten = new Set<string>();
 // Spaces whose agent is at work now: the hash of the turn's own token (valid only then), the
-// goal whose chat the turn answers (null for the space's own) and the tasks it started.
-const working = new Map<string, { hash: string; goal: string | null; tasks: number }>();
+// goal whose chat the turn answers (null for the space's own), the tasks it started and the goals
+// it created.
+const working = new Map<
+    string,
+    { hash: string; goal: string | null; tasks: number; goals: number }
+>();
 
 export const turnRunning = (id: string) => working.has(id);
 
@@ -149,6 +154,14 @@ export function countTurnTask(id: string): boolean {
     const turn = working.get(id);
     if (!turn || turn.tasks >= MANAGER_TURN_TASKS_MAX) return false;
     turn.tasks++;
+    return true;
+}
+
+// Counts a goal the turn creates; false once it reached MANAGER_TURN_GOALS_MAX.
+export function countTurnGoal(id: string): boolean {
+    const turn = working.get(id);
+    if (!turn || turn.goals >= MANAGER_TURN_GOALS_MAX) return false;
+    turn.goals++;
     return true;
 }
 // Whether the space's loop runs: a turn, or a look that may not call the model.
@@ -490,7 +503,7 @@ async function callAgent(
         const token = newManagerToken();
         writeFileSync(tokenFile(cfg, space.id), token, { mode: 0o600 });
         const started = Date.now();
-        working.set(space.id, { hash: managerTokenHash(token), goal, tasks: 0 });
+        working.set(space.id, { hash: managerTokenHash(token), goal, tasks: 0, goals: 0 });
         const done = await stream(runner.bin, call.args, {
             cwd: dir,
             timeoutMs: Math.min(cfg.taskTimeoutMs, TURN_MAX_MS),
@@ -581,6 +594,16 @@ function preamble(space: Space, goal: Goal | null, owner: User | null): string {
               "and OLIMP tells you how it went.\n") +
         `- When ${who} has to choose, ask with olimp_ask_question (two to six options) rather ` +
         "than in prose; their answer starts a turn in the chat the question belongs to.\n" +
+        "- In the workspace's own chat OLIMP first sends each request of the person's message " +
+        "where it belongs, without you: a task in the open goal it clearly means, a task under " +
+        "no goal, a new goal with the request in its chat, or the chat of the goal it is a note " +
+        "for, and it asks the person only when that is unclear. The rest is yours, and the " +
+        "message tells you what went where: answer and act only on the rest. Questions about " +
+        "how things stand, rules, and what concerns a goal as a whole stay with you.\n" +
+        "- You keep the workspace's goals in order: create one with olimp_create_goal when " +
+        "work needs a goal of its own, set a goal paused, done or closed with " +
+        `olimp_set_goal_state when ${who} says so, and move a task to another goal or under ` +
+        "none with olimp_move_task. When it is unclear what they mean, ask first.\n" +
         "- olimp_manager_overview shows the workspace's projects with your access, its goals, " +
         "your open cards and questions and the tasks you follow; follow a task with " +
         "olimp_track_task.\n" +
@@ -655,6 +678,31 @@ async function summaryText(
     );
 }
 
+const ROUTED: Record<SpaceRoute["kind"], (r: SpaceRoute) => string> = {
+    answer: () => "yours to answer",
+    added: (r) => `OLIMP started task ${r.task} in goal ${r.goal}`,
+    task: (r) => `OLIMP started task ${r.task} under no goal`,
+    goal: (r) =>
+        `OLIMP started the new goal ${r.goal}${r.task ? ` with task ${r.task}` : ""}; its chat has it`,
+    passed: (r) => `OLIMP passed it to the chat of goal ${r.goal}`,
+    asked: (r) =>
+        `OLIMP asked the person where it goes (question ${r.question}) and does what they pick; leave it`,
+};
+
+// What OLIMP did with the requests of a person's message before the turn: nothing to tell when
+// all of it is the agent's.
+function routedText(routes: SpaceRoute[]): string {
+    if (routes.every((r) => r.kind === "answer")) return "";
+    const lines = routes.map((r) => {
+        const said = r.text.length > 300 ? `${r.text.slice(0, 300)}…` : r.text;
+        return `- "${said.replace(/\s+/g, " ")}": ${ROUTED[r.kind](r)}${r.moved ? " (the person moved it since)" : ""}`;
+    });
+    return (
+        "\nOLIMP already sent parts of this message where they belong; answer and act only on " +
+        `what is yours:\n${lines.join("\n")}`
+    );
+}
+
 // The messages and events a turn answers; `labelled` names the goal of each (a look takes the
 // events of every chat).
 async function chatText(
@@ -665,7 +713,11 @@ async function chatText(
     const parts: string[] = [];
     for (const m of messages) {
         const where = labelled && m.goal ? ` (goal ${m.goal})` : "";
-        if (m.role === "person") parts.push(`Message:\n${m.text}`);
+        if (m.role === "person")
+            parts.push(
+                `Message${m.ref ? " (passed on to this goal from the workspace's own chat)" : ""}:` +
+                    `\n${m.text}${routedText(await store.spaceRoutes(m.space, [m.id]))}`,
+            );
         else if (m.role === "answer") {
             const question = m.ref ? await store.spaceQuestion(m.ref) : undefined;
             parts.push(
@@ -755,7 +807,10 @@ function lookText(snapshot: Snapshot, fresh: Set<string>, forced: boolean): stri
 // The open cards and questions of every chat, so a new session knows them too.
 async function openWork(store: Store, space: Space): Promise<string> {
     const cards = await store.spaceCards(space.id, {}, ["pending"]);
-    const questions = await store.spaceQuestions(space.id, {}, true);
+    // OLIMP's own questions of where a request goes are not the agent's.
+    const questions = [];
+    for (const q of await store.spaceQuestions(space.id, {}, true))
+        if (!(await store.spaceRouteOfQuestion(q.id))) questions.push(q);
     const where = (goal: string | null) => (goal ? ` (goal ${goal})` : "");
     const lines = [
         ...cards.map(
@@ -1017,13 +1072,15 @@ async function markMerged(store: Store, github: string, number: number): Promise
 }
 
 // A person's answer to a question: once, and one of its options when it has any. It starts a
-// turn in the chat the question belongs to.
+// turn in the chat the question belongs to, unless OLIMP asked it and carries it out (`queued`
+// false: it stays in the chat for the record). Comes back with the answer's message.
 export async function answerQuestion(
     store: Store,
     question: SpaceQuestion,
     value: string,
     actor: User | null,
-): Promise<SpaceQuestion> {
+    queued = true,
+): Promise<{ question: SpaceQuestion; message: SpaceMessage }> {
     const answer = value.trim();
     const option = question.options.find((o) => o.label === answer);
     if (question.options.length && !option)
@@ -1032,14 +1089,14 @@ export async function answerQuestion(
         });
     if (!(await store.answerSpaceQuestion(question.id, answer, actor?.id ?? null)))
         throw new HttpError(409, "manager.questionAnswered");
-    await store.addSpaceMessage(question.space, question.goal, {
+    const message = await store.addSpaceMessage(question.space, question.goal, {
         role: "answer",
         text: answer,
         ref: question.id,
         author: actor?.id ?? null,
-        queued: true,
+        queued,
     });
-    return (await store.spaceQuestion(question.id)) as SpaceQuestion;
+    return { question: (await store.spaceQuestion(question.id)) as SpaceQuestion, message };
 }
 
 // What waits in a chat of a space for the next turn, for views.

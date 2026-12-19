@@ -7,6 +7,7 @@ import type {
     RunSummary,
     Space,
     SpaceCard,
+    SpaceRoute,
     Store,
     Task,
 } from "./store.ts";
@@ -41,7 +42,9 @@ export type SpaceChange =
     | "questions"
     | "tasks"
     | "memory"
-    | "automations";
+    | "automations"
+    // What became of the requests of a person's message in the space's own chat (its routes).
+    | "routes";
 
 const AS_MANAGER: Record<SpaceChange, ManagerChange> = {
     space: "manager",
@@ -55,6 +58,7 @@ const AS_MANAGER: Record<SpaceChange, ManagerChange> = {
     tasks: "tasks",
     memory: "manager",
     automations: "manager",
+    routes: "messages",
 };
 
 export type ManagerChange =
@@ -190,6 +194,12 @@ export function publishing(store: Store, bus: EventBus): Store {
         answerSpaceQuestion: async ([question], done) => {
             const found = done ? await store.spaceQuestion(question as string) : undefined;
             if (found) await space(found.space, found.goal, "questions");
+        },
+        queueSpaceMessage: ([id], done) => done && space(id as string, null, "messages"),
+        addSpaceRoute: ([id]) => space(id as string, null, "routes"),
+        updateSpaceRoute: (_, result) => {
+            const route = result as SpaceRoute | undefined;
+            if (route) return space(route.space, null, "routes");
         },
         trackSpaceTask: ([id, , , goal]) =>
             space(id as string, (goal as string | null | undefined) ?? null, "tasks"),

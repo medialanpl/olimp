@@ -135,6 +135,8 @@ export const MANAGER_MESSAGES_PAGE = 50;
 export const MANAGER_MESSAGES_MAX = 200;
 // Tasks one turn of a manager may start or continue, so a text it read cannot fan out.
 export const MANAGER_TURN_TASKS_MAX = 5;
+// Goals one turn of a manager may create.
+export const MANAGER_TURN_GOALS_MAX = 3;
 // Goals of a space: what a goal's agent keeps in mind in every turn of the goal, a few short
 // entries by key.
 export const GOAL_MEMORY_MAX = 40;

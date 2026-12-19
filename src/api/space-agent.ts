@@ -11,12 +11,14 @@ import {
     MANAGER_OPTIONS_MIN,
     MANAGER_QUESTION_MAX,
     MANAGER_REASON_MAX,
+    MANAGER_TURN_GOALS_MAX,
     MANAGER_TURN_TASKS_MAX,
 } from "../limits.ts";
 import {
     accessOf,
     automationRepo,
     automationVersion,
+    countTurnGoal,
     countTurnTask,
     mayServe,
     ownerMerges,
@@ -24,11 +26,12 @@ import {
 } from "../managers.ts";
 import { projectNow } from "../now.ts";
 import { refKey } from "../refs.ts";
-import type { Goal, Space, Store, Task, User } from "../store.ts";
+import type { Goal, GoalState, Space, Store, Task, User } from "../store.ts";
 import { userHome } from "../users.ts";
 import { githubRoute } from "./github.ts";
+import { followMoved, tellMoved } from "./say.ts";
 import { type Answer, oneLineText } from "./shared.ts";
-import { memoryRoute, trackedTasks } from "./spaces.ts";
+import { goalInput, memoryRoute, trackedTasks } from "./spaces.ts";
 import { tasksRoute } from "./tasks.ts";
 
 // The request again, with a body the agent's route already read and checked.
@@ -39,6 +42,10 @@ function replay(req: IncomingMessage, body: Record<string, unknown>): IncomingMe
         headers: req.headers,
     }) as unknown as IncomingMessage;
 }
+
+// The states the agent may set: it closes, pauses and finishes goals; reopening one, and turning
+// its automations on again, is the person's.
+const AGENT_GOAL_STATES: GoalState[] = ["paused", "done", "closed"];
 
 const forbidden = (): never => {
     throw new HttpError(403, "manager.toolForbidden");
@@ -58,8 +65,9 @@ async function signedSpace(
 }
 
 // What a space's agent may call, and only for the space's projects: reading them, starting and
-// continuing tasks where it may write, filing and following tasks, proposing cards, asking
-// questions and keeping a goal's memory. Merging and turning automations on are not here: only a
+// continuing tasks where it may write, filing, moving and following tasks, creating goals and
+// pausing, finishing or closing them, proposing cards, asking questions and keeping a goal's
+// memory, all in its own space. Merging and turning automations on are not here: only a
 // person's decision does that.
 export async function spaceAgentRoute(
     store: Store,
@@ -134,7 +142,8 @@ export async function spaceAgentRoute(
                     state,
                 })),
                 cards: await store.spaceCards(space.id, {}, ["pending", "approved"]),
-                questions: await store.spaceQuestions(space.id, {}, true),
+                // OLIMP's own questions of where a request goes are not the agent's.
+                questions: await agentQuestions(store, space.id),
                 tasks: await trackedTasks(store, space.id),
                 automations: await store.goalAutomations(space.id),
             },
@@ -202,6 +211,41 @@ export async function spaceAgentRoute(
         else await store.untrackSpaceTask(space.id, found.id);
         return [200, await trackedTasks(store, space.id)];
     }
+    const move = /^\/api\/manager\/tasks\/([0-9a-f]{12})\/move$/.exec(path);
+    if (move && method === "POST") {
+        // Only a task the workspace follows, of a project it has: to an open goal or under none.
+        const found = await taskIn(move[1] as string);
+        if (!(await store.spaceTasks(space.id)).some((t) => t.task === found.id))
+            throw new HttpError(404, "manager.taskNotFollowed", { task: found.id });
+        const body = await readJson(req);
+        if (body.goal !== null && typeof body.goal !== "string")
+            throw new HttpError(400, "goal.required");
+        const goal = body.goal === null ? null : await goalOf(body.goal);
+        const from = (await store.spaceTasks(space.id)).find((t) => t.task === found.id)?.goal;
+        await store.trackSpaceTask(space.id, found.id, false, goal?.id ?? null);
+        // The chat it lands in hears of it, and a request that started it follows it.
+        await tellMoved(store, space.id, found.id, from ?? null, goal?.id ?? null, "agent");
+        await followMoved(store, space.id, found.id, goal?.id ?? null);
+        return [200, await trackedTasks(store, space.id)];
+    }
+    if (path === "/api/manager/goals" && method === "POST") {
+        const input = goalInput(await readJson(req));
+        if (!countTurnGoal(space.id))
+            throw new HttpError(429, "manager.turnGoalsLimit", { max: MANAGER_TURN_GOALS_MAX });
+        return [201, await store.createGoal(space.id, input)];
+    }
+    const goalPath = /^\/api\/manager\/goals\/([0-9a-f]{12})$/.exec(path);
+    if (goalPath && method === "PATCH") {
+        const goal = await store.goal(goalPath[1] as string);
+        if (!goal || goal.space !== space.id)
+            throw new HttpError(404, "goal.notFound", { goal: goalPath[1] as string });
+        const { state } = await readJson(req);
+        if (!AGENT_GOAL_STATES.includes(state as GoalState))
+            throw new HttpError(400, "goal.invalidState", { states: AGENT_GOAL_STATES.join(", ") });
+        const changed = await store.setGoalState(goal.id, state as GoalState);
+        if (!changed) throw new HttpError(404, "goal.notFound", { goal: goal.id });
+        return [200, { ...changed.goal, pausedAutomations: changed.automations }];
+    }
     if (path === "/api/automations" && method === "GET") {
         const own = [];
         for (const automation of await store.automations()) {
@@ -251,6 +295,13 @@ export async function spaceAgentRoute(
         return (await memoryRoute(store, replay(req, body), goal, key, owner, true)) ?? forbidden();
     }
     return forbidden();
+}
+
+async function agentQuestions(store: Store, space: string) {
+    const own = [];
+    for (const q of await store.spaceQuestions(space, {}, true))
+        if (!(await store.spaceRouteOfQuestion(q.id))) own.push(q);
+    return own;
 }
 
 // A merge pinned to the head the agent looked at, or an automation's start pinned to its

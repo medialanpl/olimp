@@ -91,6 +91,8 @@
   `/api/goals`), `src/api/space-agent.ts` the narrow route a workspace's agent calls with its
   token, and `src/api/managers.ts` the older `/api/managers`, which shows each goal as a manager
   until the panel moves to workspaces; `src/mcp/spaces.ts` and `src/mcp/managers.ts` the tools.
+  `src/say.ts` reads where each request of a message in a workspace's own chat goes (pure rules,
+  tested in `test/say.test.ts`), and `src/api/say.ts` does it ("Say something" in [Managers](#managers)).
 - `src/workflow-runner.ts`: a workflow run walks its graph with a plain `switch` on the node type,
   parks while it waits and is woken by an answer, CI, its children or a timeout (`startWaits`); a
   task or run that ends wakes the run waiting for it.
@@ -313,6 +315,11 @@ The task `error` and `log` fields are raw output too.
     pausing a goal never reaches another workspace's; of earlier links the oldest stayed, and one
     to a goal that is not open turned its automation off), `space`, `goal`, `paused_with_goal` (1
     when leaving `open` turned it off), `created_at`.
+  - `space_routes` (migration 36): what became of each request of a person's message in a
+    workspace's own chat, `id`, `space`, `message`, `part` (the request's place in the message),
+    `text`, `kind` (`answer`, `added`, `task`, `goal`, `passed`, `asked`), `goal`, `task`,
+    `question` (an `asked` one's), `choices` (its options' moves in their order: `goal`, `add`,
+    `task`), `moved`, timestamps. Deleting a goal leaves its routes without the goal.
 - `schema_migrations`: `version`, `applied_at`, one row per migration applied.
 
 Skill files live only in the clones under `OLIMP_HOME/skills/`, never in the database.
@@ -1200,10 +1207,10 @@ goal's memory) are in the store.
 **Chats.** Every message, card and question belongs to a workspace and to a goal, or to none:
 `goal` null is the workspace's own chat, where its looks report. `ChatScope` reads them: `{goal:
 id}` one goal's chat, `{goal: null}` the workspace's, `{}` all of them, and `shared: true` adds the
-workspace's own to a goal's (the view `/api/managers` gives). The model is ready for stage 2, a
-chat of the workspace whose messages are sorted into goals: a message is filed by its `goal`
+workspace's own to a goal's (the view `/api/managers` gives). A message is filed by its `goal`
 column, a task by `space_tasks.goal`, which may be null and may change (`trackSpaceTask`), so
-moving one is an `UPDATE`, not a copy.
+moving one is an `UPDATE`, not a copy. A person's message in the workspace's own chat keeps that
+chat and gains, per request, the goal it went to (`space_routes`, see "Say something" below).
 
 **A turn** is one call of the agent's CLI in one chat. Each workspace has at most one loop
 (`wakeSpace`), which takes turns one at a time: first the chat whose waking message (`person`, and
@@ -1282,9 +1289,12 @@ database has no token at all, and a token that leaked is worth nothing after its
 `spaceAgentRoute` acts as the owner and lets the agent read the Now pages, pull requests, tasks
 and automations of its projects and the workspace's goals, start and continue a plain task (no
 variants or subtasks, always in a worktree of its own) where it has `write`, at most 5 a turn
-(`countTurnTask`), follow tasks and file them under goals, keep the memory of a goal
-(`olimp_remember`, `olimp_forget`), propose cards and ask questions; everything else is
-`403 manager.toolForbidden`. What it files goes under the goal it names, else under the goal of
+(`countTurnTask`), follow tasks and file them under goals, move a task it follows to another open
+goal or under none (`olimp_move_task`), create goals, at most 3 a turn (`countTurnGoal`), set a
+goal `paused`, `done` or `closed` (`olimp_set_goal_state`; reopening and turning automations on
+again stay the person's), keep the memory of a goal (`olimp_remember`, `olimp_forget`), propose
+cards and ask questions; everything else is `403 manager.toolForbidden`. A goal or task of
+another workspace is not found, and a task outside its projects is `manager.projectForbidden`. What it files goes under the goal it names, else under the goal of
 the turn's chat; a goal it names must be one of the workspace's and open. A task it follows
 keeps its goal when the agent does not name another. A bounded shell was left out on purpose:
 what the manager would run there, tasks do in a worktree.
@@ -1321,15 +1331,55 @@ one. The sessions start anew, in the new folders, and `startManagers` removes th
 model: a goal is a manager there, with its workspace's settings, and its chat is the shared scope
 of the goal and its workspace. They go when the panel reads workspaces (stage 3).
 
+**Say something.** The workspace's own chat is the one place to write to the manager without
+deciding where it belongs, as Cezar's workspace chat after "Do something decides": what the rules
+are sure of happens at once, no proposal waits. `postMessage` writes the person's message with no
+status, then `sayInSpace` (`src/api/say.ts`) reads it with `planSay` (`src/say.ts`): the message
+splits into requests (sentences, `;`, "…, and fix…"; a fragment, "Give it to …" and text of
+several lines stay with what they belong to; more than 6 requests, or two that would each start a
+goal, read as one), and each is planned against the open goals, with the titles of their newest
+20 tasks. Topic words are lowercase words of four letters or more without filler and activity
+words, their English and Polish endings cut; a goal is a clear match only when the request says
+its whole title or every topic word of a title of two or more with at most one of its own. In
+order: a reply, chatter, a question, a request to look or explain, a rule, a routine, connecting a
+repository and moving tasks stay with the agent (`answer`); a pasted failure goes to the goal
+that works on what it names, else a quick task investigates it; closing, pausing or finishing a
+goal with a topic word of its title stays with the agent, which has the tools; a note addressed
+to a goal ("for search, …", or "also" and "try" with a clear match) goes into its chat
+(`passed`); a clear match starts a task there (`added`); too little to be work (no topic word,
+under three words) stays with the agent; a small task (a leading fix, bump, add… or napraw,
+popraw, dodaj…, at most nine words) starts under no goal (`task`); anything bigger starts a goal
+named after it with the request in its chat (`goal`), unless it shares a topic word of a goal's
+title, the one truly unclear case, which asks (`asked`): a question of the workspace's chat whose
+options (New goal, Add to that goal, Quick task when OLIMP knows the project) are stored as the
+route's `choices`, in the request's locale. Its answer is written once, not queued, and
+`settleAsked` does the pick as it would have at once (a goal that left `open` meanwhile, or a quick
+task that cannot start, makes a new goal); `openWork` leaves these questions out of the agent's
+view. A task starts as the person through the tasks route, a plain one in its own worktree, in the
+project `projectFor` picks: one the request names among those with `write`, else that of the
+goal's newest task, else the only one with `write`; with none, or a task the project refuses, the
+request goes into the goal's chat (a quick task stays with the agent). OLIMP tells the agent of
+the chat it lands in with an `event`; a request passed into a goal's chat is a `person` message
+there with `ref` the source message. Only when some request stays with the agent is the message
+queued (`queueSpaceMessage`), and `chatText` shows that turn what went where. `moveRoute` moves the
+task a request started to another open goal, under none or into a new goal named after it, and the
+route follows. `route: false` skips all of it. A workspace made before accounts routes nothing once
+they exist. `POST /api/spaces/say` is the same with no workspace open: the caller's workspace for
+the project with the fewest projects (then the newest) takes it, else a new one named after the
+project with `write` access.
+
+Cezar's rules were followed where they fit: the clear match, the split, one goal per message, the
+ask only for a bigger request sharing a title word, and a typed message never waiting as a
+proposal. Left out: passing work to another workspace's goal, a pull request review rule, and
+"find" answered without a model; they stay with the agent.
+
 **Next stages.**
 
-1. Workspaces and goals (this stage): the model, the migration, REST, MCP and events, one agent
-   per workspace.
-2. The workspace's chat, "Say something": one place to write to the manager, whose messages its
-   agent files under goals (the existing goal ones, or a proposal of a new one the person
-   approves), with the reply in the goal's chat and a trace in the workspace's. The agent gets
-   tools to propose a goal and to move a message, a task or a card to another goal; a message
-   keeps the chat it was written in and gains the goal it was filed under.
+1. Workspaces and goals: the model, the migration, REST, MCP and events, one agent per
+   workspace.
+2. The workspace's chat, "Say something" (this stage): requests routed at once into goals, quick
+   tasks and new goals, a question only when unclear, Move, a workspace from one message, and the
+   agent's tools for goals and moving tasks.
 3. The panel: a switch between the projects and the managers' view, a sidebar of workspaces with
    their goals under them, a goal's page (chat, memory, tasks, automations, state) and a
    workspace's page (its chat, projects, model, cadence, the goals' summary). The panel moves to

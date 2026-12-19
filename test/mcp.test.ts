@@ -22,6 +22,12 @@ const READS = '{"tasks":["0123456789ab"],"runs":[]}';
 
 const replies: Record<string, { status: number; body: string }> = {
     "POST /api/repos": { status: 201, body: '{"repo":"acme/demo"}' },
+    "POST /api/spaces/say": { status: 201, body: '{"created":true}' },
+    "POST /api/spaces/0123456789ab/messages": { status: 201, body: '{"routes":[]}' },
+    "POST /api/spaces/0123456789ab/routes/cccccccccccc/move": {
+        status: 200,
+        body: '{"moved":true}',
+    },
     "GET /api/repos": { status: 200, body: '[{"id":"acme/demo","defaultBranch":"main"}]' },
     "GET /api/repos/demo": { status: 200, body: '{"id":"acme/demo","commands":[]}' },
     "GET /api/folders": { status: 200, body: '{"path":"/srv","folders":[]}' },
@@ -686,6 +692,7 @@ test("every API capability has a tool", async () => {
         "olimp_mark_task_read",
         "olimp_mark_task_unread",
         "olimp_merge_pull_request",
+        "olimp_move_space_route",
         "olimp_pick_variant",
         "olimp_pin_task",
         "olimp_pull_repo",
@@ -707,6 +714,7 @@ test("every API capability has a tool", async () => {
         "olimp_revoke_token",
         "olimp_run_automation",
         "olimp_run_workflow",
+        "olimp_say",
         "olimp_search_memory",
         "olimp_search_skills",
         "olimp_send_account_link",
@@ -834,6 +842,34 @@ const task = "0123456789ab";
 const run = "cccccccccccc";
 
 const toolCalls: [string, Record<string, unknown>, string, string, unknown][] = [
+    [
+        "olimp_say",
+        { text: "Bump vite", repo: "demo" },
+        "POST",
+        "/api/spaces/say",
+        { text: "Bump vite", repo: "demo" },
+    ],
+    [
+        "olimp_send_space_message",
+        { space: task, text: "Hi", route: false },
+        "POST",
+        `/api/spaces/${task}/messages`,
+        { text: "Hi", route: false },
+    ],
+    [
+        "olimp_move_space_route",
+        { space: task, route: run, goal: null },
+        "POST",
+        `/api/spaces/${task}/routes/${run}/move`,
+        { goal: null },
+    ],
+    [
+        "olimp_move_space_route",
+        { space: task, route: run, newGoal: true },
+        "POST",
+        `/api/spaces/${task}/routes/${run}/move`,
+        { newGoal: true },
+    ],
     ["olimp_get_task_trace", { id: task }, "GET", `/api/tasks/${task}/trace`, undefined],
     ["olimp_get_task_changes", { id: task }, "GET", `/api/tasks/${task}/changes`, undefined],
     ["olimp_get_task_thread", { id: task }, "GET", `/api/tasks/${task}/thread`, undefined],

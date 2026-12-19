@@ -43,6 +43,7 @@ import type {
     SpaceCard,
     SpaceMessage,
     SpaceQuestion,
+    SpaceRoute,
     SpaceTurnKind,
     Step,
     Task,
@@ -719,6 +720,22 @@ export const toSpaceCard = (r: Row): SpaceCard => ({
     closed: (r.closed ?? null) as SpaceCard["closed"],
     error: r.error ?? null,
     decidedBy: r.decided_by ?? null,
+    createdAt: r.created_at as string,
+    updatedAt: r.updated_at as string,
+});
+
+export const toSpaceRoute = (r: Row): SpaceRoute => ({
+    id: r.id as string,
+    space: r.space as string,
+    message: r.message as string,
+    part: Number(r.part),
+    text: r.text as string,
+    kind: r.kind as SpaceRoute["kind"],
+    goal: r.goal ?? null,
+    task: r.task ?? null,
+    question: r.question ?? null,
+    choices: parsed(r.choices, []),
+    moved: Number(r.moved) === 1,
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
 });

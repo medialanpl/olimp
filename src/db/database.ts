@@ -785,6 +785,38 @@ export interface SpaceTask {
     createdAt: string;
 }
 
+// What became of one request of a person's message in the workspace's own chat ("Say
+// something", src/say.ts): `answer` left to the workspace's agent (`goal`: the one it seems to be
+// about), `added` a task started in an open goal, `task` a task under no goal, `goal` a new goal
+// it started (with its task when one was moved there), `passed` into a goal's chat, `asked`
+// waiting for the person's pick of `choices` in `question`. `moved` once the person moved its
+// task elsewhere.
+export type SpaceRouteKind = "answer" | "added" | "task" | "goal" | "passed" | "asked";
+export type SpaceRouteChoice = "goal" | "add" | "task";
+
+export interface SpaceRoute {
+    id: string;
+    space: string;
+    // The person's message in the workspace's own chat, and which of its requests (from 0).
+    message: string;
+    part: number;
+    text: string;
+    kind: SpaceRouteKind;
+    goal: string | null;
+    task: string | null;
+    question: string | null;
+    // An `asked` request's options, in the order of the question's.
+    choices: SpaceRouteChoice[];
+    moved: boolean;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export type SpaceRouteInput = Pick<
+    SpaceRoute,
+    "message" | "part" | "text" | "kind" | "goal" | "task" | "question" | "choices"
+>;
+
 // An automation that serves a goal, of one space; `pausedWithGoal` when the goal's pause turned
 // it off. An automation serves one goal at most.
 export interface GoalAutomation {

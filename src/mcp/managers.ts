@@ -380,6 +380,57 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
         ({ task, goal }) => call("PUT", `/api/manager/tasks/${task}`, { goal }),
     );
     server.registerTool(
+        "olimp_move_task",
+        {
+            description:
+                "Move a task you follow to another open goal of your workspace, or under no " +
+                "goal with goal null.",
+            inputSchema: {
+                task,
+                goal: id
+                    .nullable()
+                    .describe("The open goal to move it to (olimp_manager_overview); null: none"),
+            },
+        },
+        ({ task, goal }) => call("POST", `/api/manager/tasks/${task}/move`, { goal }),
+    );
+    server.registerTool(
+        "olimp_create_goal",
+        {
+            description:
+                "Create an open goal in your workspace, with a chat and session of its own, when " +
+                "work needs one: a title and what it should achieve. At most 3 a turn.",
+            inputSchema: {
+                title: z.string().min(1).max(TITLE_MAX).describe("What the goal is, in a line"),
+                purpose: z
+                    .string()
+                    .max(MANAGER_GOAL_MAX)
+                    .optional()
+                    .describe("What it should achieve and how to tell it is reached"),
+                instructions: z
+                    .string()
+                    .max(MANAGER_INSTRUCTIONS_MAX)
+                    .optional()
+                    .describe("How to work on it"),
+            },
+        },
+        (args) => call("POST", "/api/manager/goals", args),
+    );
+    server.registerTool(
+        "olimp_set_goal_state",
+        {
+            description:
+                "Set a goal of your workspace paused (it waits, its automations turn off), done " +
+                "(reached) or closed (dropped). Only an open goal takes messages and new work; " +
+                "reopening one is your person's.",
+            inputSchema: {
+                goal: id.describe("The goal (olimp_manager_overview)"),
+                state: z.enum(["paused", "done", "closed"]),
+            },
+        },
+        ({ goal, state }) => call("PATCH", `/api/manager/goals/${goal}`, { state }),
+    );
+    server.registerTool(
         "olimp_untrack_task",
         {
             description: "Stop following a task.",
