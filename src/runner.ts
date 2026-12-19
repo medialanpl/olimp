@@ -112,7 +112,7 @@ async function threadPr(
         return same;
     if (!existing) return same;
     try {
-        const { state } = await readPull(store, cfg, existing);
+        const { state } = await readPull(store, cfg, existing, { wait: false });
         if (state === "open") return same;
         return { existing: null, previous: existing, moved: { url: existing, state }, notice: "" };
     } catch (error) {

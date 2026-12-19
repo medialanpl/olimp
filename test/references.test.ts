@@ -107,6 +107,7 @@ test("GitHub's answer becomes the state of each pull request and issue it found"
             review: "none",
             merge: "clean",
             mergedAt: null,
+            closedAt: null,
         },
         {
             github: "acme/demo",
@@ -119,6 +120,7 @@ test("GitHub's answer becomes the state of each pull request and issue it found"
             review: "changes_requested",
             merge: "conflicting",
             mergedAt: null,
+            closedAt: null,
         },
         {
             github: "acme/demo",
@@ -131,6 +133,7 @@ test("GitHub's answer becomes the state of each pull request and issue it found"
             review: "approved",
             merge: null,
             mergedAt: "2026-12-18T10:00:00Z",
+            closedAt: null,
         },
         {
             github: "acme/demo",
@@ -241,7 +244,12 @@ test("the background read asks each repository once, skips settled ones and keep
     answer("acme/demo", {
         n7: pr(),
         n3: issue(3),
-        n9: pr({ number: 9, url: "https://github.com/acme/demo/pull/9", state: "MERGED" }),
+        n9: pr({
+            number: 9,
+            url: "https://github.com/acme/demo/pull/9",
+            state: "MERGED",
+            mergedAt: "2026-12-18T10:00:00Z",
+        }),
     });
     answer("acme/other", {
         n2: pr({ number: 2, url: "https://github.com/acme/other/pull/2", state: "CLOSED" }),
@@ -307,7 +315,7 @@ test("the background read asks each repository once, skips settled ones and keep
 
     // Once everything is settled, GitHub is not asked at all.
     answer("acme/demo", {
-        n7: pr({ state: "MERGED" }),
+        n7: pr({ state: "MERGED", mergedAt: "2026-12-19T10:00:00Z" }),
         n3: issue(3, "CLOSED"),
     });
     await refreshReferences(store, cfg, tick());
@@ -649,4 +657,45 @@ test("a repository GitHub does not answer for waits longer each time, and a know
     );
     assert.equal(((await store.task(opened.id)) as Task).refs.pr?.state, "open");
     assert.equal(((await store.task(fromIssue.id)) as Task).refs.issue?.state, "missing");
+});
+
+test("a merge stored without its time is read again for it, a close keeps GitHub's time", async () => {
+    const { store, cfg, answer, calls } = await setup();
+    const clock = Date.parse("2026-12-19T10:00:00.000Z");
+    for (const n of [7, 8]) {
+        const job = await store.createTask({ repo: "demo", title: `PR ${n}`, body: "" });
+        await store.update(job.id, { prUrl: `https://github.com/acme/demo/pull/${n}` });
+    }
+    // Stored as merged by a read that did not tell when.
+    await store.saveReferences([
+        {
+            github: "acme/demo",
+            kind: "pr",
+            number: 7,
+            url: "https://github.com/acme/demo/pull/7",
+            state: "merged",
+            title: "Fix",
+        },
+    ]);
+    answer("acme/demo", {
+        n7: pr({ state: "MERGED", mergedAt: "2026-12-19T09:00:00Z" }),
+        n8: pr({
+            number: 8,
+            url: "https://github.com/acme/demo/pull/8",
+            state: "CLOSED",
+            closedAt: "2026-12-19T09:30:00Z",
+        }),
+    });
+    await refreshReferences(store, cfg, clock);
+    assert.deepEqual(calls(), ["acme_demo n7 n8"]);
+    assert.equal((await store.reference("acme/demo", 7))?.mergedAt, "2026-12-19T09:00:00Z");
+    const closed = await store.reference("acme/demo", 8);
+    assert.deepEqual([closed?.closedAt, closed?.merge], ["2026-12-19T09:30:00Z", null]);
+    // Now settled: not asked again.
+    await refreshReferences(store, cfg, clock + 60_000);
+    assert.deepEqual(calls(), []);
+    // Opened again: no close time any more.
+    answer("acme/demo", { n8: pr({ number: 8, url: "https://github.com/acme/demo/pull/8" }) });
+    await refreshReferences(store, cfg, clock + CLOSED_REFRESH_MS + 60_000);
+    assert.equal((await store.reference("acme/demo", 8))?.closedAt, null);
 });

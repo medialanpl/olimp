@@ -7,12 +7,13 @@ export type Snooze = (typeof SNOOZES)[number];
 const MORNING_HOUR = 9;
 
 // When a snooze picked at `now` ends: in an hour, the next morning (the coming one when it is
-// picked after midnight but before it), or that morning a week later.
+// picked after midnight but before it), or the morning of the same weekday a week later, so
+// before the morning too it is seven days, not six.
 export function snoozeUntil(choice: Snooze, now: Date): Date {
     if (choice === "hour") return new Date(now.getTime() + 60 * 60_000);
     const at = new Date(now);
-    const morning = now.getHours() < MORNING_HOUR ? 0 : 1;
-    at.setDate(at.getDate() + morning + (choice === "week" ? 6 : 0));
+    const days = choice === "week" ? 7 : now.getHours() < MORNING_HOUR ? 0 : 1;
+    at.setDate(at.getDate() + days);
     at.setHours(MORNING_HOUR, 0, 0, 0);
     return at;
 }

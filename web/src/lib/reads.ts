@@ -1,4 +1,4 @@
-import type { Reads, Reference, RunStatus, Task } from "./types.ts";
+import type { JobRefs, Reads, Reference, RunStatus, Task } from "./types.ts";
 
 export const FINISHED: RunStatus[] = ["done", "failed", "cancelled"];
 
@@ -91,3 +91,22 @@ export function threadsOf<T extends ThreadStep>(
 // A run waiting at a gate or a question needs an answer before anything else.
 export const needsYou = (job: { status: RunStatus; unread: boolean }) =>
     job.unread || job.status === "waiting";
+
+// What a search finds a job's pull requests and issue by: the number as the chip shows it and the
+// address, also one that is not on github.com (no chip, a plain link) and the thread's other
+// pull requests.
+export function refText(job: {
+    prUrl: string | null;
+    refs: JobRefs;
+    earlierPrs?: Reference[];
+}): string {
+    const refs = [job.refs.pr, job.refs.issue, ...(job.earlierPrs ?? [])].filter(
+        (ref): ref is Reference => !!ref,
+    );
+    const words = [
+        ...refs.map((ref) => `#${ref.number}`),
+        job.prUrl,
+        ...refs.map((ref) => ref.url),
+    ];
+    return [...new Set(words.filter(Boolean))].join(" ");
+}
