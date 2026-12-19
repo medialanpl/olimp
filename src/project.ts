@@ -328,24 +328,40 @@ export async function projectSecrets(
     return values;
 }
 
-// A line of a multi-line secret shorter than this is left in the text: masking every `#` or `}`
-// of an output would hide it without hiding anything secret.
+// A secret value, or a part of one, shorter than this is left in the text: masking every `1`,
+// `#` or `}` of an output would hide it, and change what a workflow's conditions read from it,
+// without hiding anything secret.
 const MASKED_LINE_MIN = 4;
 
-// `text` with every secret value replaced by ***: each whole value, then each line of a
-// multi-line one (an output may print a single line of a whole .env file), longest first so a
-// shorter value never splits a longer one.
+// The value of a `KEY=VALUE` line of an .env file: what a program that loaded the file prints.
+const ENV_LINE = /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*(.*)$/;
+
+function envValue(line: string): string | null {
+    const value = ENV_LINE.exec(line)?.[1]?.trim();
+    if (!value) return null;
+    const quote = value[0];
+    if ((quote === '"' || quote === "'") && value.length > 1 && value.endsWith(quote))
+        return value.slice(1, -1);
+    return value;
+}
+
+// `text` with every secret value replaced by ***: each whole value, each line of a multi-line one
+// (an output may print a single line of a whole .env file) and the value of each `KEY=VALUE`
+// line (a program that loaded the file prints only that), longest first so a shorter value never
+// splits a longer one.
 export function maskSecrets(text: string, values: Iterable<string>): string {
     const parts = new Set<string>();
+    const add = (part: string | null | undefined) => {
+        if (part && part.length >= MASKED_LINE_MIN) parts.add(part);
+    };
     for (const value of values) {
-        if (!value) continue;
-        parts.add(value);
+        add(value);
         const lines = value.split(/\r?\n/);
-        if (lines.length > 1)
-            for (const line of lines) {
-                const trimmed = line.trim();
-                if (trimmed.length >= MASKED_LINE_MIN) parts.add(trimmed);
-            }
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (lines.length > 1) add(trimmed);
+            add(envValue(trimmed));
+        }
     }
     let masked = text;
     for (const part of [...parts].sort((a, b) => b.length - a.length))

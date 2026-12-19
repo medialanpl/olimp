@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { createServer } from "node:net";
+import { join } from "node:path";
 import { AGENTS } from "./agents.ts";
 import { addFolder } from "./api/projects.ts";
 import { createApi } from "./api.ts";
@@ -17,7 +18,7 @@ import { currentVersion, startUpdateCheck } from "./machine.ts";
 import { loadMail } from "./mail.ts";
 import { ensureUpkeep } from "./memory-upkeep.ts";
 import { closeAllPreviews } from "./preview.ts";
-import { killAgents } from "./proc.ts";
+import { killAgents, startJobs } from "./proc.ts";
 import { startWorker } from "./runner.ts";
 import { parseAgentEnv } from "./sandbox.ts";
 import { startScheduler } from "./scheduler.ts";
@@ -124,6 +125,9 @@ export async function start(folder: string | null = null): Promise<void> {
     info("Agent env", `allowed list${cfg.agentEnv.length ? ` and ${cfg.agentEnv}` : ""}`);
     await loadSettings(store, cfg);
     await loadMail(store, cfg);
+    const leftovers = await startJobs(join(cfg.home, "tmp"));
+    if (leftovers)
+        console.warn(`${leftovers} process(es) left by agents of an earlier OLIMP stopped`);
     const interrupted = await store.failInterrupted();
     if (interrupted)
         console.warn(

@@ -71,6 +71,10 @@ that installed it, so the agents' CLIs are found; install again after moving the
 changing Node; installing from another clone moves the `olimp` link there.
 `olimp deploy`, like the update in the panel, asks the running OLIMP to update itself (with accounts
 it needs an admin's `OLIMP_TOKEN`); it exits and lets the service start the new version.
+`install` also enables `olimp-watchdog.timer`: every minute it asks the active service's `/health`,
+and after 3 checks in a row without an answer within 10 seconds it restarts the service, which
+stops every process the agents started. A service still starting (installing, building) is not
+checked.
 
 ### Working on OLIMP
 
@@ -143,6 +147,14 @@ OLIMP creates a missing database (`utf8mb4`) when its user may, and applies its 
 start. The password stays in the variable or in `.env` (ignored by git); the start-up log, errors
 and the API never show it, and agents do not inherit the variable. Data does not move between
 the two databases.
+
+A MySQL on another host needs `?ssl-mode=REQUIRED` (or `VERIFY_IDENTITY`) at the end of the URL
+when its user has MySQL 8's default `caching_sha2_password`: the first login after the server
+starts sends the password itself, and OLIMP sends it only over TLS, which MySQL 8 serves out of
+the box. On `127.0.0.1`, `localhost` or `::1` the plain connection works, since the password is
+then encrypted with the server's key and never leaves the machine. Without TLS a remote server
+fails the start with that advice. The same holds for a MariaDB user with its `caching_sha2_password`;
+MariaDB's default plugins need nothing.
 
 ### REST API
 
@@ -338,9 +350,12 @@ Instructions, Tasks, Agent config and Worktrees.
   They run in order as the OLIMP user, without OLIMP's own variables but with
   `OLIMP_PROJECT_PATH`, `OLIMP_WORKTREE_PATH`, `OLIMP_JOB_ID` and `OLIMP_BRANCH` and the project's
   secrets by name, and `bash -n` checks each one when saved. The output a failing script leaves
-  in the job's error, the log and the API has every secret value masked as `***`, whole and, for
-  a multi-line one, line by line (lines shorter than 4 characters stay). That is how an app that
-  needs its git-ignored `.env.local` runs in the worktree: save the file as the secret
+  in the job's error, the log and the API has every secret value masked as `***`: whole, each
+  line of a multi-line one and the value of each `KEY=VALUE` line (quotes and `export` left out),
+  so what an app that loaded the file prints is masked too. A value or a part shorter than 4
+  characters stays. Every value of an `.env` saved as a secret is masked, `NODE_ENV=development`
+  as well, so keep a setting that is no secret out of it. Text the program encodes (base64, URL
+  encoding) is not masked. That is how an app that needs its git-ignored `.env.local` runs in the worktree: save the file as the secret
   `APP_ENV_LOCAL` and add the `afterCreate` script
   `printf '%s\n' "$APP_ENV_LOCAL" > .env.local && chmod 600 .env.local`. The file must be one
   git ignores, or OLIMP commits and pushes it with the agent's changes; the agent can read it, and
@@ -496,7 +511,9 @@ or to `http://127.0.0.1:<port>` without it.
 
 A skills repository follows the [skills.sh](https://skills.sh) layout: `<name>/SKILL.md` with
 `name` and `description` in the frontmatter, in a folder up to five levels deep (`skills/<name>`,
-`skills/<group>/<name>`, `plugins/<plugin>/skills/<name>`); the shallowest folder of a name wins.
+`skills/<group>/<name>`, `plugins/<plugin>/skills/<name>`, an agent's folder such as
+`.claude/skills/<name>` or `.agents/skills/<name>`; only `.git` and `node_modules` are skipped);
+the shallowest folder of a name wins.
 Register it as `owner/name` or a GitHub address, optionally with a branch (the default one
 otherwise); OLIMP clones it with your `gh` login and fetches it on every use. The panel's settings
 also search skills.sh (`GET /api/skill-search?q=`) and try a found skill in a new task.
@@ -922,7 +939,21 @@ opens one. Once that pull request is merged or closed on GitHub, the next contin
 new branch, `olimp/<its own id>`, made from the current default branch, opens a new pull request
 that links the earlier one, and its agent is told the thread's earlier work is already in the
 default branch (or, after a close, stays on the old branch). When `gh` cannot tell the state, the
-continuation pushes to the thread's branch as before and says so in its log. Retries and
+continuation pushes to the thread's branch as before and says so in its log.
+
+A pull request takes the task's title and request unless the agent writes its own to
+`.olimp-out/pr.md`, as its prompt tells it to: the first line, `# <title>` (or `Title: <title>`,
+`Tytuł: <title>`), is the title, the rest the description in Markdown; without such a line the
+whole file is the description and the task's title stays. OLIMP still adds its footer (`OLIMP task
+<id>, requested by …`), keeps `Closes #<number>` for an issue and puts the type from `OLIMP:TYPE`
+before a title that has none. The file is in `.olimp-out/`, so it is never committed. Only a file
+the step wrote or changed counts: a continuation that changes it updates the thread's open pull
+request through GitHub's REST API (`PATCH repos/{owner}/{repo}/pulls/{number}`), one that leaves it
+as it was changes neither. A failed
+edit is noted in the task's log and does not fail the task. Workflow runs name their pull request
+in the `github.draft-pr` node instead.
+
+Retries and
 continuations are made on behalf of the caller. `GET /api/tasks/:id/thread` lists the whole thread
 from any of its tasks, and `GET /api/tasks/:id/pull-request` the state of its newest pull request.
 
@@ -1097,7 +1128,7 @@ claude mcp add olimp -e OLIMP_TOKEN=olimp_… -- pnpm --dir /path/to/olimp mcp  
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OLIMP_DATABASE_URL` | none (SQLite) | `mysql://user:password@host:port/database` for MySQL or MariaDB; `?ssl-mode=REQUIRED` or `VERIFY_IDENTITY` encrypts |
+| `OLIMP_DATABASE_URL` | none (SQLite) | `mysql://user:password@host:port/database` for MySQL or MariaDB; `?ssl-mode=REQUIRED` or `VERIFY_IDENTITY` encrypts, needed for a `caching_sha2_password` user on a host that is not loopback |
 | `OLIMP_HOME` | `~/.olimp` | SQLite database, clones of skills repositories and of task repositories registered before folders, worktrees, accounts' agent logins (`users/<id>/home`) |
 | `OLIMP_PROJECTS` | `$OLIMP_HOME/projects` | where cloned and new repositories get their folders (`~/` allowed) |
 | `OLIMP_BROWSE_ROOT` | your home folder | where the panel's folder picker starts; nothing above it can be listed or registered (`~/` allowed) |
@@ -1109,6 +1140,8 @@ claude mcp add olimp -e OLIMP_TOKEN=olimp_… -- pnpm --dir /path/to/olimp mcp  
 | `OLIMP_JUNIE`, `OLIMP_OPENCODE`, `OLIMP_CURSOR`, `OLIMP_PI`, `OLIMP_COPILOT` | `junie`, `opencode`, `cursor-agent`, `pi`, `copilot` | binaries of the optional agents (run without a sandbox) |
 | `OLIMP_TASK_TIMEOUT_MIN` | `30` | agent time limit per task and per agent step of a workflow |
 | `OLIMP_MAX_PARALLEL` | `1` | tasks and workflow runs that work at once; a folder without git takes one at a time |
+| `OLIMP_IDLE_TIMEOUT_MIN` | `30` | an agent with no output this long is stopped, e.g. one waiting on a hung command |
+| `OLIMP_MIN_FREE_MB` | `2048` | beside running jobs another starts only with this much memory free: the system's, or less when OLIMP's cgroup has a limit (files in a tmpfs `/tmp` count there) |
 | `OLIMP_AGENT_ENV` | none | comma-separated names of more variables passed to every agent (never `OLIMP_*`); see [Agent environment and commands](#agent-environment-and-commands) |
 | `OLIMP_LOCALE` | `en` | language of API messages the MCP server asks for (`en` or `pl`) |
 | `OLIMP_SKILLS_SEARCH_URL` | `https://skills.sh` | Directory whose `/api/search` the skill search queries |

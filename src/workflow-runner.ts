@@ -249,18 +249,25 @@ async function pullRequestNode(walk: Walk, node: NodeOf<"github.draft-pr">): Pro
             checkOwned: walk.site.checkOwned,
         },
     );
+    let unlabelled = "";
     if (prUrl && prUrl !== existing) {
         await store.updateRun(wr.id, { prUrl });
-        await labelPr(walk.cfg, w.repo, prUrl, w.repo.settings.prLabels);
+        try {
+            await labelPr(walk.cfg, w.repo, prUrl, w.repo.settings.prLabels);
+        } catch (error) {
+            unlabelled = `\nthe pull request's labels were not added: ${message(error)}`;
+        }
     }
     return {
         port: "created",
-        log: existing
-            ? `pull request already open: ${existing}`
-            : (prUrl ??
-              (w.repo.github
-                  ? "no changes, no pull request"
-                  : "committed on the branch: a local project has no pull request")),
+        log:
+            (existing
+                ? `pull request already open: ${existing}`
+                : (prUrl ??
+                  (w.repo.github
+                      ? "no changes, no pull request"
+                      : "committed on the branch: a local project has no pull request"))) +
+            unlabelled,
         outputs: { url: prUrl ?? "", number: prNumber(prUrl) ?? "" },
     };
 }

@@ -22,14 +22,20 @@ import {
     typedTitle,
     typeRequest,
 } from "./github.ts";
+import { headroom } from "./headroom.ts";
 import { HttpError } from "./http.ts";
 import { checkCancelled, claim, finalStatus, message, parked } from "./jobs.ts";
 import {
+    editPullRequest,
     fetchPushed,
     mergeQuietly,
     missingCommits,
     openPullRequest,
+    PR_FILE,
     PushRejected,
+    parsePrFile,
+    prFileRequest,
+    readPrFile,
     requestedBy,
     stagedLines,
 } from "./pull-requests.ts";
@@ -256,12 +262,18 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
         if (task.thread && !pull && !review && !w.inPlace) extra += await catchUp(w);
         const typed =
             !!w.repo.github && w.repo.settings.typeLabel && !subtask && !parentRun && !pull;
-        if (typed) extra += typeRequest();
+        let notes = typed ? typeRequest() : "";
+        // The step's own pull request may take its title and description from the agent's file;
+        // one left by an earlier step of the thread counts only once this step changes it.
+        const ownsPr = !!w.repo.github && w.commits && !subtask && !parentRun && !pull && !review;
+        if (ownsPr) notes += prFileRequest();
+        const prFileBefore = ownsPr ? await readPrFile(w.tree) : null;
         const step = {
             ...task,
             issue,
             review: pull,
             body: `${task.body}${extra}`,
+            notes,
             ...(token ? { servers: dispatchServers(cfg, token) } : {}),
         };
         const source = {
@@ -320,15 +332,23 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
             status = "done";
             return;
         }
+        const prFile = ownsPr ? await readPrFile(w.tree) : null;
+        const written = prFile !== null && prFile !== prFileBefore ? parsePrFile(prFile) : null;
+        const title = typedTitle(answer.type, written?.title ?? task.title);
         // The issue is already on GitHub, so its PR only links it.
+        const lead = written
+            ? `${written.body}${issue ? `\n\nCloses #${issue}` : ""}`.trim()
+            : issue
+              ? `Closes #${issue}`
+              : task.body;
         const body =
-            `${issue ? `Closes #${issue}` : task.body}\n\n---\n` +
+            `${lead}\n\n---\n` +
             (previous && !existing ? `Follows ${previous} in the same OLIMP thread.\n\n` : "") +
             `OLIMP task \`${task.id}\`${await requestedBy(store, task.author)}`;
         const lines = w.commits && !review ? await stagedLines(w.tree) : {};
         const tree = w;
         const publish = (committed: boolean) =>
-            openPullRequest(cfg, tree, typedTitle(answer.type, task.title), body, existing, {
+            openPullRequest(cfg, tree, title, body, existing, {
                 pr: !subtask && !parentRun,
                 committed: committed || merging,
             });
@@ -385,11 +405,21 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
                     );
                 }
             }
+        if (written && existing && prUrl === existing)
+            try {
+                await editPullRequest(cfg, existing, title, body);
+            } catch (error) {
+                log += `\n\n---\nOLIMP: the pull request's title and description from ${PR_FILE} were not updated: ${message(error)}`;
+            }
         if (prUrl && prUrl !== existing && !subtask && !parentRun)
-            await labelPr(cfg, w.repo, prUrl, [
-                ...w.repo.settings.prLabels,
-                ...(answer.type ? [answer.type] : []),
-            ]);
+            try {
+                await labelPr(cfg, w.repo, prUrl, [
+                    ...w.repo.settings.prLabels,
+                    ...(answer.type ? [answer.type] : []),
+                ]);
+            } catch (error) {
+                log += `\n\n---\nOLIMP: the pull request's labels were not added: ${message(error)}`;
+            }
         await store.update(task.id, { status: "done", prUrl, log, ...lines });
         status = "done";
     } catch (error) {
@@ -436,10 +466,17 @@ export interface Taken {
 export const waits = (taken: Taken[], job: Taken) =>
     taken.some((t) => t.thread === job.thread || ((t.alone || job.alone) && t.repo === job.repo));
 
-// Up to cfg.maxParallel jobs at once, oldest first, skipping the ones that wait.
-export function startWorker(store: Store, cfg: Config, intervalMs = 2000): () => void {
+// Up to cfg.maxParallel jobs at once, oldest first, skipping the ones that wait. Beside running jobs
+// another starts only while memory allows: an agent's builds and dev servers take gigabytes.
+export function startWorker(
+    store: Store,
+    cfg: Config,
+    intervalMs = 2000,
+    free = headroom,
+): () => void {
     const taken = new Map<string, Taken>();
     let busy = false;
+    let short = false;
     const timer = setInterval(async () => {
         if (busy || paused) return;
         // Set before the first await, so the next tick cannot take the same job meanwhile.
@@ -447,6 +484,18 @@ export function startWorker(store: Store, cfg: Config, intervalMs = 2000): () =>
         const waiting: string[] = [];
         try {
             while (taken.size < cfg.maxParallel && !paused) {
+                if (taken.size > 0) {
+                    const left = await free();
+                    if (left < cfg.minFreeBytes) {
+                        if (!short)
+                            console.warn(
+                                `memory: ${Math.round(left / 2 ** 20)} MB free, below OLIMP_MIN_FREE_MB: the queue waits for running jobs`,
+                            );
+                        short = true;
+                        return;
+                    }
+                }
+                short = false;
                 const jobs = [...taken.values()];
                 const job = await store.nextJob({
                     ids: [...taken.keys(), ...waiting],

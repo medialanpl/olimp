@@ -62,10 +62,14 @@ case "$1 $2" in
   "issue view") cat "${dir}/issue-$3.json" ;;
   "api repos/acme/demo") cat "${dir}/policy.json" ;;
   "api --method")
+    case "$4" in */labels)
+      [ -f "${dir}/labels-refused" ] && { cat "${dir}/labels-refused" >&2; exit 1; }
+      echo '[]'; exit 0 ;;
+    esac
     [ -f "${dir}/refuse" ] && { echo "gh: Head branch was modified (HTTP 409)" >&2; exit 1; }
     echo '{"merged":true}' ;;
   "label list") cat "${dir}/labels.json" 2>/dev/null || echo '[]' ;;
-  "label create"|"pr edit") ;;
+  "label create") ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac`,
     );
@@ -240,8 +244,26 @@ test("a pull request gets its labels, the missing ones made first", async () => 
         "olimp",
         "fix",
     ]);
+    // Through the REST API, not `gh pr edit`, which asks GraphQL for classic project cards.
     assert.deepEqual(calls().slice(-2), [
         "label create fix --repo acme/demo --color d73a4a",
-        "pr edit https://github.com/acme/demo/pull/7 --add-label olimp --add-label fix",
+        "api --method POST repos/acme/demo/issues/7/labels -f labels[]=olimp -f labels[]=fix",
     ]);
+});
+
+test("labels GitHub refuses come back as an error with its reason", async () => {
+    const { store, cfg, dir } = await setup();
+    writeFileSync(
+        join(dir, "labels-refused"),
+        "gh: Resource not accessible by integration (HTTP 403)",
+    );
+    const repo = (await store.repo("demo")) as Repo;
+    await assert.rejects(
+        labelPr(cfg, repo, "https://github.com/acme/demo/pull/7", ["olimp"]),
+        /Resource not accessible by integration \(HTTP 403\)/,
+    );
+    await assert.rejects(
+        labelPr(cfg, repo, "https://github.com/acme/demo/issues/7", ["olimp"]),
+        /not a pull request's address/,
+    );
 });

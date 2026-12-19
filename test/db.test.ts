@@ -10,7 +10,7 @@ import { inspect } from "node:util";
 import type { RowDataPacket } from "mysql2/promise";
 import { loadConfig } from "../src/config.ts";
 import { MIGRATIONS, MYSQL_TABLE } from "../src/db/migrations.ts";
-import { connectionOptions, describeTarget, parseDatabaseUrl } from "../src/db/mysql.ts";
+import { connectionOptions, describeTarget, parseDatabaseUrl, reason } from "../src/db/mysql.ts";
 import { transaction } from "../src/db/sqlite.ts";
 import type { ServerSpec } from "../src/integrations.ts";
 import { run } from "../src/proc.ts";
@@ -92,6 +92,28 @@ test("ssl-mode encrypts the MySQL connection, with or without checking the certi
         rejectUnauthorized: true,
     });
     assert.equal(connectionOptions({ ...target, ssl: "DISABLED" }).ssl, undefined);
+});
+
+test("the server's RSA key is fetched over a plain connection only from a loopback host", () => {
+    const allows = (url: string) =>
+        connectionOptions(parseDatabaseUrl(url)).allowPublicKeyRetrieval;
+    for (const host of ["127.0.0.1", "127.1.2.3", "localhost", "[::1]"])
+        assert.equal(allows(`mysql://olimp@${host}/olimp`), true, host);
+    for (const host of ["db.local", "10.0.0.5", "127.0.0.1.evil.test", "[::2]"])
+        assert.equal(allows(`mysql://olimp@${host}/olimp`), false, host);
+    assert.equal(allows("mysql://olimp@127.0.0.1/olimp?ssl-mode=REQUIRED"), false);
+});
+
+test("a login refused for want of TLS says which ssl-mode to set, never the password", () => {
+    const target = parseDatabaseUrl(`mysql://olimp:${secret}@db.local/olimp`);
+    const refused = Object.assign(new Error(`needs the server's RSA public key ${secret}`), {
+        code: "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED",
+    });
+    const text = reason(refused, target);
+    assert.match(text, /caching_sha2_password/);
+    assert.match(text, /ssl-mode=REQUIRED/);
+    assert.ok(!text.includes(secret), text);
+    assert.equal(reason(new Error(`denied ${secret}`), target), "denied ***");
 });
 
 test("a bad database URL is refused without repeating it", async () => {
@@ -634,3 +656,42 @@ mysqlTest(
         }
     },
 );
+
+// MySQL 8's default plugin, also in recent MariaDB under another syntax. The server has no cached
+// login of a user it has just created, so each open below is a first login that needs the password
+// itself: plain on loopback, then over TLS.
+test("a new caching_sha2_password user logs in, plain on loopback or over TLS", async (t) => {
+    if (onMysqlAdmin) return t.diagnostic(`not run: ${onMysqlAdmin}`);
+    const admin = await connect(mysqlUrl as string);
+    const users: string[] = [];
+    const databases: string[] = [];
+    try {
+        const [plugin] = await admin.query<RowDataPacket[]>(
+            "SELECT 1 FROM information_schema.plugins " +
+                "WHERE plugin_name = 'caching_sha2_password' AND plugin_status = 'ACTIVE'",
+        );
+        if (!plugin.length) return t.diagnostic("not run: the server has no caching_sha2_password");
+        const [[{ version }]] = await admin.query<RowDataPacket[]>("SELECT VERSION() AS version");
+        const identified = String(version).includes("MariaDB")
+            ? `IDENTIFIED VIA caching_sha2_password USING PASSWORD('${secret}')`
+            : `IDENTIFIED WITH caching_sha2_password BY '${secret}'`;
+        for (const query of ["", "?ssl-mode=REQUIRED"]) {
+            const user = `olimp_t_${randomBytes(4).toString("hex")}`;
+            const database = testDatabaseUrl(mysqlUrl as string);
+            const url = new URL(database);
+            await admin.query(`CREATE USER '${user}'@'%' ${identified}`);
+            users.push(user);
+            databases.push(database);
+            await admin.query(`GRANT ALL ON \`${url.pathname.slice(1)}\`.* TO '${user}'@'%'`);
+            url.username = user;
+            url.password = secret;
+            const store = await Store.open({ home: home(), databaseUrl: `${url}${query}` });
+            assert.ok((await store.migrations()).length > 0, query);
+            await store.close();
+        }
+    } finally {
+        for (const database of databases) await dropDatabase(database);
+        for (const user of users) await admin.query(`DROP USER '${user}'@'%'`);
+        await admin.end();
+    }
+});

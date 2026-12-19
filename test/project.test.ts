@@ -275,7 +275,7 @@ test("secrets are listed by name only, sealed in the database, and fill the proj
     assert.deepEqual([again.status, again.json.code], [404, "secret.notFound"]);
 });
 
-test("secret values are masked in a text, whole and line by line, short lines left", () => {
+test("secret values are masked in a text, whole, line by line and by an .env line's value", () => {
     const env = "DATABASE_URL=postgres://dev\r\nAUTH_SECRET=s3cr3t-value\n#\n";
     const output = [
         "loaded DATABASE_URL=postgres://dev",
@@ -287,6 +287,26 @@ test("secret values are masked in a text, whole and line by line, short lines le
         ["loaded ***", "dump: ***", "token=***; comment #"].join("\n"),
     );
     assert.equal(maskSecrets("tok3n-long and tok3n", ["tok3n", "tok3n-long"]), "*** and ***");
+
+    const file = [
+        'export DATABASE_URL="postgres://user:pass@db/app"',
+        "API_KEY = 'k3y-value'",
+        "SENTRY_DSN=https://abc@sentry.io/1",
+        "EMPTY=",
+        'QUOTE="',
+        "PORT=80",
+        "# a comment = here",
+    ].join("\n");
+    assert.equal(
+        maskSecrets(
+            'connecting to postgres://user:pass@db/app with k3y-value, dsn https://abc@sentry.io/1, port 80, quote "',
+            [file],
+        ),
+        'connecting to *** with ***, dsn ***, port 80, quote "',
+    );
+    // A single-line secret's own value after `=` is masked too, a short one is left.
+    assert.equal(maskSecrets("pass=hunter22 and hunter22", ["pass=hunter22"]), "*** and ***");
+    assert.equal(maskSecrets("exit 1, ok true", ["1", "true", "ok"]), "exit 1, ok ***");
 });
 
 test("webhooks keep their address sealed and post a job's end in their format", async () => {

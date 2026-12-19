@@ -9,14 +9,16 @@ import {
     symlinkSync,
     writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
 import { parseEnv } from "node:util";
 import { resolveBin } from "./config.ts";
 import { install as installKind, ROOT } from "./machine.ts";
 
 const NAME = "olimp";
-const UNIT = join(homedir(), ".config", "systemd", "user", `${NAME}.service`);
+const UNITS = join(homedir(), ".config", "systemd", "user");
+const UNIT = join(UNITS, `${NAME}.service`);
+const WATCHDOG = `${NAME}-watchdog`;
 const LINK = join(homedir(), ".local", "bin", NAME);
 // .ts in a checkout, which installs and builds before every start; .js in the npm package.
 const EXT = extname(import.meta.filename);
@@ -30,7 +32,8 @@ export const SERVICE_USAGE = `olimp service <command>
   restart     install dependencies, build the panel and restart (running tasks are interrupted)
   start, stop, status
   logs        follow the log
-  uninstall   remove the service and the link`;
+  uninstall   remove the service and the link
+  watchdog    one check of the service's /health (its timer runs it every minute)`;
 
 // systemd expands % and reads backslashes and quotes inside a quoted word.
 const word = (value: string) => `"${value.replace(/[\\"]/g, "\\$&").replaceAll("%", "%%")}"`;
@@ -72,6 +75,67 @@ export function unitFile(
         "WantedBy=default.target",
         "",
     ].join("\n");
+}
+
+// A process stuck waiting for memory or disk keeps the service active but answers nothing.
+export function watchdogUnits(node: string, env: NodeJS.ProcessEnv, root = ROOT, cli = CLI) {
+    const passed = PASSED.filter((name) => env[name]).map(
+        (name) => `Environment=${word(`${name}=${env[name]}`)}`,
+    );
+    return {
+        service: [
+            "[Unit]",
+            "Description=OLIMP watchdog: restarts OLIMP when its /health stops answering",
+            "",
+            "[Service]",
+            "Type=oneshot",
+            `WorkingDirectory=${root.replaceAll("%", "%%")}`,
+            ...passed,
+            `ExecStart=${word(node)} ${word(cli)} service watchdog`,
+            "",
+        ].join("\n"),
+        timer: [
+            "[Unit]",
+            "Description=OLIMP watchdog every minute",
+            "",
+            "[Timer]",
+            "OnBootSec=5min",
+            "OnUnitActiveSec=1min",
+            "",
+            "[Install]",
+            "WantedBy=timers.target",
+            "",
+        ].join("\n"),
+    };
+}
+
+export const WATCHDOG_FAILURES = 3;
+
+// The failures in a row after this check, and whether it is time to restart.
+export function watchdogStep(before: number, ok: boolean) {
+    const failures = ok ? 0 : before + 1;
+    return {
+        failures: failures >= WATCHDOG_FAILURES ? 0 : failures,
+        restart: failures >= WATCHDOG_FAILURES,
+    };
+}
+
+async function watchdog(): Promise<number> {
+    // Starting (installing, building) or stopped: nothing to answer yet.
+    if (call("systemctl", ["--user", "is-active", "--quiet", NAME], true) !== 0) return 0;
+    const state = join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), `${WATCHDOG}.failures`);
+    const before = existsSync(state) ? Number(readFileSync(state, "utf8")) || 0 : 0;
+    const ok = await fetch(`http://127.0.0.1:${servicePort()}/health`, {
+        signal: AbortSignal.timeout(10_000),
+    }).then(
+        (res) => res.ok,
+        () => false,
+    );
+    const step = watchdogStep(before, ok);
+    writeFileSync(state, String(step.failures));
+    if (!step.restart) return 0;
+    console.warn(`/health did not answer ${WATCHDOG_FAILURES} times in a row: restarting ${NAME}`);
+    return systemctl("restart", NAME);
 }
 
 const gitOut = (...args: string[]) => {
@@ -125,7 +189,13 @@ async function install(): Promise<number> {
     mkdirSync(dirname(UNIT), { recursive: true });
     const pnpm = EXT === ".ts" ? await resolveBin("pnpm") : null;
     writeFileSync(UNIT, unitFile(process.execPath, pnpm, process.env));
-    const failed = systemctl("daemon-reload") || systemctl("enable", NAME);
+    const units = watchdogUnits(process.execPath, process.env);
+    writeFileSync(join(UNITS, `${WATCHDOG}.service`), units.service);
+    writeFileSync(join(UNITS, `${WATCHDOG}.timer`), units.timer);
+    const failed =
+        systemctl("daemon-reload") ||
+        systemctl("enable", NAME) ||
+        systemctl("enable", "--now", `${WATCHDOG}.timer`);
     if (failed) return failed;
     // Without lingering the service waits for a login; WSL logs in when a terminal opens.
     if (call("loginctl", ["enable-linger"], true) !== 0)
@@ -187,8 +257,10 @@ function link(): void {
 }
 
 function uninstall(): number {
+    systemctl("disable", "--now", `${WATCHDOG}.timer`);
     systemctl("disable", "--now", NAME);
-    rmSync(UNIT, { force: true });
+    for (const file of [`${NAME}.service`, `${WATCHDOG}.service`, `${WATCHDOG}.timer`])
+        rmSync(join(UNITS, file), { force: true });
     systemctl("daemon-reload");
     if (linked()) rmSync(LINK);
     return 0;
@@ -235,6 +307,8 @@ export async function service(command: string | undefined): Promise<number> {
             return systemctl(command, NAME);
         case "status":
             return systemctl("status", NAME, "--no-pager");
+        case "watchdog":
+            return watchdog();
         case "logs":
             return call("journalctl", ["--user", "-u", NAME, "-f", "-n", "100"]);
         default:

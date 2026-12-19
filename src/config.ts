@@ -20,6 +20,11 @@ export interface Config {
     copilot: string | null;
     gh: string;
     taskTimeoutMs: number;
+    // An agent silent this long (no output at all) is stopped: one waiting on a hung tool.
+    idleTimeoutMs: number;
+    // Below this much free memory (the system's, or OLIMP's cgroup's when nearer) no further job
+    // starts beside the running ones.
+    minFreeBytes: number;
     // How long a Claude run that lost its login refresh to another Claude process waits to retry.
     loginRaceWaitMs: number;
     // How many tasks and workflow runs work at once.
@@ -96,6 +101,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         copilot: env.OLIMP_COPILOT ?? "copilot",
         gh: env.OLIMP_GH ?? "gh",
         taskTimeoutMs: Number(env.OLIMP_TASK_TIMEOUT_MIN ?? 30) * 60_000,
+        idleTimeoutMs: Number(env.OLIMP_IDLE_TIMEOUT_MIN ?? 30) * 60_000,
+        minFreeBytes: Number(env.OLIMP_MIN_FREE_MB ?? 2048) * 1024 * 1024,
         loginRaceWaitMs: 60_000,
         maxParallel: Number(env.OLIMP_MAX_PARALLEL ?? 1),
         agentEnv: parseAgentEnv(env.OLIMP_AGENT_ENV).names,
