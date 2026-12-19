@@ -171,8 +171,8 @@ export function startLoadMonitor(): void {
 // For /api/machine: the last sample's loop delay, null before the monitor's first sample.
 export const loopDelay = (): LoopDelay | null => monitor?.last?.delay ?? null;
 
-// The cgroup v2 controllers of this process's own group: whether systemd's MemoryHigh= and
-// MemoryMax= can apply, which needs the user manager to have the memory controller delegated.
+// The cgroup v2 controllers of this process's own group: whether systemd's MemoryMax= and
+// MemorySwapMax= can apply, which needs the user manager to have the memory controller delegated.
 export async function memoryControlled(
     root = "/sys/fs/cgroup",
     self = "/proc/self/cgroup",
@@ -192,15 +192,17 @@ export async function memoryControlled(
     return { controlled, max: controlled ? max : null, high: controlled ? high : null };
 }
 
-// At the start of the service: its memory limit, or why it has none.
-export async function reportMemoryLimit(): Promise<void> {
+// At the start of the service: its memory limit. The unit sets none unless OLIMP_MEMORY_MAX asked
+// for one, and only then is a memory controller the user manager lacks worth a warning.
+export async function reportMemoryLimit(asked = process.env.OLIMP_MEMORY_MAX): Promise<void> {
     const { controlled, max, high } = await memoryControlled();
+    const wanted = Boolean(asked?.trim()) && asked?.trim() !== "infinity";
     if (!controlled) {
-        console.warn(
-            "the memory controller is not delegated to the systemd user manager: MemoryHigh= and " +
-                "MemoryMax= of the unit have no effect, a leak can fill the whole machine " +
-                "(see the guide, As a service)",
-        );
+        if (wanted)
+            console.warn(
+                "the memory controller is not delegated to the systemd user manager: MemoryMax= " +
+                    "and MemorySwapMax= of the unit have no effect (see the guide, As a service)",
+            );
         return;
     }
     const shown = (value: string | null) =>

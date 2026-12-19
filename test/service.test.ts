@@ -5,8 +5,12 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
     checkoutRefusal,
+    limitBytes,
     memoryDelegated,
     memoryLimits,
+    parentLimits,
+    parentWarnings,
+    swapLimit,
     unitFile,
     watchdogStep,
     watchdogUnits,
@@ -86,40 +90,111 @@ test("the watchdog's timer runs the CLI's check every minute", () => {
     assert.ok(units.timer.includes("OnUnitActiveSec=1min"));
 });
 
-test("the unit beats systemd's watchdog and keeps a leak inside OLIMP's memory", () => {
-    const lines = unitFile("/opt/node", "/opt/pnpm", { PATH: "/bin" }, "/srv/olimp").split("\n");
+test("the unit beats systemd's watchdog and sets no memory limit unless one is asked for", () => {
+    const unit = unitFile("/opt/node", "/opt/pnpm", { PATH: "/bin" }, "/srv/olimp");
+    const lines = unit.split("\n");
     for (const line of [
         "Type=notify",
         "NotifyAccess=all",
         "WatchdogSec=120",
         "WatchdogSignal=SIGKILL",
-        "MemoryHigh=80%",
-        "MemoryMax=90%",
         "OOMPolicy=continue",
     ])
         assert.ok(lines.includes(line), line);
-    // Without systemd-notify there is no heartbeat, so no watchdog either; the limit stays.
+    assert.ok(!/^Memory/m.test(unit), unit);
+    assert.equal(
+        unitFile("/opt/node", null, { OLIMP_MEMORY_MAX: "infinity" }, "/srv"),
+        unitFile("/opt/node", null, {}, "/srv"),
+    );
+    // Without systemd-notify there is no heartbeat, so no watchdog either.
     const plain = unitFile("/opt/node", null, { PATH: "/bin" }, "/srv", ".js", false).split("\n");
     assert.ok(!plain.some((line) => /^(Type|WatchdogSec|NotifyAccess)=/.test(line)));
-    assert.ok(plain.includes("MemoryMax=90%"));
+    // A limit asked for: no throttling by reclaim before it and no swap at it, so the OOM killer
+    // acts at once.
     const custom = unitFile("/opt/node", null, { OLIMP_MEMORY_MAX: "10G" }, "/srv", ".js");
-    assert.ok(custom.includes(`MemoryMax=${10 * 2 ** 30}\n`));
-    assert.ok(custom.includes(`MemoryHigh=${9 * 2 ** 30}\n`));
+    for (const line of ["MemoryHigh=infinity", `MemoryMax=${10 * 2 ** 30}`, "MemorySwapMax=0"])
+        assert.ok(custom.split("\n").includes(line), line);
     assert.ok(!custom.includes("OLIMP_MEMORY_MAX"));
+    assert.ok(
+        unitFile("/opt/node", null, { OLIMP_MEMORY_MAX: "75%" }, "/srv").includes(
+            "MemoryMax=75%\n",
+        ),
+    );
     assert.throws(() => unitFile("/opt/node", null, { OLIMP_MEMORY_MAX: "lots" }, "/srv", ".js"));
+    const swap = unitFile(
+        "/opt/node",
+        null,
+        { OLIMP_MEMORY_MAX: "10G", OLIMP_MEMORY_SWAP_MAX: "2G" },
+        "/srv",
+        ".js",
+    );
+    assert.ok(swap.includes(`MemorySwapMax=${2 * 2 ** 30}\n`));
+    assert.ok(!swap.includes("OLIMP_MEMORY_SWAP_MAX"));
+    // The swap setting alone sets nothing: it belongs to a limit.
+    const swapOnly = unitFile("/opt/node", null, { OLIMP_MEMORY_SWAP_MAX: "2G" }, "/srv", ".js");
+    assert.ok(!/^Memory/m.test(swapOnly));
+    assert.throws(() =>
+        unitFile("/opt/node", null, { OLIMP_MEMORY_SWAP_MAX: "50%" }, "/srv", ".js"),
+    );
 });
 
-test("OLIMP_MEMORY_MAX takes systemd's sizes, shares of RAM and infinity", () => {
-    assert.deepEqual(memoryLimits(undefined), { high: "80%", max: "90%" });
-    assert.deepEqual(memoryLimits(" "), { high: "80%", max: "90%" });
-    assert.deepEqual(memoryLimits("75%"), { high: "67.5%", max: "75%" });
-    assert.deepEqual(memoryLimits("512m"), {
-        high: String(Math.floor(512 * 2 ** 20 * 0.9)),
-        max: String(512 * 2 ** 20),
-    });
-    assert.deepEqual(memoryLimits("infinity"), { high: "infinity", max: "infinity" });
+test("OLIMP_MEMORY_MAX takes systemd's sizes and shares of RAM, nothing or infinity for none", () => {
+    assert.deepEqual(memoryLimits(undefined), { max: null });
+    assert.deepEqual(memoryLimits(" "), { max: null });
+    assert.deepEqual(memoryLimits("infinity"), { max: null });
+    assert.deepEqual(memoryLimits("75%"), { max: "75%" });
+    assert.deepEqual(memoryLimits("512m"), { max: String(512 * 2 ** 20) });
     for (const wrong of ["0%", "120%", "12 G", "-1G", "1G5", "100M", "12.25%"])
         assert.equal(memoryLimits(wrong), null, wrong);
+});
+
+test("OLIMP_MEMORY_SWAP_MAX is 0 by default, a size or infinity", () => {
+    assert.equal(swapLimit(undefined), "0");
+    assert.equal(swapLimit(""), "0");
+    assert.equal(swapLimit("0"), "0");
+    assert.equal(swapLimit("1G"), String(2 ** 30));
+    assert.equal(swapLimit("infinity"), "infinity");
+    for (const wrong of ["50%", "-1", "lots", "1 G"]) assert.equal(swapLimit(wrong), null, wrong);
+});
+
+test("install warns when a slice above OLIMP holds memory at or below the unit's limit", () => {
+    const GiB = 2 ** 30;
+    assert.equal(limitBytes("50%", 16 * GiB), 8 * GiB);
+    assert.equal(limitBytes(String(12 * GiB)), 12 * GiB);
+    assert.equal(limitBytes(null), null);
+
+    const root = mkdtempSync(join(tmpdir(), "olimp-cgroup-"));
+    const slice = join(root, "user.slice", "user-1000.slice");
+    mkdirSync(join(slice, "user@1000.service", "app.slice"), { recursive: true });
+    writeFileSync(join(root, "user.slice", "memory.max"), "max\n");
+    writeFileSync(join(slice, "memory.max"), `${10 * GiB}\n`);
+    writeFileSync(join(slice, "memory.high"), "max\n");
+    const parents = parentLimits(root, 1000);
+    assert.deepEqual(parents[1], {
+        group: join("user.slice", "user-1000.slice"),
+        max: String(10 * GiB),
+        high: "max",
+    });
+    assert.deepEqual(parents[0], { group: "user.slice", max: "max", high: null });
+    assert.equal(parents[3]?.max, null);
+
+    // The slice's 10G holds a service with no limit, or with a higher one that never acts.
+    const [lower] = parentWarnings(parents, 12 * GiB);
+    assert.match(lower ?? "", /user-1000\.slice has memory\.max 10240 MiB/);
+    assert.match(
+        lower ?? "",
+        /sudo systemctl set-property user-1000\.slice MemoryHigh=infinity MemoryMax=infinity/,
+    );
+    assert.deepEqual(parentWarnings(parents, null), [lower]);
+    // A unit below the slice acts first: nothing to say.
+    assert.deepEqual(parentWarnings(parents, 8 * GiB), []);
+    // A slice's MemoryHigh= throttles OLIMP whatever the unit's limit; the user manager's own
+    // slice is lifted without sudo.
+    writeFileSync(join(slice, "memory.high"), `${9 * GiB}\n`);
+    writeFileSync(join(slice, "user@1000.service", "app.slice", "memory.high"), `${GiB}\n`);
+    const [high, app] = parentWarnings(parentLimits(root, 1000), 8 * GiB);
+    assert.match(high ?? "", /user-1000\.slice has memory\.high 9216 MiB:/);
+    assert.match(app ?? "", /\n {2}systemctl --user set-property app\.slice /);
 });
 
 test("the memory controller counts as delegated only when the user manager lists it", () => {

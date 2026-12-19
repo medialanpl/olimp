@@ -103,7 +103,8 @@
   Every 10 seconds it samples the event loop delay (`perf_hooks.monitorEventLoopDelay`) and
   MemAvailable, warns in the log at most once a minute when p99 passes 1 second or less than 1 GB
   is available (with OLIMP's RSS and running jobs), and logs the service's memory limit at start,
-  or that the user manager has no memory controller delegated.
+  or, when `OLIMP_MEMORY_MAX` asked for one, that the user manager has no memory controller
+  delegated.
 - `src/machine.ts`: the machine for the panel (host, user, CPU use since the previous call, memory
   with MemAvailable, load, cores, OLIMP's own process and its event loop delay), the installed agents with their versions and whether the
   caller is logged in, and OLIMP's version: the git checkout it runs from, a check of `origin` at

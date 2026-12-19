@@ -9,7 +9,7 @@ import {
     symlinkSync,
     writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, totalmem } from "node:os";
 import { dirname, extname, join } from "node:path";
 import { parseEnv } from "node:util";
 import { resolveBin } from "./config.ts";
@@ -26,13 +26,19 @@ const CLI = join(import.meta.dirname, `cli${EXT}`);
 // From the installing shell: where the agents' CLIs are, and which instance. Secrets stay in .env.
 const PASSED = ["PATH", "OLIMP_HOME", "OLIMP_PORT"];
 
-const STATUS_PROPERTIES = ["WatchdogUSec", "MemoryHigh", "MemoryMax", "MemoryCurrent"];
+const STATUS_PROPERTIES = [
+    "WatchdogUSec",
+    "MemoryHigh",
+    "MemoryMax",
+    "MemorySwapMax",
+    "MemoryCurrent",
+];
 
 export const SERVICE_USAGE = `olimp service <command>
   install     run OLIMP from this checkout (a clean main) or this npm install as a systemd user
               service, started with the system, and link \`olimp\` from a checkout
   restart     install dependencies, build the panel and restart (running tasks are interrupted)
-  status      systemd's status, the watchdog's interval and the memory limit
+  status      systemd's status, the watchdog's interval and the memory and swap limits
   start, stop
   logs        follow the log
   uninstall   remove the service and the link
@@ -44,26 +50,112 @@ const word = (value: string) => `"${value.replace(/[\\"]/g, "\\$&").replaceAll("
 const SIZE = /^(\d+(?:\.\d+)?)([KMGT]?)$/i;
 const POWERS = { "": 0, K: 1, M: 2, G: 3, T: 4 } as const;
 
-// MemoryHigh= (the kernel reclaims and slows OLIMP down) and MemoryMax= (the OOM killer acts inside
-// OLIMP's group): 80% and 90% of the machine's RAM, or OLIMP_MEMORY_MAX as systemd writes a size
-// (`12G`, `75%`) with MemoryHigh= at 90% of it, `infinity` for none. Null when the value is wrong.
-export function memoryLimits(value: string | undefined): { high: string; max: string } | null {
+// No memory limit by default: OLIMP stops its agents' processes by the OLIMP_JOB marker in their
+// environment, and a limit the kernel enforces by reclaim or swap hung OLIMP for hours instead.
+// OLIMP_MEMORY_MAX, as systemd writes a size (`12G`, `75%`), sets MemoryMax= (the OOM killer acts
+// inside OLIMP's group); `infinity` or nothing is no limit (max null). No MemoryHigh= either way:
+// past it the kernel throttles the group with reclaim before the OOM killer acts. Null when the
+// value is wrong.
+export function memoryLimits(value: string | undefined): { max: string | null } | null {
     const given = value?.trim();
-    if (!given) return { high: "80%", max: "90%" };
-    if (given === "infinity") return { high: "infinity", max: "infinity" };
+    if (!given || given === "infinity") return { max: null };
     const percent = /^(\d+(?:\.\d)?)%$/.exec(given)?.[1];
     if (percent !== undefined) {
         const share = Number(percent);
         if (share <= 0 || share > 100) return null;
-        return { high: `${Math.round(share * 9) / 10}%`, max: `${share}%` };
+        return { max: `${share}%` };
     }
-    const size = SIZE.exec(given);
+    const bytes = sizeBytes(given);
+    if (bytes === null || bytes < 256 << 20) return null;
+    return { max: String(bytes) };
+}
+
+const sizeBytes = (value: string): number | null => {
+    const size = SIZE.exec(value);
     if (!size) return null;
     const unit = (size[2] ?? "").toUpperCase() as keyof typeof POWERS;
-    const bytes = Math.floor(Number(size[1]) * 1024 ** POWERS[unit]);
-    if (bytes < 256 << 20) return null;
-    return { high: String(Math.floor(bytes * 0.9)), max: String(bytes) };
+    return Math.floor(Number(size[1]) * 1024 ** POWERS[unit]);
+};
+
+// MemorySwapMax= beside a MemoryMax=: 0 by default, so at MemoryMax= the OOM killer acts at once
+// instead of the group swapping; OLIMP_MEMORY_SWAP_MAX gives a size (`2G`) or `infinity`. Null when the value is wrong.
+export function swapLimit(value: string | undefined): string | null {
+    const given = value?.trim();
+    if (!given) return "0";
+    if (given === "infinity") return given;
+    const bytes = sizeBytes(given);
+    return bytes === null ? null : String(bytes);
 }
+
+// MemoryMax= in bytes, null for none.
+export function limitBytes(max: string | null, total = totalmem()): number | null {
+    if (max === null || max === "infinity") return null;
+    if (max.endsWith("%")) return Math.floor((total * Number(max.slice(0, -1))) / 100);
+    return Number(max);
+}
+
+// The groups above the service's own in the user manager: their memory.max and memory.high, as
+// the kernel holds them (`max` for none), null where the file is missing.
+export function parentLimits(
+    root = "/sys/fs/cgroup",
+    uid = process.getuid?.() ?? 0,
+): { group: string; max: string | null; high: string | null }[] {
+    const read = (file: string) => {
+        try {
+            return readFileSync(file, "utf8").trim();
+        } catch {
+            return null;
+        }
+    };
+    const groups = [
+        "user.slice",
+        join("user.slice", `user-${uid}.slice`),
+        join("user.slice", `user-${uid}.slice`, `user@${uid}.service`),
+        join("user.slice", `user-${uid}.slice`, `user@${uid}.service`, "app.slice"),
+    ];
+    return groups.map((group) => ({
+        group,
+        max: read(join(root, group, "memory.max")),
+        high: read(join(root, group, "memory.high")),
+    }));
+}
+
+// A group above OLIMP with a MemoryMax= holds OLIMP and the rest of the session there, by reclaim
+// and swap before the OOM killer, and makes a lower unit limit never act; its MemoryHigh= throttles
+// OLIMP the same way. Each warning says how to lift it.
+export function parentWarnings(
+    parents: { group: string; max: string | null; high: string | null }[],
+    unitMax: number | null,
+): string[] {
+    const set = (value: string | null): value is string => value !== null && value !== "max";
+    const warnings: string[] = [];
+    for (const { group, max, high } of parents) {
+        const capped = set(max) && (unitMax === null || Number(max) <= unitMax);
+        if (!capped && !set(high)) continue;
+        const what = [
+            capped ? `memory.max ${mib(max as string)}` : null,
+            set(high) ? `memory.high ${mib(high)}` : null,
+        ]
+            .filter(Boolean)
+            .join(" and ");
+        warnings.push(
+            `${group} has ${what}: the kernel holds OLIMP there by reclaim and swap instead of ` +
+                `the service's own setting; lift it with\n  ${liftCommand(group)}`,
+        );
+    }
+    return warnings;
+}
+
+// The command that lifts a group's limits: the user manager's own slices are its units.
+function liftCommand(group: string): string {
+    const unit = group.split("/").at(-1) ?? group;
+    const props = "MemoryHigh=infinity MemoryMax=infinity MemorySwapMax=infinity";
+    return unit === "app.slice"
+        ? `systemctl --user set-property ${unit} ${props}`
+        : `sudo systemctl set-property ${unit} ${props}`;
+}
+
+const mib = (bytes: string) => `${Math.round(Number(bytes) / 2 ** 20)} MiB`;
 
 // Without pnpm (the npm package) the unit starts the build it holds. `notify` is whether this
 // machine has systemd-notify, which OLIMP's heartbeat to systemd's watchdog needs.
@@ -77,6 +169,9 @@ export function unitFile(
 ): string {
     const memory = memoryLimits(env.OLIMP_MEMORY_MAX);
     if (!memory) throw new Error(`OLIMP_MEMORY_MAX is not a size: ${env.OLIMP_MEMORY_MAX}`);
+    const swap = swapLimit(env.OLIMP_MEMORY_SWAP_MAX);
+    if (swap === null)
+        throw new Error(`OLIMP_MEMORY_SWAP_MAX is not a size: ${env.OLIMP_MEMORY_SWAP_MAX}`);
     const passed = PASSED.filter((name) => env[name]).map(
         (name) => `Environment=${word(`${name}=${env[name]}`)}`,
     );
@@ -99,12 +194,15 @@ export function unitFile(
                   "TimeoutStartSec=15min",
               ]
             : []),
-        // A leak fills OLIMP's group, not the machine: past MemoryHigh= the kernel reclaims from it,
-        // at MemoryMax= the OOM killer picks inside it. An agent killed fails its task, OLIMP goes
-        // on; OLIMP killed is started again.
+        // With OLIMP_MEMORY_MAX a leak fills OLIMP's group, not the machine: at MemoryMax= the OOM
+        // killer picks inside it at once, since the group neither swaps nor is throttled by
+        // reclaim before (no MemoryHigh=), which could hang OLIMP for hours. An agent killed
+        // fails its task, OLIMP goes on; OLIMP killed is started again.
         // No specifiers here: systemd reads `90%` as a share of RAM, `90%%` as an error.
-        `MemoryHigh=${memory.high}`,
-        `MemoryMax=${memory.max}`,
+        ...(memory.max
+            ? ["MemoryHigh=infinity", `MemoryMax=${memory.max}`, `MemorySwapMax=${swap}`]
+            : []),
+        // An agent the OOM killer picks, in this group or the machine's, fails its task alone.
         "OOMPolicy=continue",
         `WorkingDirectory=${root.replaceAll("%", "%%")}`,
         "Environment=OLIMP_SERVICE=1",
@@ -238,10 +336,16 @@ async function install(): Promise<number> {
         return 1;
     }
     const memoryMax = serviceSetting("OLIMP_MEMORY_MAX");
-    if (!memoryLimits(memoryMax)) {
+    const memory = memoryLimits(memoryMax);
+    if (!memory) {
         console.error(
             `OLIMP_MEMORY_MAX=${memoryMax} is not a size of at least 256M: e.g. 12G, 75% or infinity`,
         );
+        return 1;
+    }
+    const swapMax = serviceSetting("OLIMP_MEMORY_SWAP_MAX");
+    if (swapLimit(swapMax) === null) {
+        console.error(`OLIMP_MEMORY_SWAP_MAX=${swapMax} is not a size: e.g. 0, 2G or infinity`);
         return 1;
     }
     const notify = await resolveBin("systemd-notify").then(
@@ -250,14 +354,16 @@ async function install(): Promise<number> {
     );
     if (!notify)
         console.warn("systemd-notify not found: the service runs without systemd's watchdog");
-    if (!memoryDelegated())
+    if (memory.max && !memoryDelegated())
         console.warn(
-            "the systemd user manager has no memory controller delegated: MemoryHigh= and " +
-                "MemoryMax= will have no effect (see the guide, As a service)",
+            "the systemd user manager has no memory controller delegated: MemoryMax= and " +
+                "MemorySwapMax= will have no effect (see the guide, As a service)",
         );
+    for (const warning of parentWarnings(parentLimits(), limitBytes(memory.max)))
+        console.warn(warning);
     mkdirSync(dirname(UNIT), { recursive: true });
     const pnpm = EXT === ".ts" ? await resolveBin("pnpm") : null;
-    const env = { ...process.env, OLIMP_MEMORY_MAX: memoryMax };
+    const env = { ...process.env, OLIMP_MEMORY_MAX: memoryMax, OLIMP_MEMORY_SWAP_MAX: swapMax };
     writeFileSync(UNIT, unitFile(process.execPath, pnpm, env, ROOT, EXT, notify));
     const units = watchdogUnits(process.execPath, process.env);
     writeFileSync(join(UNITS, `${WATCHDOG}.service`), units.service);
