@@ -17,6 +17,7 @@ import { startGithubPoller } from "./issues.ts";
 import { reportMemoryLimit, startHeartbeat, startLoadMonitor, takeNotifyEnv } from "./liveness.ts";
 import { currentVersion, startUpdateCheck } from "./machine.ts";
 import { loadMail } from "./mail.ts";
+import { startManagers } from "./managers.ts";
 import { ensureUpkeep } from "./memory-upkeep.ts";
 import { startNowClock } from "./now.ts";
 import { closeAllPreviews } from "./preview.ts";
@@ -193,6 +194,7 @@ export async function start(folder: string | null = null): Promise<void> {
     startAutoMerge(store, cfg);
     startReferences(store, cfg);
     startNowClock(store, bus);
+    startManagers(store, cfg);
     startEventPurge(store);
     startUpdateCheck();
     startLoadMonitor();

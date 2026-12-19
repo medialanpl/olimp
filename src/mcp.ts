@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -7,6 +8,7 @@ import { registerAgentTools } from "./mcp/agents.ts";
 import { registerAutomationTools } from "./mcp/automations.ts";
 import { registerGithubTools } from "./mcp/github.ts";
 import { registerIntegrationTools } from "./mcp/integrations.ts";
+import { registerManagerAgentTools, registerManagerTools } from "./mcp/managers.ts";
 import { registerMemoryTools } from "./mcp/memory.ts";
 import { registerNowTools } from "./mcp/now.ts";
 import { registerProjectSettingsTools } from "./mcp/project-settings.ts";
@@ -26,6 +28,10 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
     // An agent step's own server: the memory tools (and runs of the workflows its project lets its
     // agents queue), with the token OLIMP issued for the step.
     const step = env.OLIMP_STEP_TOKEN?.trim();
+    // A manager's own server: its narrow set of tools, with the token from the file OLIMP wrote,
+    // so the token is in no command line.
+    const managerFile = env.OLIMP_MANAGER_TOKEN_FILE?.trim();
+    const manager = managerFile ? readFileSync(managerFile, "utf8").trim() : undefined;
 
     // Every write is a JSON body: the API refuses other content types on non-GET requests.
     async function call(method: string, path: string, body?: object): Promise<CallToolResult> {
@@ -35,11 +41,13 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
                 method,
                 headers: {
                     "accept-language": locale,
-                    ...(step
-                        ? { "x-olimp-step": step }
-                        : token
-                          ? { authorization: `Bearer ${token}` }
-                          : {}),
+                    ...(manager
+                        ? { "x-olimp-manager": manager }
+                        : step
+                          ? { "x-olimp-step": step }
+                          : token
+                            ? { authorization: `Bearer ${token}` }
+                            : {}),
                     ...(write ? { "content-type": "application/json" } : {}),
                 },
                 body: write ? JSON.stringify(body ?? {}) : undefined,
@@ -129,6 +137,10 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
     }
 
     const server = new McpServer({ name: "olimp", version: "0.0.1" });
+    if (manager) {
+        registerManagerAgentTools(server, call);
+        return server;
+    }
     if (step) {
         registerMemoryTools(server, call, true);
         if (env.OLIMP_STEP_WORKFLOWS === "1") registerStepRunTools(server, call);
@@ -142,6 +154,7 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
     registerTaskTools(server, call, file);
     registerIntegrationTools(server, call);
     registerNowTools(server, call);
+    registerManagerTools(server, call);
     registerProjectSettingsTools(server, call);
     registerSkillTools(server, call);
     registerAutomationTools(server, call);

@@ -1141,6 +1141,74 @@ Snoozed items wait in a folded list with the time each comes back and Bring back
 may move an item (a task or run, a pull request's state, a read, a dismissal, a snooze that ended)
 is published as `event: now` with the project, and the page reads itself again.
 
+### Managers
+
+A manager is a long-lived agent of your account that you talk with and that looks after projects
+you attach to it. Each project is attached with `write` access (it may start and continue tasks
+there) or `read` (it only looks, proposes and asks). Every `cadence` minutes (15 by default, 5 to
+1440) it looks at its projects; in between it answers what you write. It starts and follows tasks
+and proposes merges and turning automations on, but nothing is merged and no automation starts
+until you approve the card in its chat.
+
+```sh
+curl -X POST localhost:4850/api/managers -H 'content-type: application/json' \
+  -d '{"name":"Ops","character":"athena","goal":"Keep main green",
+       "projects":[{"repo":"demo","access":"write"},{"repo":"docs","access":"read"}]}'
+curl -X POST localhost:4850/api/managers/<id>/messages -H 'content-type: application/json' \
+  -d '{"text":"What is failing in demo?"}'
+curl 'localhost:4850/api/managers/<id>/messages'          # → {messages, cards, questions, turn}
+```
+
+- `GET /api/managers` lists your managers (every one without accounts; another account's is
+  `404 manager.notFound`), each with `turn` (what it does now, or null), `queued` (messages that
+  wait), `pendingCards` and `openQuestions`. `POST` creates one (`name`, `projects`, and optionally
+  `character`, `goal`, `instructions`, `cadence`, `agent`, `model`, `effort`); `GET`, `PATCH` and
+  `DELETE /api/managers/:id` read (with `tasks`, the ones it started or follows), change and delete
+  it. Only `claude` runs a manager for now (`manager.agentUnsupported`): it is the agent OLIMP can
+  hold to its tools and whose session it resumes. A new name, goal or instructions start a new
+  session, which reads them. Approving a merge card takes an admin, as merging does in the panel.
+  Deleting an account deletes its managers; one made before accounts rests once they exist, and
+  only an admin sees it, to delete it.
+- `GET /api/managers/:id/messages` (`before`, a message's `seq`, and `limit`, 50 by default, page
+  back) gives the chat oldest first: `person` (yours), `manager` (its answers, with the turn's cost
+  and tokens), `answer` (your answers to its questions), `event` (what OLIMP tells it of a card)
+  and `notice` (`failed`, `stopped`, `interrupted` by a restart, or `quiet`: a look you asked for
+  found nothing), with every card and question. `POST …/messages` with `text` queues a message:
+  one turn runs at a time, and the next takes every message that waited. `POST …/stop` stops the
+  turn at work (the waiting messages still get theirs); `POST …/check` makes it look now. When a
+  turn fails, the chat gets a `failed` notice with the CLI's error: write again; what OLIMP told
+  the manager about its cards is told again in its next turn.
+- A look reads the Now page of each project as you see it. When no item waits for you that the
+  manager has not seen, the model is not called at all; a look you asked for always calls it. A
+  manager with nothing worth your attention answers `OLIMP:QUIET`, and nothing is added to the chat.
+  Failed looks space the next ones out (up to 16 times the cadence), and the chat hears of it at
+  the third in a row.
+- Cards: a merge pinned to the head commit the manager looked at and a method (`squash` by
+  default), or turning an automation on pinned to its settings. `POST
+  /api/managers/:id/cards/:card/approve` reads GitHub again and merges at that head with that
+  method, or turns the automation on; a card whose pull request was merged or closed meanwhile,
+  got new commits, or whose automation changed, closes instead (`status: dismissed`, `closed` says
+  why), and so does it at the manager's next look. `…/reject` and `…/dismiss` (set aside without a
+  decision) need it undecided (`409 manager.cardDecided`). A manager has at most one undecided card
+  per pull request or automation: proposing the same again returns that card, another head or
+  method replaces it.
+- Questions: the manager asks with two to six options; `POST
+  /api/managers/:id/questions/:question/answer` with `answer`, one option's label, answers it once
+  (`409 manager.questionAnswered`) and starts its turn.
+- Every change is published as `event: manager` with the manager's `id`, its owner (`user`) and
+  `what` changed (`manager`, `deleted`, `turn`, `messages`, `cards`, `questions`, `tasks`), without
+  any content: read it again through the API.
+
+What a manager may do is narrow. Its agent runs with no built-in tool (no shell, no reading or
+editing files) in its own folder, `OLIMP_HOME/managers/<id>/work`, and reaches OLIMP only through an
+MCP server of its own, signed with the manager's token: it reads its projects' Now pages, pull
+requests, tasks and automations, starts and continues tasks where it has write access, follows
+tasks, proposes cards and asks questions; one turn starts or continues at most 5 tasks
+(`429 manager.turnTasksLimit`), always on a branch of their own. Anything else, merging included, is
+`403 manager.toolForbidden`, another project `403 manager.projectForbidden`, and the token is
+refused outside the manager's own turns. Everything it reads from the projects reaches its prompt
+as data between markers it cannot guess, never as instructions.
+
 ### Composer
 
 A task can say which model its agent uses (`model`, passed as `--model` to Claude and `-m` to
@@ -1314,13 +1382,19 @@ picked stays marked. A block that is not valid JSON of that shape shows as code.
 `olimp_get_memory_page`, `olimp_search_memory`, `olimp_create_memory_page`, `olimp_update_memory_page`,
 `olimp_add_memory_section`, `olimp_update_memory_section`, `olimp_list_unwoven_notes`,
 `olimp_list_now`, `olimp_dismiss_now_item`, `olimp_snooze_now_item`, `olimp_restore_now_item`,
+`olimp_list_managers`, `olimp_create_manager`, `olimp_get_manager`, `olimp_update_manager`,
+`olimp_delete_manager`, `olimp_get_manager_chat`, `olimp_send_manager_message`,
+`olimp_stop_manager`, `olimp_check_manager`, `olimp_approve_manager_card`,
+`olimp_reject_manager_card`, `olimp_dismiss_manager_card`, `olimp_answer_manager_question`,
 `olimp_list_integrations`, `olimp_add_integration`, `olimp_update_integration`,
 `olimp_delete_integration`, `olimp_enable_issues`, `olimp_disable_issues`, `olimp_set_commands`
 and `olimp_clear_commands`. It calls the running
 API (`OLIMP_URL`, default
 `http://127.0.0.1:4850`), with `Authorization: Bearer $OLIMP_TOKEN` when `OLIMP_TOKEN` is set, so
 with accounts it acts as that account. With `OLIMP_STEP_TOKEN` it is an agent step's `olimp-memory`
-server: only the memory and note tools, signed with that step's token. For Claude Code:
+server: only the memory and note tools, signed with that step's token. With
+`OLIMP_MANAGER_TOKEN_FILE` it is a manager's own server (see [Managers](#managers)): only the
+manager's tools, signed with the token read from that file. For Claude Code:
 
 ```sh
 claude mcp add olimp -e OLIMP_TOKEN=olimp_… -- npx -y olimp-run mcp        # from npm

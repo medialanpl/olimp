@@ -20,6 +20,15 @@ import type {
     Job,
     JobKind,
     JobRefs,
+    Manager,
+    ManagerCard,
+    ManagerCardInput,
+    ManagerInput,
+    ManagerMessage,
+    ManagerMessageInput,
+    ManagerQuestion,
+    ManagerTask,
+    ManagerTurnKind,
     MemoryPage,
     MemoryPageInput,
     MemorySection,
@@ -76,6 +85,10 @@ import {
     toCredentials,
     toIntegration,
     toLink,
+    toManager,
+    toManagerCard,
+    toManagerMessage,
+    toManagerQuestion,
     toMemoryPages,
     toMemorySection,
     toModelCosts,
@@ -1771,5 +1784,452 @@ export class SqliteDatabase {
             this.cite(updated.id as string, input.sources);
             return this.readSection(repo, slug, input.heading);
         });
+    }
+
+    // Managers. A manager's token is kept only as its hash; everything of a manager goes with it.
+    async createManager(
+        input: ManagerInput,
+        author: string | null,
+        tokenHash: string,
+    ): Promise<Manager> {
+        const id = newId();
+        const now = new Date().toISOString();
+        this.db
+            .prepare(
+                "INSERT INTO managers (id, name, character, goal, instructions, projects, " +
+                    "cadence, agent, model, effort, author, token_hash, next_check_at, " +
+                    "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .run(
+                id,
+                input.name,
+                input.character,
+                input.goal,
+                input.instructions,
+                JSON.stringify(input.projects),
+                input.cadence,
+                input.agent,
+                input.model,
+                input.effort,
+                author,
+                tokenHash,
+                now,
+                now,
+                now,
+            );
+        return (await this.manager(id)) as Manager;
+    }
+
+    async manager(id: string): Promise<Manager | undefined> {
+        const row = this.db.prepare("SELECT * FROM managers WHERE id = ?").get(id) as
+            | Row
+            | undefined;
+        return row ? toManager(row) : undefined;
+    }
+
+    // Every manager, or only an account's (`author`, null for those made without accounts).
+    async managers(author?: string | null): Promise<Manager[]> {
+        const rows = (
+            author === undefined
+                ? this.db.prepare("SELECT * FROM managers ORDER BY created_at, id").all()
+                : author === null
+                  ? this.db
+                        .prepare(
+                            "SELECT * FROM managers WHERE author IS NULL ORDER BY created_at, id",
+                        )
+                        .all()
+                  : this.db
+                        .prepare("SELECT * FROM managers WHERE author = ? ORDER BY created_at, id")
+                        .all(author)
+        ) as Row[];
+        return rows.map(toManager);
+    }
+
+    async managerByToken(tokenHash: string): Promise<Manager | undefined> {
+        const row = this.db.prepare("SELECT * FROM managers WHERE token_hash = ?").get(tokenHash) as
+            | Row
+            | undefined;
+        return row ? toManager(row) : undefined;
+    }
+
+    // Another agent cannot resume the session of the one before, and a session keeps the name,
+    // goal and instructions it was started with: a change of any of them starts a new one.
+    async updateManager(id: string, input: ManagerInput): Promise<Manager | undefined> {
+        this.db
+            .prepare(
+                "UPDATE managers SET name = ?, character = ?, goal = ?, instructions = ?, " +
+                    "projects = ?, cadence = ?, model = ?, effort = ?, " +
+                    "session_id = CASE WHEN agent = ? AND name = ? AND goal = ? AND " +
+                    "instructions = ? THEN session_id ELSE NULL END, agent = ?, " +
+                    "updated_at = ? WHERE id = ?",
+            )
+            .run(
+                input.name,
+                input.character,
+                input.goal,
+                input.instructions,
+                JSON.stringify(input.projects),
+                input.cadence,
+                input.model,
+                input.effort,
+                input.agent,
+                input.name,
+                input.goal,
+                input.instructions,
+                input.agent,
+                new Date().toISOString(),
+                id,
+            );
+        return this.manager(id);
+    }
+
+    // The manager as it was, or undefined when there was none.
+    async deleteManager(id: string): Promise<Manager | undefined> {
+        const manager = await this.manager(id);
+        if (!manager) return undefined;
+        return this.transaction(() => {
+            for (const table of [
+                "manager_messages",
+                "manager_cards",
+                "manager_questions",
+                "manager_tasks",
+            ])
+                this.db.prepare(`DELETE FROM ${table} WHERE manager = ?`).run(id);
+            this.db.prepare("DELETE FROM managers WHERE id = ?").run(id);
+            return manager;
+        });
+    }
+
+    // What a turn or a look leaves for the next one.
+    async saveManagerState(
+        id: string,
+        patch: Partial<
+            Pick<Manager, "sessionId" | "seenKeys" | "failures" | "nextCheckAt" | "checkedAt">
+        >,
+    ): Promise<void> {
+        const columns: Record<string, string> = {
+            sessionId: "session_id",
+            seenKeys: "seen_keys",
+            failures: "failures",
+            nextCheckAt: "next_check_at",
+            checkedAt: "checked_at",
+        };
+        const sets: string[] = [];
+        const values: (string | number | null)[] = [];
+        for (const [key, value] of Object.entries(patch)) {
+            if (value === undefined) continue;
+            sets.push(`${columns[key]} = ?`);
+            values.push(Array.isArray(value) ? JSON.stringify(value) : value);
+        }
+        if (!sets.length) return;
+        this.db.prepare(`UPDATE managers SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
+    }
+
+    // Marks a turn as running (a kind) or over (null).
+    async setManagerTurn(id: string, kind: ManagerTurnKind | null): Promise<void> {
+        this.db
+            .prepare("UPDATE managers SET turn_kind = ?, turn_started_at = ? WHERE id = ?")
+            .run(kind, kind ? new Date().toISOString() : null, id);
+    }
+
+    async addManagerMessage(manager: string, input: ManagerMessageInput): Promise<ManagerMessage> {
+        const id = newId();
+        this.db
+            .prepare(
+                "INSERT INTO manager_messages (id, manager, role, text, notice, ref, author, " +
+                    "status, cost_usd, input_tokens, output_tokens, duration_ms, created_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .run(
+                id,
+                manager,
+                input.role,
+                input.text,
+                input.notice ?? null,
+                input.ref ?? null,
+                input.author ?? null,
+                input.queued ? "queued" : null,
+                input.costUsd ?? null,
+                input.inputTokens ?? null,
+                input.outputTokens ?? null,
+                input.durationMs ?? null,
+                new Date().toISOString(),
+            );
+        return toManagerMessage(
+            this.db.prepare("SELECT * FROM manager_messages WHERE id = ?").get(id) as Row,
+        );
+    }
+
+    // The newest `limit` messages before `before` (a seq), oldest first.
+    async managerMessages(
+        manager: string,
+        limit: number,
+        before?: number,
+    ): Promise<ManagerMessage[]> {
+        const rows = this.db
+            .prepare(
+                "SELECT * FROM manager_messages WHERE manager = ? AND seq < ? " +
+                    "ORDER BY seq DESC LIMIT ?",
+            )
+            .all(manager, before ?? Number.MAX_SAFE_INTEGER, limit) as Row[];
+        return rows.map(toManagerMessage).reverse();
+    }
+
+    // How many queued messages of these roles wait for a turn.
+    async queuedManagerMessages(manager: string, roles: string[]): Promise<number> {
+        const row = this.db
+            .prepare(
+                "SELECT COUNT(*) AS n FROM manager_messages WHERE manager = ? AND " +
+                    "status = 'queued' AND role IN (SELECT value FROM json_each(?))",
+            )
+            .get(manager, JSON.stringify(roles)) as Row;
+        return Number(row.n);
+    }
+
+    // The queued messages (of `roles` only, when given), in order, now taken by the turn that asks.
+    async takeManagerMessages(manager: string, roles?: string[]): Promise<ManagerMessage[]> {
+        const only = roles ? " AND role IN (SELECT value FROM json_each(?))" : "";
+        const args = roles ? [manager, JSON.stringify(roles)] : [manager];
+        return this.transaction(() => {
+            const rows = this.db
+                .prepare(
+                    `SELECT * FROM manager_messages WHERE manager = ? AND status = 'queued'${only} ` +
+                        "ORDER BY seq",
+                )
+                .all(...args) as Row[];
+            this.db
+                .prepare(
+                    "UPDATE manager_messages SET status = 'taken' WHERE manager = ? AND " +
+                        `status = 'queued'${only}`,
+                )
+                .run(...args);
+            return rows.map((r) => ({ ...toManagerMessage(r), status: "taken" as const }));
+        });
+    }
+
+    // Messages a failed turn took go back to the queue.
+    async requeueManagerMessages(ids: string[]): Promise<void> {
+        this.db
+            .prepare(
+                "UPDATE manager_messages SET status = 'queued' WHERE status = 'taken' AND " +
+                    "id IN (SELECT value FROM json_each(?))",
+            )
+            .run(JSON.stringify(ids));
+    }
+
+    // After a restart: turns that were running end with a notice, and cards OLIMP was carrying
+    // out are undecided again (a person's approval reads GitHub again). Returns those managers.
+    async recoverManagers(): Promise<string[]> {
+        const now = new Date().toISOString();
+        return this.transaction(() => {
+            const rows = this.db
+                .prepare("SELECT id FROM managers WHERE turn_started_at IS NOT NULL")
+                .all() as Row[];
+            const insert = this.db.prepare(
+                "INSERT INTO manager_messages (id, manager, role, text, notice, created_at) " +
+                    "VALUES (?, ?, 'notice', '', 'interrupted', ?)",
+            );
+            for (const r of rows) insert.run(newId(), r.id, now);
+            this.db.prepare("UPDATE managers SET turn_kind = NULL, turn_started_at = NULL").run();
+            this.db
+                .prepare(
+                    "UPDATE manager_cards SET status = 'pending', updated_at = ? " +
+                        "WHERE status = 'approved'",
+                )
+                .run(now);
+            return rows.map((r) => r.id as string);
+        });
+    }
+
+    // A new card, unless the manager has one undecided for the same target: the same proposal
+    // returns that one (`existing`), another one (a new head, method or version) replaces it.
+    // `busy` while OLIMP carries the target's card out.
+    async proposeManagerCard(
+        manager: string,
+        input: ManagerCardInput,
+    ): Promise<
+        | { card: ManagerCard; existing: boolean; replaced: ManagerCard | null }
+        | { busy: ManagerCard }
+    > {
+        const now = new Date().toISOString();
+        return this.transaction(() => {
+            const open = this.db
+                .prepare(
+                    "SELECT * FROM manager_cards WHERE manager = ? AND target = ? AND " +
+                        "status IN ('pending', 'approved')",
+                )
+                .get(manager, input.target) as Row | undefined;
+            const before = open ? toManagerCard(open) : null;
+            if (before?.status === "approved") return { busy: before };
+            if (
+                before &&
+                before.sha === input.sha &&
+                before.method === input.method &&
+                before.version === input.version
+            )
+                return { card: before, existing: true, replaced: null };
+            if (before)
+                this.db
+                    .prepare(
+                        "UPDATE manager_cards SET status = 'dismissed', closed = 'replaced', " +
+                            "updated_at = ? WHERE id = ?",
+                    )
+                    .run(now, before.id);
+            const id = newId();
+            this.db
+                .prepare(
+                    "INSERT INTO manager_cards (id, manager, kind, repo, target, title, reason, " +
+                        "number, url, sha, method, automation, version, status, created_at, " +
+                        "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+                )
+                .run(
+                    id,
+                    manager,
+                    input.kind,
+                    input.repo,
+                    input.target,
+                    input.title,
+                    input.reason,
+                    input.number,
+                    input.url,
+                    input.sha,
+                    input.method,
+                    input.automation,
+                    input.version,
+                    now,
+                    now,
+                );
+            const card = toManagerCard(
+                this.db.prepare("SELECT * FROM manager_cards WHERE id = ?").get(id) as Row,
+            );
+            const replaced = before
+                ? { ...before, status: "dismissed" as const, closed: "replaced" as const }
+                : null;
+            return { card, existing: false, replaced };
+        });
+    }
+
+    async managerCard(id: string): Promise<ManagerCard | undefined> {
+        const row = this.db.prepare("SELECT * FROM manager_cards WHERE id = ?").get(id) as
+            | Row
+            | undefined;
+        return row ? toManagerCard(row) : undefined;
+    }
+
+    // A manager's cards, newest last; only those in `statuses` when given.
+    async managerCards(manager: string, statuses?: string[]): Promise<ManagerCard[]> {
+        const rows = (
+            statuses
+                ? this.db
+                      .prepare(
+                          "SELECT * FROM manager_cards WHERE manager = ? AND status IN " +
+                              "(SELECT value FROM json_each(?)) ORDER BY created_at, id",
+                      )
+                      .all(manager, JSON.stringify(statuses))
+                : this.db
+                      .prepare(
+                          "SELECT * FROM manager_cards WHERE manager = ? ORDER BY created_at, id",
+                      )
+                      .all(manager)
+        ) as Row[];
+        return rows.map(toManagerCard);
+    }
+
+    // Moves a card from one of `from` to `to` in one statement, so of two decisions only one
+    // lands; undefined when the card was in none of them.
+    async moveManagerCard(
+        id: string,
+        from: ManagerCard["status"][],
+        to: ManagerCard["status"],
+        patch: Partial<Pick<ManagerCard, "closed" | "error" | "decidedBy">> = {},
+    ): Promise<ManagerCard | undefined> {
+        const moved = this.db
+            .prepare(
+                "UPDATE manager_cards SET status = ?, closed = ?, error = ?, " +
+                    "decided_by = COALESCE(?, decided_by), updated_at = ? " +
+                    "WHERE id = ? AND status IN (SELECT value FROM json_each(?))",
+            )
+            .run(
+                to,
+                patch.closed ?? null,
+                patch.error ?? null,
+                patch.decidedBy ?? null,
+                new Date().toISOString(),
+                id,
+                JSON.stringify(from),
+            );
+        return Number(moved.changes) ? this.managerCard(id) : undefined;
+    }
+
+    async addManagerQuestion(
+        manager: string,
+        question: string,
+        options: ManagerQuestion["options"],
+    ): Promise<ManagerQuestion> {
+        const id = newId();
+        this.db
+            .prepare(
+                "INSERT INTO manager_questions (id, manager, question, options, created_at) " +
+                    "VALUES (?, ?, ?, ?, ?)",
+            )
+            .run(id, manager, question, JSON.stringify(options), new Date().toISOString());
+        return (await this.managerQuestion(id)) as ManagerQuestion;
+    }
+
+    async managerQuestion(id: string): Promise<ManagerQuestion | undefined> {
+        const row = this.db.prepare("SELECT * FROM manager_questions WHERE id = ?").get(id) as
+            | Row
+            | undefined;
+        return row ? toManagerQuestion(row) : undefined;
+    }
+
+    // A manager's questions, newest last; only the unanswered ones with `open`.
+    async managerQuestions(manager: string, open = false): Promise<ManagerQuestion[]> {
+        const rows = this.db
+            .prepare(
+                `SELECT * FROM manager_questions WHERE manager = ?${open ? " AND answer IS NULL" : ""} ` +
+                    "ORDER BY created_at, id",
+            )
+            .all(manager) as Row[];
+        return rows.map(toManagerQuestion);
+    }
+
+    // The answer is written once: false when the question already has one.
+    async answerManagerQuestion(id: string, answer: string, by: string | null): Promise<boolean> {
+        const done = this.db
+            .prepare(
+                "UPDATE manager_questions SET answer = ?, answered_by = ?, answered_at = ? " +
+                    "WHERE id = ? AND answer IS NULL",
+            )
+            .run(answer, by, new Date().toISOString(), id);
+        return Number(done.changes) > 0;
+    }
+
+    // A task the manager started (`started`) or follows; following one it started keeps that.
+    async trackManagerTask(manager: string, task: string, started: boolean): Promise<void> {
+        this.db
+            .prepare(
+                "INSERT INTO manager_tasks (manager, task, started, created_at) VALUES (?, ?, ?, ?) " +
+                    "ON CONFLICT (manager, task) DO UPDATE SET started = MAX(started, excluded.started)",
+            )
+            .run(manager, task, started ? 1 : 0, new Date().toISOString());
+    }
+
+    async untrackManagerTask(manager: string, task: string): Promise<boolean> {
+        const done = this.db
+            .prepare("DELETE FROM manager_tasks WHERE manager = ? AND task = ?")
+            .run(manager, task);
+        return Number(done.changes) > 0;
+    }
+
+    async managerTasks(manager: string): Promise<ManagerTask[]> {
+        const rows = this.db
+            .prepare("SELECT * FROM manager_tasks WHERE manager = ? ORDER BY created_at, task")
+            .all(manager) as Row[];
+        return rows.map((r) => ({
+            task: r.task as string,
+            started: Number(r.started) === 1,
+            createdAt: r.created_at as string,
+        }));
     }
 }

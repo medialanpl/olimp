@@ -502,4 +502,37 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
             "PRIMARY KEY (user_id, repo, item));\n" +
             "CREATE INDEX now_marks_until ON now_marks (until) WHERE until IS NOT NULL;",
     },
+    // Managers: an account's long-lived agents, their chat, the cards a person decides, their
+    // questions and the tasks they follow. Only the hash of a manager's token is kept; a manager
+    // has at most one undecided card per pull request or automation.
+    {
+        version: 30,
+        sql:
+            "CREATE TABLE managers (id TEXT PRIMARY KEY, name TEXT NOT NULL, " +
+            "character TEXT NOT NULL, goal TEXT NOT NULL, instructions TEXT NOT NULL, " +
+            "projects TEXT NOT NULL, cadence INTEGER NOT NULL, agent TEXT NOT NULL, model TEXT, " +
+            "effort TEXT, author TEXT, token_hash TEXT NOT NULL UNIQUE, session_id TEXT, " +
+            "seen_keys TEXT NOT NULL DEFAULT '[]', failures INTEGER NOT NULL DEFAULT 0, " +
+            "next_check_at TEXT, checked_at TEXT, turn_kind TEXT, turn_started_at TEXT, " +
+            "created_at TEXT NOT NULL, updated_at TEXT NOT NULL);\n" +
+            "CREATE TABLE manager_messages (seq INTEGER PRIMARY KEY, " +
+            "id TEXT NOT NULL UNIQUE, manager TEXT NOT NULL, role TEXT NOT NULL, " +
+            "text TEXT NOT NULL, notice TEXT, ref TEXT, author TEXT, status TEXT, cost_usd REAL, " +
+            "input_tokens INTEGER, output_tokens INTEGER, duration_ms INTEGER, " +
+            "created_at TEXT NOT NULL);\n" +
+            "CREATE INDEX manager_messages_manager ON manager_messages (manager, seq);\n" +
+            "CREATE TABLE manager_cards (id TEXT PRIMARY KEY, manager TEXT NOT NULL, " +
+            "kind TEXT NOT NULL, repo TEXT NOT NULL, target TEXT NOT NULL, title TEXT NOT NULL, " +
+            "reason TEXT NOT NULL, number INTEGER, url TEXT, sha TEXT, method TEXT, " +
+            "automation TEXT, version TEXT, status TEXT NOT NULL, closed TEXT, error TEXT, " +
+            "decided_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);\n" +
+            "CREATE UNIQUE INDEX manager_cards_open ON manager_cards (manager, target) " +
+            "WHERE status IN ('pending', 'approved');\n" +
+            "CREATE TABLE manager_questions (id TEXT PRIMARY KEY, manager TEXT NOT NULL, " +
+            "question TEXT NOT NULL, options TEXT NOT NULL, answer TEXT, answered_by TEXT, " +
+            "answered_at TEXT, created_at TEXT NOT NULL);\n" +
+            "CREATE INDEX manager_questions_manager ON manager_questions (manager, created_at);\n" +
+            "CREATE TABLE manager_tasks (manager TEXT NOT NULL, task TEXT NOT NULL, " +
+            "started INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (manager, task));",
+    },
 ];

@@ -187,6 +187,33 @@
         "invalidKey": "key: oczekiwano klucza pozycji ze strony Now.",
         "invalidUntil": "until: oczekiwano chwili w ciągu najbliższych {days} dni."
     },
+    "manager": {
+        "notFound": "Manager {manager} nie istnieje.",
+        "invalidProjects": "projects: oczekiwano najwyżej {max} projektów, każdego raz, z repo i dostępem write albo read.",
+        "invalidCadence": "cadence: oczekiwano pełnych minut od {min} do {max}.",
+        "invalidCharacter": "character: oczekiwano id postaci, np. zeus.",
+        "agentUnsupported": "Manager nie może działać na {agent}: tylko {agents} da się ograniczyć do narzędzi OLIMP-a i wznawiać jego sesję.",
+        "invalidPage": "Oczekiwano before jako numeru wiadomości i limit najwyżej {max} wiadomości.",
+        "cardNotFound": "Karta {card} nie należy do tego managera.",
+        "questionNotFound": "Pytanie {question} nie należy do tego managera.",
+        "cardDecided": "O tej karcie już zdecydowano (ma stan {status}).",
+        "invalidAnswer": "answer: oczekiwano jednej z opcji: {options}.",
+        "questionAnswered": "To pytanie ma już odpowiedź.",
+        "toolForbidden": "Manager nie może tego zrobić: czyta swoje projekty, zaczyna i kontynuuje zadania, proponuje karty i zadaje pytania.",
+        "invalidToken": "Token managera jest nieprawidłowy albo jego tura się skończyła.",
+        "projectForbidden": "Manager nie ma do tego dostępu w projekcie {repo}.",
+        "invalidOptions": "options: oczekiwano od {min} do {max} opcji o różnych etykietach.",
+        "noGithub": "Projekt {repo} nie jest na GitHubie, więc nie ma pull requestów do scalenia.",
+        "invalidPull": "number: oczekiwano numeru pull requesta.",
+        "invalidSha": "sha: oczekiwano pełnego commita head (40 znaków szesnastkowych), który manager obejrzał.",
+        "pullNotOpen": "Pull request #{number} nie jest otwarty.",
+        "headMoved": "Head pull requesta to teraz {head}: obejrzyj go ponownie, zanim zaproponujesz scalenie.",
+        "automationNotFound": "Automatyzacja {automation} nie istnieje.",
+        "automationOn": "Automatyzacja {automation} jest już włączona.",
+        "invalidProposal": "kind: oczekiwano merge (repo, number, sha) albo automation (automation).",
+        "cardBusy": "OLIMP właśnie wykonuje kartę {card} dla tego samego celu.",
+        "turnTasksLimit": "Jedna tura managera zaczyna lub kontynuuje najwyżej {max} zadań."
+    },
     "integration": {
         "invalidName": "name: od 1 do {max} liter, cyfr, _ albo -.",
         "invalidKind": "kind: oczekiwano stdio (command, args, env) albo http (url, headers).",
@@ -2770,6 +2797,38 @@
                 "archived": "Zarchiwizowano „{title}”",
                 "stopping": "Zatrzymuję „{title}”…",
                 "copied": "Skopiowano link"
+            }
+        },
+        "managers": {
+            "turn": {
+                "chat": "Odpowiada",
+                "check": "Przegląda projekty"
+            },
+            "notice": {
+                "failed": "Tura się nie udała",
+                "stopped": "Zatrzymano",
+                "interrupted": "OLIMP uruchomił się ponownie w trakcie tej tury: wyślij wiadomość jeszcze raz, jeśli nadal jest aktualna",
+                "quiet": "Sprawdzone: teraz nic na Ciebie nie czeka"
+            },
+            "cardStatus": {
+                "pending": "Czeka na Ciebie",
+                "approved": "W toku",
+                "rejected": "Odrzucona",
+                "dismissed": "Odłożona",
+                "done": "Wykonana",
+                "failed": "Nie udała się"
+            },
+            "closed": {
+                "merged": "W międzyczasie scalony",
+                "closed": "Pull request zamknięto",
+                "headChanged": "Nowe commity od propozycji",
+                "changed": "Automatyzacja zmieniła się od propozycji",
+                "gone": "Już niedostępne",
+                "replaced": "Zastąpiona nowszą propozycją"
+            },
+            "access": {
+                "write": "Może zaczynać zadania",
+                "read": "Tylko odczyt"
             }
         }
     }

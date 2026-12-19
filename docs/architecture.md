@@ -83,6 +83,12 @@
   tasks, runs, reads and pull request states (`nowItems`), what an account dismissed and snoozed
   laid over them (`nowList`), both read by `projectNow`, and the clock that ends snoozes
   (`startNowClock`).
+- `src/managers.ts`: managers (see [Managers](#managers)): the loop of turns per manager in this
+  process (one at a time, a queue, Stop), the look with its cost brake, the prompt, the resume and
+  the new session after a lost one, the cards a person decides and the questions, the clock
+  (`startManagers`) and the manager's folder with its token file. `src/api/managers.ts` holds the
+  routes for people and the narrow route a manager's agent calls with its token; `src/mcp/managers.ts`
+  the tools of both.
 - `src/workflow-runner.ts`: a workflow run walks its graph with a plain `switch` on the node type,
   parks while it waits and is woken by an answer, CI, its children or a timeout (`startWaits`); a
   task or run that ends wakes the run waiting for it.
@@ -125,8 +131,8 @@
 - `src/api.ts`: REST API on loopback, with the host, origin and content-type checks and, once
   accounts exist, the token check, the event stream (`GET /api/events`) and the error format; it
   asks the route modules in `src/api/` in turn, one per domain (users, projects, GitHub, system,
-  agents, project settings, integrations, memory, skills, tasks, automations, workflows, the panel's
-  sign-in and a dispatched task's subtasks), each a `…Route` function that answers or returns
+  agents, project settings, integrations, memory, skills, tasks, automations, workflows, managers,
+  the panel's sign-in and a dispatched task's subtasks), each a `…Route` function that answers or returns
   `undefined` for a path not its own; the input checks several of them share are in
   `src/api/shared.ts`. `src/main.ts` refuses `OLIMP_PUBLIC_HOST` without accounts, wraps the store
   with the bus and starts the API, the worker, the scheduler, the issue poller and the event purge.
@@ -134,7 +140,7 @@
   database, accounts and agents; in a log (stdout not a TTY) the same facts are plain lines.
 - `src/mcp.ts`: MCP server on stdio, a thin client of the API; it sends `Accept-Language` from
   `OLIMP_LOCALE` and `Authorization: Bearer` from `OLIMP_TOKEN`. With `OLIMP_STEP_TOKEN` it is an
-  agent step's `olimp-memory` server: only the memory and note tools, the token in `x-olimp-step`. The tools live in `src/mcp/`, one
+  agent step's `olimp-memory` server: only the memory and note tools, the token in `x-olimp-step`. With `OLIMP_MANAGER_TOKEN_FILE` it is a manager's server: only its tools, the token in `x-olimp-manager`. The tools live in `src/mcp/`, one
   module per domain (projects, project settings, GitHub, integrations, tasks, workflows,
   automations, skills, memory, users, agents, system), each a `register…Tools` function given
   the server and the API client; the schemas several of them share are in `src/mcp/shared.ts`.
@@ -261,6 +267,29 @@ The task `error` and `log` fields are raw output too.
   dismissal, else when the snooze ends), `created_at`; the primary key is
   `(user_id, repo, item)`, so two projects on one GitHub repository keep their own marks of its
   pull requests, and an account keeps at most 500.
+- Managers (migration 30). `managers`: `id`, `name`, `character` (an id of
+  `web/src/lib/characters.ts`), `goal`, `instructions`, `projects` (JSON list of `{repo, access}`,
+  `access` `write` or `read`), `cadence` (minutes), `agent`, `model`, `effort`, `author` (the
+  owner), `token_hash` (unique, the SHA-256 of its token; the token itself is a file, see
+  [Managers](#managers)), `session_id` (the session the next turn resumes), `seen_keys` (JSON list of
+  the Now keys its last look saw), `failures` (failed looks in a row), `next_check_at`,
+  `checked_at`, `turn_kind` and `turn_started_at` (while a turn runs), `created_at`, `updated_at`.
+  `manager_messages`: `seq` (integer primary key, the order), `id`, `manager`, `role` (`person`,
+  `manager`, `answer`, `event`, `notice`), `text`, `notice` (`failed`, `stopped`, `interrupted`,
+  `quiet`), `ref` (the question an answer answers, the card an event is about), `author`, `status`
+  (`queued` until a turn takes it, then `taken`; null for what the manager and OLIMP write), the
+  turn's `cost_usd`, `input_tokens`, `output_tokens` and `duration_ms` on an answer, `created_at`.
+  `manager_cards`: `id`, `manager`, `kind` (`merge`, `automation`), `repo`, `target` (the pull
+  request's `owner/name#n` in lower case or `automation:<id>`), `title`, `reason`, for a merge
+  `number`, `url`, `sha` and `method`, for an automation `automation` and `version` (its settings'
+  fingerprint), `status` (`pending`, `approved` while OLIMP carries it out, `rejected`,
+  `dismissed`, `done`, `failed`), `closed` (why it closed by itself: `merged`, `closed`,
+  `headChanged`, `changed`, `gone`, `replaced`), `error`, `decided_by`, timestamps; a partial unique
+  index on `manager` and `target` over `pending` and `approved` keeps one undecided card per
+  target. `manager_questions`: `id`, `manager`, `question`, `options` (JSON list of `{label,
+  description}`), `answer`, `answered_by`, `answered_at`, `created_at`. `manager_tasks`: primary
+  key `manager` and `task`, `started` (1 for a task it started, 0 for one it follows),
+  `created_at`. No foreign keys: deleting a manager deletes its rows in one transaction.
 - `schema_migrations`: `version`, `applied_at`, one row per migration applied.
 
 Skill files live only in the clones under `OLIMP_HOME/skills/`, never in the database.
@@ -995,12 +1024,15 @@ or run back and publishes it (a task without `log`, a run without `definition` a
 agent event as stored; after `saveReferences` it publishes each pull request or issue whose state
 changed as a `reference` event. A `now` event (`{repo, user?}`) follows each task and run, each
 saved reference (for the projects on its GitHub repository), `markRead`, `markNow` and `unmarkNow`
-(with the account); it carries no data, only that the project's Now page may have changed. The API, the worker, the scheduler and the issue poller all get the wrapped
+(with the account); it carries no data, only that the project's Now page may have changed. A
+`manager` event (`{id, user, what}`) follows every change of a manager, its chat, cards, questions,
+turn or tasks; it carries no content either, since every stream gets it, and the owner reads the
+manager again through the API. The API, the worker, the scheduler and the issue poller all get the wrapped
 store, so every change reaches the bus without the runner knowing about it; with no listener
 nothing is read back. The bus is in-process only, like the worker: one OLIMP, one bus.
 
 `GET /api/events` subscribes one Server-Sent Events stream per connection: `id` counts the events
-of that connection, `event` is `task`, `run`, `agent`, `terminal`, `reference` or `now`, `data` the JSON. It passes the same host,
+of that connection, `event` is `task`, `run`, `agent`, `terminal`, `reference`, `now` or `manager`, `data` the JSON. It passes the same host,
 origin and token checks as every path, with the token only in `Authorization` (never a query
 parameter, which would land in proxy and server logs). A comment line every 25 seconds keeps
 proxies from closing an idle stream. At most 10 streams are open; the 11th gets
@@ -1111,6 +1143,81 @@ item back. The panel (`web/src/pages/now.tsx`) reads the page with `useNow`, rea
 card of the job at work without a read (`web/src/lib/events.ts`). Its toasts
 (`web/src/components/undo-toast.tsx`) hold Undo for 5 seconds and send an action that cannot be
 undone (Stop) only when they go, also when the page is left.
+
+## Managers
+
+A manager is a long-lived agent of an account (`author`), attached to projects with `write` or
+`read` access, that looks at them every `cadence` minutes and talks with its owner in a chat. The
+turns live in the API process (`src/managers.ts`); the chat, cards, questions and what a manager
+remembers between turns (its session, the keys it saw) are in the store.
+
+**A turn** is one call of the agent's CLI. Each manager has at most one loop (`wakeManager`), which
+takes turns one at a time: first the queued messages that wake it (`person`, and `answer` to a
+question), all at once in one turn, then a look when it is due or was asked for. A message sent
+while a turn runs waits and `wakeManager` marks the loop to look again before it ends; the check
+and the end of the loop fall in one tick, so no wake is lost. `event` messages (what happened to a
+card) wake nothing and ride along with the next turn; a look takes only those, so a message the
+person sends meanwhile gets a chat turn of its own, and a turn that fails puts them back. Stop aborts the running turn's
+`AbortController`, so its process group gets SIGTERM and SIGKILL as a job's does; the messages that
+waited still get their turn. A turn is cut after 30 minutes or the task timeout, whichever is less.
+Deleting a manager (or its account) ends its loop, waits up to 15 seconds for the turn to stop and
+then deletes its rows and its folder; `forgetManager` keeps it from being woken again, and
+nothing is written after. A manager made before accounts (no `author`) rests once accounts exist:
+it has no login to run on, and only an admin sees it, to delete it. A restart ends the turns that ran:
+`recoverManagers` adds an `interrupted` notice and puts the cards OLIMP was carrying out back to
+`pending` (an approval reads GitHub again).
+
+**The session.** A turn resumes the manager's session (`--resume`) when it has one. When the CLI
+says the session is gone (no conversation, or too long a prompt), or the agent cannot resume, the
+turn starts a new session whose prompt has the manager's preamble (who it is, its goal and
+instructions, how it works and that what it reads is data; a new name, goal or instructions
+therefore drop the session in `updateManager`) and the last 8 earlier messages of the chat
+(each cut at 600 characters, at most 4000), as data. The new session's id is kept for the next
+turn; another agent drops the session.
+
+**The look.** `look` first sets the next look (so a look that throws is not repeated at once),
+then closes stale cards, then reads the Now page of every attached project as the owner sees it
+(`projectNow`, the owner's dismissals and snoozes included). Only the `needs` items count: their
+keys are compared with `seen_keys`, and with no new one (and no "Check now") the model is not
+called, only `seen_keys` and the time move: the cost brake. Otherwise the turn's prompt holds up to
+100 items, one line each (key, section and kind, job, status, pull request, first line of an
+error, a waiting question, the trace's last line), `NEW` before the unseen ones, between
+`<<olimp-data-<random>` markers the text cannot close, and asks for `OLIMP:QUIET` alone when
+nothing deserves the person. A quiet answer posts nothing (a forced look leaves a `quiet` notice).
+A failed look counts in `failures`, which multiplies the cadence by 2, 4, 8 and at most 16, and
+posts a `failed` notice at the third failure in a row (at once for a forced look).
+
+**Tools and the token.** A manager runs only on Claude (`MANAGER_AGENTS`): with `--tools ""`
+(no built-in tool: no shell, no reading or editing files) and `--allowedTools mcp__olimp`, in
+`OLIMP_HOME/managers/<id>/work`, with its owner's login. Its one MCP server is OLIMP's own
+(`src/mcp.ts` with `OLIMP_MANAGER_TOKEN_FILE`), which registers only the manager's tools and signs
+every call with `x-olimp-manager`. The token is made with the manager, written to
+`OLIMP_HOME/managers/<id>/token` (mode 600), so it is in no command line and no tool of the agent
+reads it, kept in the database only as its SHA-256, and deleted with the manager. `managerAgentRoute`
+accepts it only while one of that manager's turns runs, acts as its owner, and lets it read the
+Now pages, pull requests, tasks and automations of its projects, start and continue a plain task
+(no variants or subtasks, always in a worktree of its own) where it has `write`, at most 5 a turn
+(`countTurnTask`), follow tasks, propose cards and ask questions; everything else is
+`403 manager.toolForbidden`. A bounded shell was left out on
+purpose: what the manager would run there, tasks do in a worktree.
+
+**Cards.** A merge proposal names the head the manager looked at; the API reads the pull request
+and refuses one that is not open (`manager.pullNotOpen`) or whose head moved
+(`manager.headMoved`). An automation proposal pins a fingerprint of its settings, `enabled`
+included. `proposeManagerCard` keeps one undecided card per `target` in one transaction: the same
+proposal returns the card, another replaces it (`closed: replaced`), and one being carried out
+refuses (`manager.cardBusy`). Approval is the only path to a merge or an automation's start, and a merge's approval needs an
+admin, as `POST …/github/prs/:n/merge` does: the
+card moves `pending` to `approved` in one conditional `UPDATE` (a second decision gets
+`manager.cardDecided`), OLIMP reads GitHub or the automation again and closes a stale card
+(`dismissed` with `closed`), else merges with `gh api … /merge` pinned to `sha` (GitHub refuses
+another head) or saves the automation turned on, and the card ends `done` or `failed` with the
+reason. Every outcome is an `event` message for the manager's next turn, naming the card by id and
+target, never by a title someone else wrote. Each look closes the pending cards that went stale.
+
+**Questions** carry two to six options with distinct labels; `answerManagerQuestion` writes the
+answer only while there is none, and the answer becomes an `answer` message that wakes the
+manager, with the question quoted in its prompt.
 
 ## Cancelling
 
