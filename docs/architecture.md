@@ -901,13 +901,15 @@ A run (`runWorkflow` in `src/workflow-runner.ts`):
    folder `OLIMP_HOME/scratch/<run folder>` instead (`openScratch`): no branch (`startJob` stores
    none), no clone lock, no scripts, `commits: false`, so autosaves do nothing. Releasing it
    keeps its `.olimp-out/` in `OLIMP_HOME/outputs/`, removes `.olimp/`, stamps the folder's mtime
-   and sweeps the folders that ended more than `SCRATCH_KEEP_DAYS` ago and are neither active,
-   parked nor of a waiting run; it never touches the worktrees `keepWorktrees` counts. A failed
-   run's resume needs its folder (`reopenWorktree` refuses once it is gone), and so does a
-   thread's continuation (`continueThread`). The sweep skips a folder it cannot read or remove
-   and logs it; releasing a scratch folder never throws, so a run's `finally` always gives its
-   slot back. Its sub-runs start
-   from the default branch.
+   and sweeps the folders that ended more than `SCRATCH_KEEP_DAYS` ago, sparing every run that
+   has not ended in the database (`openRunFolders`) and every folder held or active here; it never
+   touches the worktrees `keepWorktrees` counts. `startWaits` sweeps at start and once a day too,
+   so retention does not wait for another scratch run to end. The sweep skips a folder it cannot
+   read or remove and logs it; releasing a scratch folder never throws, so a run's `finally`
+   always gives its slot back. A failed run's resume and a thread's continuation
+   (`continueThread`) need the folder and are refused once it is gone. Codex gets
+   `--skip-git-repo-check` in any folder without `.git`. Its sub-runs start from the default
+   branch.
 3. From the start node `advance` follows the port a node left by to the next node that does work,
    counting loop visits on the way (`repeat` while the count is within `max`, then `exhausted`;
    the counters never reset) and recording the transitions. An unwired port ends the run, failed

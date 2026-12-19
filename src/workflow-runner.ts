@@ -70,6 +70,7 @@ import {
     runFolder,
     scratchDir,
     setUp,
+    sweepScratch,
     touchScratch,
     type Worktree,
 } from "./worktrees.ts";
@@ -952,9 +953,14 @@ export async function checkWait(
     if (ci !== "pending") await resume(store, cfg, run, { ...run.state, wait: { ...wait, ci } });
 }
 
+const SWEEP_EVERY_MS = 24 * 60 * 60 * 1000;
+
+// Also sweeps the scratch folders at start and once a day, so their retention does not wait for
+// another scratch run to end; the sweep spares every run that has not ended.
 export function startWaits(store: Store, cfg: Config, intervalMs = 10_000): () => void {
     const polled = new Map<string, number>();
     let busy = false;
+    let swept = 0;
     const tick = async () => {
         if (busy) return;
         busy = true;
@@ -965,9 +971,14 @@ export function startWaits(store: Store, cfg: Config, intervalMs = 10_000): () =
             }
         } catch (error) {
             console.error(`waiting runs: ${message(error)}`);
-        } finally {
-            busy = false;
         }
+        if (Date.now() - swept >= SWEEP_EVERY_MS) {
+            swept = Date.now();
+            await sweepScratch(store, scratchDir(cfg)).catch((error) =>
+                console.error(`scratch folders: ${message(error)}`),
+            );
+        }
+        busy = false;
     };
     void tick();
     const timer = setInterval(tick, intervalMs);

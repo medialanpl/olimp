@@ -48,6 +48,7 @@ import {
     continueThread,
     resumeFailedRun,
     runWorkflow,
+    startWaits,
 } from "../src/workflow-runner.ts";
 import { parseDefinition } from "../src/workflows.ts";
 import { projectWorktrees, removeProjectWorktree, sweepScratch } from "../src/worktrees.ts";
@@ -94,7 +95,11 @@ const gh = fakeGh(root, {
 });
 
 // The fake codex insists on the non-interactive call OLIMP makes and works in the -C directory.
-const codexCall = `[ "$1 $2 $3 $4 $6 $8" = "exec --json --full-auto -C -c --" ] || { echo "unexpected codex $*" >&2; exit 9; }
+// Like codex exec, it refuses a folder that is not a git checkout unless told to skip the check.
+const codexCall = `skip=""
+if [ "$4" = "--skip-git-repo-check" ]; then skip=1; a=$1; b=$2; c=$3; shift 4; set -- "$a" "$b" "$c" "$@"; fi
+[ "$1 $2 $3 $4 $6 $8" = "exec --json --full-auto -C -c --" ] || { echo "unexpected codex $*" >&2; exit 9; }
+[ -e "$5/.git" ] || [ -n "$skip" ] || { echo "Not inside a trusted directory and --skip-git-repo-check was not specified." >&2; exit 1; }
 cd "$5"`;
 
 let n = 0;
@@ -2452,6 +2457,54 @@ test("a scratch thread whose folder its retention removed cannot be continued", 
         return true;
     });
     assert.equal((await store.threadRuns(first.id)).length, 1);
+});
+
+test("a codex step works in a scratch folder, which is no git checkout", async () => {
+    const { cfg, store, home } = await setup("exit 1", 'pwd > where.txt; echo "codex noted"');
+    const workflow = await store.createWorkflow({
+        name: "Notes",
+        repo: "demo",
+        definition: parseDefinition({
+            ...chain(step("work", "Note", { agent: "codex" })),
+            workspace: "scratch",
+        }),
+    });
+    const queued = await store.createRun(workflow);
+    await runWorkflow(store, cfg, queued);
+    const done = await again(store, queued.id);
+    assert.equal(done.status, "done", `${done.error}\n${done.steps[0]?.log}`);
+    assert.equal(done.steps[0]?.log.trim(), "codex noted");
+    const folder = join(home, "scratch", queued.id);
+    assert.equal(readFileSync(join(folder, "where.txt"), "utf8").trim(), folder);
+});
+
+test("the scratch folders are swept when OLIMP starts, sparing the runs that have not ended", async () => {
+    const { cfg, store, home } = await setup(stepAgent);
+    const workflow = await store.createWorkflow({
+        name: "Notes",
+        repo: "demo",
+        definition: parseDefinition({ ...chain(step("work", "Edit")), workspace: "scratch" }),
+    });
+    const ended = await store.createRun(workflow);
+    await runWorkflow(store, cfg, ended);
+    assert.equal((await again(store, ended.id)).status, "done");
+    // A run queued with an old folder: a continuation's thread, say, after a restart.
+    const queued = await store.createRun(workflow);
+    const scratch = join(home, "scratch");
+    const old = new Date(Date.now() - 30 * 86_400_000);
+    for (const id of [ended.id, queued.id]) {
+        mkdirSync(join(scratch, id), { recursive: true });
+        utimesSync(join(scratch, id), old, old);
+    }
+    const stop = startWaits(store, cfg, 60_000);
+    try {
+        for (let i = 0; i < 200 && existsSync(join(scratch, ended.id)); i++)
+            await new Promise((resolve) => setTimeout(resolve, 10));
+    } finally {
+        stop();
+    }
+    assert.equal(existsSync(join(scratch, ended.id)), false);
+    assert.ok(existsSync(join(scratch, queued.id)));
 });
 
 test("a question that nobody answers in time leaves by its timeout port", async () => {

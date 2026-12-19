@@ -85,6 +85,19 @@ test("a shared project folder keeps only what changed since the job began", asyn
     assert.equal(existsSync(join(kept, "old.png")), false);
 });
 
+test("a file written just after the job began counts as the job's, though its stamp trails the clock", async () => {
+    const home = join(root, "home-e");
+    const dir = tree();
+    // Linux stamps files from a coarse clock, a few milliseconds behind Date.now().
+    const since = Date.now();
+    writeFileSync(join(dir, SHOWN_DIR, "shot.png"), "shot");
+    const trailing = new Date(since - 8);
+    utimesSync(join(dir, SHOWN_DIR, "shot.png"), trailing, trailing);
+    await archiveOutputs(home, "demo", "0123456789ab", dir, since);
+    const kept = join(outputsDir(home, "demo", "0123456789ab"), SHOWN_DIR);
+    assert.equal(readFileSync(join(kept, "shot.png"), "utf8"), "shot");
+});
+
 test("a folder or project name that is not one plain part keeps nothing", async () => {
     const home = join(root, "home-d");
     const dir = tree();

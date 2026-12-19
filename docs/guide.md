@@ -655,9 +655,11 @@ worktree:
 - it is not a worktree, so it never counts against `keepWorktrees` and the project's kept
   worktrees (a code task's screenshots) stay; the folder of a finished run stays 7 days for the
   *Files* tab and `GET /api/workflow-runs/:id/folder`, then goes (its `.olimp-out/` is kept as a
-  worktree's), and a run parked at a gate, a question or a sub-workflow keeps it until it goes on;
+  worktree's; the old folders are swept when a scratch run ends, when OLIMP starts and once a
+  day, never one of a run that has not ended), and a run parked at a gate, a question or a sub-workflow keeps it until it goes on;
   a failed run resumes in it, and fails again with a note once the folder is gone, since nothing
-  can bring its files back;
+  can bring its files back; Codex is started with `--skip-git-repo-check` there, as in a project
+  without git, since `codex exec` refuses a folder outside a git repository;
 - agent steps get the project's integrations, secrets, skills, memory and instructions as in a
   worktree, and checks run there with the project's secrets;
 - a sub-workflow follows its own workflow's setting: a code workflow called from a scratch run gets

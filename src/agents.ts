@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { expand, references, type ServerSpec } from "./integrations.ts";
 import { acpSession, piSession, type Session } from "./sessions.ts";
@@ -406,6 +408,9 @@ export function agentRunner(cfg: Config, name: AgentName): AgentRunner {
                             "exec",
                             "--json",
                             "--full-auto",
+                            // codex exec refuses a folder outside a git repository without it: a
+                            // scratch run's folder, or a project without git.
+                            ...(existsSync(join(dir, ".git")) ? [] : ["--skip-git-repo-check"]),
                             "-C",
                             dir,
                             "-c",
