@@ -1,6 +1,7 @@
 import {
     ActivityIcon,
     CpuIcon,
+    HourglassIcon,
     LayersIcon,
     MemoryStickIcon,
     MonitorIcon,
@@ -206,6 +207,8 @@ export function Resources() {
                 <CardContent className="divide-y">
                     <SettingSection name="maxParallel" icon={<LayersIcon />} />
                     <SettingSection name="taskTimeoutMin" icon={<TimerIcon />} />
+                    <SettingSection name="idleTimeoutMin" icon={<HourglassIcon />} />
+                    <SettingSection name="minFreeMb" icon={<MemoryStickIcon />} />
                 </CardContent>
             </Card>
         </div>

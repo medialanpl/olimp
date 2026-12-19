@@ -8,6 +8,7 @@ import {
     EVENT_WATCH_MAX,
     EVENT_WATCH_SECONDS_MAX,
     INSTRUCTIONS_MAX,
+    MIN_FREE_MAX_MB,
     PARALLEL_MAX,
     PATH_MAX,
     TEMPLATE_LABEL_MAX,
@@ -68,8 +69,10 @@ export function registerSystemTools(
             description:
                 "Show the installation's settings in force, their defaults from the environment and " +
                 "which ones were saved: maxParallel (jobs at once), taskTimeoutMin (agent time " +
-                "limit), projectsDir (where new and cloned projects go), browseRoot (where the " +
-                "folder picker starts).",
+                "limit), idleTimeoutMin (an agent with no output this long is stopped), minFreeMb " +
+                "(free memory a job needs to start beside running ones, 0 for no check), " +
+                "projectsDir (where new and cloned projects go), browseRoot (where the folder " +
+                "picker starts).",
         },
         () => call("GET", "/api/settings"),
     );
@@ -82,6 +85,8 @@ export function registerSystemTools(
             inputSchema: {
                 maxParallel: z.number().int().min(1).max(PARALLEL_MAX).nullable().optional(),
                 taskTimeoutMin: z.number().int().min(1).max(TIMEOUT_MAX_MIN).nullable().optional(),
+                idleTimeoutMin: z.number().int().min(1).max(TIMEOUT_MAX_MIN).nullable().optional(),
+                minFreeMb: z.number().int().min(0).max(MIN_FREE_MAX_MB).nullable().optional(),
                 projectsDir: z.string().max(PATH_MAX).nullable().optional(),
                 browseRoot: z.string().max(PATH_MAX).nullable().optional(),
             },

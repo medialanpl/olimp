@@ -17,7 +17,7 @@ import { HttpError } from "./http.ts";
 import { isActive, message } from "./jobs.ts";
 import { RUN_IMAGE_MAX, SCRATCH_KEEP_DAYS, SCRIPT_TIMEOUT_DEFAULT_S } from "./limits.ts";
 import { archiveOutputs, SHOWN_DIR } from "./outputs.ts";
-import { must, run } from "./proc.ts";
+import { must, reapJob, run } from "./proc.ts";
 import { maskSecrets, projectSecrets, type WorktreeScript } from "./project.ts";
 import type { Repo, Store, WorkflowRun } from "./store.ts";
 import { closeTerminalsIn } from "./terminals.ts";
@@ -303,6 +303,10 @@ export async function releaseWorktree(
 
 const SCRIPT_OUTPUT_MAX = 2000;
 
+// The tag of what a worktree's scripts start: a service they detach (setsid) outlives the script
+// and is stopped when the worktree is removed.
+const treeJob = (path: string) => `tree-${basename(path)}`;
+
 // One phase of the project's worktree scripts, in order, by Bash in the worktree, with the
 // project's secrets and the worktree's facts as variables and without OLIMP's own; the first
 // failure stops it. Its output comes back with every secret value masked, as it goes to the log,
@@ -329,6 +333,7 @@ async function runScripts(
             cwd: tree.path,
             env,
             timeoutMs: (script.timeoutSeconds ?? SCRIPT_TIMEOUT_DEFAULT_S) * 1000,
+            job: treeJob(tree.path),
         });
         if (done.code !== 0)
             return (
@@ -374,6 +379,7 @@ async function retireTree(
             return `cleanup ${failed}`;
         }
     }
+    await reapJob(treeJob(tree.path));
     await dropTree(clone, tree.path);
     return null;
 }

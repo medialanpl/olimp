@@ -94,8 +94,8 @@
 - `src/workflow-builder.ts`: a workflow planned by the project's agent from a description.
 - `src/skills.ts`: skills repositories: registration and removal, the skill list read from the
   clone, resolving a skill name, and copying a skill into a task's worktree.
-- `src/settings.ts`: the settings the panel changes (parallel jobs, agent time limit, the projects
-  and browse folders): checked, saved in the `settings` table as JSON and applied to the running
+- `src/settings.ts`: the settings the panel changes (parallel jobs, agent time and idle limits, the
+  free memory a job needs to start, the projects and browse folders): checked, saved in the `settings` table as JSON and applied to the running
   configuration at once; the environment gives the defaults, and a saved value that no longer holds
   (a folder that is gone) falls back to it with a warning at start.
 - `src/machine.ts`: the machine for the panel (host, user, CPU use since the previous call, memory,
@@ -856,10 +856,13 @@ files stay, and git refuses to overwrite one (`repo.pullFailed`).
 The worker takes the oldest queued jobs of both kinds, tasks and workflow runs, up to the
 parallel limit (`OLIMP_MAX_PARALLEL` or the panel's Resources, 1 by default). A job waits, and a
 younger one goes ahead, while its folder without git is busy or an earlier task of its thread is
-still at work. Beside running jobs another starts only while `OLIMP_MIN_FREE_MB` (2048) is free
+still at work. Beside running jobs another starts only while `minFreeMb` (the panel's Resources or
+`OLIMP_MIN_FREE_MB`, 2048) is free
 (`src/headroom.ts`): the system's available memory, or less when OLIMP's cgroup or one above it
 has a `memory.high` or `memory.max`; there page cache does not count as used, files in a tmpfs
-`/tmp` do. With nothing running the oldest job starts anyway. Jobs of one repository share its clone, so fetching and adding or removing
+`/tmp` do. Until then the job stays queued, OLIMP logs one warning and asks again on every tick.
+With nothing running the oldest job starts anyway: nothing of OLIMP's would free the memory. Jobs
+of one repository share its clone, so fetching and adding or removing
 worktrees there (and checking a skills clone out) go one after another; the agents themselves run
 side by side in their own worktrees.
 
@@ -1043,10 +1046,20 @@ group's kill. When the process ends, however it ends, every process of the user 
 `/proc/<pid>/environ` holds its tag gets SIGTERM, then SIGKILL after 5 seconds, and its `TMPDIR` is
 removed. At startup OLIMP empties `OLIMP_HOME/tmp` and stops the tagged processes whose OLIMP's pid
 is no longer running, so a second OLIMP of the same user (`pnpm dev` beside the service) keeps its
-own. Without `/proc` (macOS) nothing is found. An agent with no output for
-`OLIMP_IDLE_TIMEOUT_MIN` (30) is stopped like one that timed out. `run()`, OLIMP's own git and gh,
-runs in a process group of its own with `GIT_TERMINAL_PROMPT=0` and a limit (10 minutes unless the
-caller gives one) that kills the group, the credential helper too.
+own. Without `/proc` (macOS) nothing is found. An agent with no output (stdout or stderr) for
+`idleTimeoutMin` (the panel's Resources or `OLIMP_IDLE_TIMEOUT_MIN`, 30) is stopped like one that
+timed out, with its own error, `agent idle for N min (no output), stopped`. The default leaves room
+for a long build inside Claude's Bash tool, which reports the command only when it ends.
+
+`run()`, OLIMP's own git and gh and a project's worktree scripts, runs in a process group of its
+own with `GIT_TERMINAL_PROMPT=0` and a limit (10 minutes unless the caller gives one; a worktree
+script's own timeout) that kills the group, the credential helper too. When the child exits, also
+normally, what is left of its group gets SIGTERM, then SIGKILL after 5 seconds, so a script's
+`pnpm dev &` does not outlive it. A process that left the group (`git gc --auto` daemonizes) is
+not followed, except for a worktree script's: those carry `OLIMP_JOB=<OLIMP's pid>-tree-<id>`, so
+a service a script detached with `setsid` lives until its worktree is removed, after the
+`beforeRemove` scripts, and is stopped then (`reapJob`), or at OLIMP's next start. The panel's
+terminals and the Preview are started by neither and carry no tag, so nothing of this touches them.
 
 ## Task threads
 

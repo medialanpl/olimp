@@ -11,14 +11,25 @@ import { useSaveSettings, useSettings } from "@/lib/queries";
 import type { SettingName, SettingsView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const NUMBERS = { maxParallel: [1, 16], taskTimeoutMin: [1, 1440] } as const;
+const NUMBERS: Partial<Record<SettingName, readonly [number, number]>> = {
+    maxParallel: [1, 16],
+    taskTimeoutMin: [1, 1440],
+    idleTimeoutMin: [1, 1440],
+    minFreeMb: [0, 1024 * 1024],
+};
+const UNITS: Partial<Record<SettingName, "minutes" | "megabytes">> = {
+    taskTimeoutMin: "minutes",
+    idleTimeoutMin: "minutes",
+    minFreeMb: "megabytes",
+};
 
 function SettingForm({ name, view }: { name: SettingName; view: SettingsView }) {
     const t = useTranslations("web");
     const save = useSaveSettings();
     const value = view.values[name];
     const [draft, setDraft] = useState(String(value));
-    const range = name === "maxParallel" || name === "taskTimeoutMin" ? NUMBERS[name] : null;
+    const range = NUMBERS[name];
+    const unit = UNITS[name];
     const saved = view.saved.includes(name);
     const submit = (event: FormEvent) => {
         event.preventDefault();
@@ -37,8 +48,8 @@ function SettingForm({ name, view }: { name: SettingName; view: SettingsView }) 
                         ? { type: "number", min: range[0], max: range[1], className: "w-28" }
                         : { className: "min-w-0 flex-1 font-mono sm:max-w-md" })}
                 />
-                {name === "taskTimeoutMin" && (
-                    <span className="text-sm text-muted-foreground">{t("settings.minutes")}</span>
+                {unit && (
+                    <span className="text-sm text-muted-foreground">{t(`settings.${unit}`)}</span>
                 )}
             </div>
             <p className="text-xs text-muted-foreground">

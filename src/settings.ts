@@ -2,13 +2,15 @@ import { accessSync, constants, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { type AgentDefaults, isAgent, isModel, perAgent } from "./agents.ts";
 import { type Config, expandHome } from "./config.ts";
-import { PARALLEL_MAX, TIMEOUT_MAX_MIN } from "./limits.ts";
+import { MIN_FREE_MAX_MB, PARALLEL_MAX, TIMEOUT_MAX_MIN } from "./limits.ts";
 import { mailReady } from "./mail.ts";
 import type { Repo, Store } from "./store.ts";
 
 export interface Settings {
     maxParallel: number;
     taskTimeoutMin: number;
+    idleTimeoutMin: number;
+    minFreeMb: number;
     projectsDir: string;
     browseRoot: string;
 }
@@ -18,6 +20,8 @@ export type SettingName = keyof Settings;
 export const SETTING_NAMES: SettingName[] = [
     "maxParallel",
     "taskTimeoutMin",
+    "idleTimeoutMin",
+    "minFreeMb",
     "projectsDir",
     "browseRoot",
 ];
@@ -25,7 +29,11 @@ export const SETTING_NAMES: SettingName[] = [
 const RANGES = {
     maxParallel: [1, PARALLEL_MAX],
     taskTimeoutMin: [1, TIMEOUT_MAX_MIN],
+    idleTimeoutMin: [1, TIMEOUT_MAX_MIN],
+    minFreeMb: [0, MIN_FREE_MAX_MB],
 } as const;
+
+const isNumber = (name: SettingName): name is keyof typeof RANGES => name in RANGES;
 
 export type SettingError =
     | { code: "settings.invalidNumber"; min: number; max: number }
@@ -34,6 +42,8 @@ export type SettingError =
 export const settingsOf = (cfg: Omit<Config, "defaults">): Settings => ({
     maxParallel: cfg.maxParallel,
     taskTimeoutMin: cfg.taskTimeoutMs / 60_000,
+    idleTimeoutMin: cfg.idleTimeoutMs / 60_000,
+    minFreeMb: cfg.minFreeBytes / 2 ** 20,
     projectsDir: cfg.projectsDir,
     browseRoot: cfg.browseRoot,
 });
@@ -56,7 +66,7 @@ export function checkSetting(
     name: SettingName,
     value: unknown,
 ): { value: number | string } | SettingError {
-    if (name === "maxParallel" || name === "taskTimeoutMin") {
+    if (isNumber(name)) {
         const [min, max] = RANGES[name];
         return Number.isInteger(value) && (value as number) >= min && (value as number) <= max
             ? { value: value as number }
@@ -69,6 +79,8 @@ export function checkSetting(
 export function applySettings(cfg: Config, values: Partial<Settings>): void {
     if (values.maxParallel !== undefined) cfg.maxParallel = values.maxParallel;
     if (values.taskTimeoutMin !== undefined) cfg.taskTimeoutMs = values.taskTimeoutMin * 60_000;
+    if (values.idleTimeoutMin !== undefined) cfg.idleTimeoutMs = values.idleTimeoutMin * 60_000;
+    if (values.minFreeMb !== undefined) cfg.minFreeBytes = values.minFreeMb * 2 ** 20;
     if (values.projectsDir !== undefined) cfg.projectsDir = values.projectsDir;
     if (values.browseRoot !== undefined) cfg.browseRoot = values.browseRoot;
 }

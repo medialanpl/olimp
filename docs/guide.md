@@ -111,7 +111,7 @@ Polish, and works on a phone.
 
 The general settings: appearance, browser notifications when a job finishes while the
 tab is in the background, the keyboard shortcuts, resources (the machine's CPU, memory and load
-live, parallel jobs, the agent time limit), skill sources, agent accounts (whether `claude` and
+live, parallel jobs, the agent time and idle limits, the free memory a job needs to start), skill sources, agent accounts (whether `claude` and
 `codex` are installed and logged in), accounts, and projects (the browse and checkout folders and
 the registered projects). Above the search at the bottom of the sidebar, while the default agent is
 `claude` on a subscription, sits how much of the plan your login has used: the five-hour session,
@@ -349,7 +349,10 @@ Instructions, Tasks, Agent config and Worktrees.
   `beforeRemove` while its files still exist, before any removal (a failure keeps the folder).
   They run in order as the OLIMP user, without OLIMP's own variables but with
   `OLIMP_PROJECT_PATH`, `OLIMP_WORKTREE_PATH`, `OLIMP_JOB_ID` and `OLIMP_BRANCH` and the project's
-  secrets by name, and `bash -n` checks each one when saved. The output a failing script leaves
+  secrets by name, and `bash -n` checks each one when saved. What a script leaves running in the
+  background (`pnpm dev &`) is stopped when the script ends; a service the agent should reach
+  (a database, a dev server) is detached with `setsid` and runs until the worktree is removed,
+  after its `beforeRemove` scripts. The output a failing script leaves
   in the job's error, the log and the API has every secret value masked as `***`: whole, each
   line of a multi-line one and the value of each `KEY=VALUE` line as each of three ways of
   loading the file reads it: the shell (`set -a; . ./.env`), dotenv from npm and
@@ -1192,13 +1195,14 @@ claude mcp add olimp -e OLIMP_TOKEN=olimp_… -- pnpm --dir /path/to/olimp mcp  
 | `OLIMP_JUNIE`, `OLIMP_OPENCODE`, `OLIMP_CURSOR`, `OLIMP_PI`, `OLIMP_COPILOT` | `junie`, `opencode`, `cursor-agent`, `pi`, `copilot` | binaries of the optional agents (run without a sandbox) |
 | `OLIMP_TASK_TIMEOUT_MIN` | `30` | agent time limit per task and per agent step of a workflow |
 | `OLIMP_MAX_PARALLEL` | `1` | tasks and workflow runs that work at once; a folder without git takes one at a time |
-| `OLIMP_IDLE_TIMEOUT_MIN` | `30` | an agent with no output this long is stopped, e.g. one waiting on a hung command |
-| `OLIMP_MIN_FREE_MB` | `2048` | beside running jobs another starts only with this much memory free: the system's, or less when OLIMP's cgroup has a limit (files in a tmpfs `/tmp` count there) |
+| `OLIMP_IDLE_TIMEOUT_MIN` | `30` | an agent with no output this long is stopped (`agent idle for N min`), e.g. one waiting on a hung command; Claude's Bash tool reports a command only when it ends, so raise it when a build or a test suite runs longer |
+| `OLIMP_MIN_FREE_MB` | `2048` | beside running jobs another starts only with this much memory free: the system's available memory, or less when OLIMP's cgroup has a limit (files in a tmpfs `/tmp` count there); the job waits in the queue and OLIMP logs one warning; `0` turns the check off |
 | `OLIMP_AGENT_ENV` | none | comma-separated names of more variables passed to every agent (never `OLIMP_*`); see [Agent environment and commands](#agent-environment-and-commands) |
 | `OLIMP_LOCALE` | `en` | language of API messages the MCP server asks for (`en` or `pl`) |
 | `OLIMP_SKILLS_SEARCH_URL` | `https://skills.sh` | Directory whose `/api/search` the skill search queries |
 | `OLIMP_SMTP_URL`, `OLIMP_MAIL_FROM` | none | SMTP server (`smtps://user:password@host:465`) and sender of invitations, password resets and sign-in codes |
 
-The time limit, the parallel jobs, `OLIMP_PROJECTS` and `OLIMP_BROWSE_ROOT` are defaults: the
+The time and idle limits, the parallel jobs, the free memory minimum, `OLIMP_PROJECTS` and
+`OLIMP_BROWSE_ROOT` are defaults: the
 panel's general settings (or `PUT /api/settings`, MCP `olimp_update_settings`) save another value
 in the database, which applies at once and wins until it is reset there.

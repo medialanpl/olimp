@@ -466,6 +466,8 @@ export interface Taken {
 export const waits = (taken: Taken[], job: Taken) =>
     taken.some((t) => t.thread === job.thread || ((t.alone || job.alone) && t.repo === job.repo));
 
+const mb = (bytes: number) => Math.round(bytes / 2 ** 20);
+
 // Up to cfg.maxParallel jobs at once, oldest first, skipping the ones that wait. Beside running jobs
 // another starts only while memory allows: an agent's builds and dev servers take gigabytes.
 // The function it returns stops it: no job starts and the queue is not read after it, and its
@@ -492,7 +494,8 @@ export function startWorker(
                     if (left < cfg.minFreeBytes) {
                         if (!short)
                             console.warn(
-                                `memory: ${Math.round(left / 2 ** 20)} MB free, below OLIMP_MIN_FREE_MB: the queue waits for running jobs`,
+                                `memory: ${mb(left)} MB free, below the minimum of ` +
+                                    `${mb(cfg.minFreeBytes)} MB: the queue waits for running jobs`,
                             );
                         short = true;
                         return;

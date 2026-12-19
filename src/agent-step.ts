@@ -475,7 +475,7 @@ export async function runAgent(
                 : agent.stopped === "timeout"
                   ? `agent timed out after ${Math.round(cfg.taskTimeoutMs / 60_000)} min`
                   : agent.stopped === "idle"
-                    ? `agent stopped after ${Math.round(cfg.idleTimeoutMs / 60_000)} min without output`
+                    ? `agent idle for ${Math.round(cfg.idleTimeoutMs / 60_000)} min (no output), stopped`
                     : ok
                       ? null
                       : (accountFailure(cliErrors(reader, agent)) ??
