@@ -5,9 +5,20 @@ import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { gzipSync } from "node:zlib";
 import { createApi } from "../src/api.ts";
 import { loadConfig } from "../src/config.ts";
-import { AGENT_PATH, closeAllPreviews, injectAgent, parseTarget } from "../src/preview.ts";
+import {
+    AGENT_PATH,
+    agentScript,
+    allowFraming,
+    closeAllPreviews,
+    injectAgent,
+    injectAgentBytes,
+    loopbackHost,
+    openPreview,
+    parseTarget,
+} from "../src/preview.ts";
 import { openStore } from "./fixtures.ts";
 
 const root = mkdtempSync(join(tmpdir(), "olimp-preview-"));
@@ -115,7 +126,7 @@ test("the proxy frames the app for the panel, adds its script and splices the ho
         });
         socket.on("error", reject);
         socket.write(
-            "GET /hmr HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+            `GET /hmr HTTP/1.1\r\nHost: ${new URL(origin).host}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`,
         );
     });
     assert.ok(echoed.startsWith("HTTP/1.1 101"));
@@ -168,4 +179,111 @@ test("only an app on this machine is previewed, never OLIMP itself", async () =>
         const refused = await open(url);
         assert.deepEqual([refused.status, refused.json.code], [400, code], url);
     }
+});
+
+test("a request to the proxy must name this machine in its Host", () => {
+    for (const host of ["localhost:3000", "127.0.0.1:1", "[::1]:80", "[::1]", "LOCALHOST:5"])
+        assert.equal(loopbackHost(host), true, host);
+    for (const host of ["evil.com:3000", "localhost.evil.com", "localhost:3000@evil.com", ""])
+        assert.equal(loopbackHost(host), false, host);
+    assert.equal(loopbackHost(undefined), false);
+});
+
+test("an app framed only by X-Frame-Options keeps the same rule, plus the panel", () => {
+    const deny: Record<string, string | string[]> = { "x-frame-options": "DENY" };
+    allowFraming(deny, parent);
+    assert.deepEqual(deny, { "content-security-policy": `frame-ancestors ${parent}` });
+    const same: Record<string, string | string[]> = {
+        "x-frame-options": "SAMEORIGIN",
+        "content-security-policy": "default-src 'self'",
+    };
+    allowFraming(same, parent);
+    assert.deepEqual(same["content-security-policy"], [
+        "default-src 'self'",
+        `frame-ancestors 'self' ${parent}`,
+    ]);
+    // No rule at all stays no rule.
+    const open: Record<string, string | string[]> = {};
+    allowFraming(open, parent);
+    assert.deepEqual(open, {});
+});
+
+test("the script goes into a page in any encoding without changing its other bytes", () => {
+    const page = Buffer.from([
+        ...Buffer.from("<html><head><title>"),
+        0xb1, // ą in ISO-8859-2
+        0xea, // ę
+        ...Buffer.from("</title></head></html>"),
+    ]);
+    const out = injectAgentBytes(page);
+    const tag = Buffer.from(`<script src="${AGENT_PATH}"></script>`);
+    assert.equal(out.length, page.length + tag.length);
+    assert.ok(out.includes(Buffer.from([0xb1, 0xea])));
+    assert.ok(out.includes(tag));
+});
+
+test("the page's script obeys only the panel's window", () => {
+    const script = agentScript(parent, "http://localhost:3000", false);
+    assert.ok(script.includes("e.source!==window.parent"));
+    new Function(script);
+});
+
+test("the proxy refuses a foreign Host and leaves compressed pages and HEADs as they came", async () => {
+    const html = "<html><head></head><body>zipped</body></html>";
+    const app = createServer((req, res) => {
+        if (req.url === "/zipped") {
+            res.writeHead(200, { "content-type": "text/html", "content-encoding": "gzip" });
+            return void res.end(gzipSync(html));
+        }
+        res.writeHead(200, { "content-type": "text/html; charset=iso-8859-2" });
+        res.end(req.method === "HEAD" ? undefined : "<html><head></head></html>");
+    });
+    const appPort = await listen(app);
+    const origin = await openPreview(new URL(`http://localhost:${appPort}/`), parent);
+    const port = Number(new URL(origin).port);
+    const ask = (method: string, path: string, host: string) =>
+        new Promise<{ status: number; body: Buffer; headers: Record<string, unknown> }>(
+            (resolve, reject) => {
+                const req = request({ host: "127.0.0.1", port, method, path, headers: { host } });
+                req.on("response", (res) => {
+                    const chunks: Buffer[] = [];
+                    res.on("data", (c: Buffer) => chunks.push(c));
+                    res.on("end", () =>
+                        resolve({
+                            status: res.statusCode ?? 0,
+                            body: Buffer.concat(chunks),
+                            headers: res.headers,
+                        }),
+                    );
+                });
+                req.on("error", reject);
+                req.end();
+            },
+        );
+    const own = `localhost:${port}`;
+    // DNS rebinding: a name that points here is still not this machine's name.
+    assert.equal((await ask("GET", "/", `rebound.example:${port}`)).status, 403);
+    const zipped = await ask("GET", "/zipped", own);
+    assert.equal(zipped.status, 200);
+    assert.deepEqual(zipped.body, gzipSync(html));
+    const page = await ask("GET", "/", own);
+    assert.ok(page.body.toString().includes(AGENT_PATH));
+    assert.equal(page.headers["content-length"], String(page.body.length));
+    const head = await ask("HEAD", "/", own);
+    assert.equal(head.status, 200);
+    assert.equal(head.body.length, 0);
+
+    const refused = await new Promise<string>((resolve, reject) => {
+        const socket = connect(port, "127.0.0.1");
+        let seen = "";
+        socket.on("data", (d) => {
+            seen += d;
+        });
+        socket.on("close", () => resolve(seen));
+        socket.on("error", reject);
+        socket.write(
+            "GET /hmr HTTP/1.1\r\nHost: rebound.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+        );
+    });
+    assert.ok(refused.startsWith("HTTP/1.1 403"), refused);
 });

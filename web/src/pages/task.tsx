@@ -669,6 +669,8 @@ function TaskView({ id }: { id: string }) {
                         <PreviewPanel
                             owner={`/api/tasks/${task.id}`}
                             ask={ask}
+                            project={task.repo}
+                            onShowTerminal={() => dock.update({ open: true })}
                             sendLabel={t("preview.toTask")}
                             onSend={(text) => {
                                 handToComposer(task.thread ?? task.id, text);

@@ -1,6 +1,14 @@
 import { useSyncExternalStore } from "react";
 
-export const SHORTCUTS = ["newTask", "projects", "search", "sidebar", "send", "terminal"] as const;
+export const SHORTCUTS = [
+    "newTask",
+    "projects",
+    "search",
+    "sidebar",
+    "send",
+    "terminal",
+    "design",
+] as const;
 export type Shortcut = (typeof SHORTCUTS)[number];
 export type KeyMap = Record<Shortcut, string>;
 
@@ -12,6 +20,7 @@ export const DEFAULTS: KeyMap = {
     sidebar: "Mod+KeyB",
     send: "Mod+Enter",
     terminal: "Mod+Backquote",
+    design: "Alt+KeyD",
 };
 
 const KEY = "olimp.shortcuts";

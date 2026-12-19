@@ -1311,8 +1311,12 @@ shared; the paths below are under `/api/tasks/:id` or `/api/workflow-runs/:id`:
   `0.0.0.0` read as `localhost`, `*.local`; ANSI colours stripped; at most 50, newest first), each
   port asked with a TCP connect, never a request, whether something listens.
 - `GET …/terminals/commands`: `package.json` scripts as `<manager> run <name>` (the manager from
-  `packageManager` or the lockfile), `Makefile` targets as `make <target>`, and `<manager> install`
-  when there is a `package.json` without `node_modules` and the project has no setup scripts.
+  `packageManager` or the lockfile; a name with shell characters is left out, since it would run
+  more than the script), targets of `GNUmakefile`, `makefile` or `Makefile` (the first found, as
+  make reads them) as `make <target>`, at most 40 from each file, and the install when there is a
+  `package.json` without `node_modules` (or with only a manager's dotfiles in it) and the project
+  has no setup scripts: with the manager's lockfile it keeps the lockfile as committed (`npm ci`,
+  `<manager> install --frozen-lockfile`), else `<manager> install`.
 
 Output reaches the panel through the event stream as `{type: "terminal", owner, id}`, at most every
 25 ms per session and never with the output itself; the panel then reads it from its cursor, also
@@ -1327,8 +1331,11 @@ OLIMP's child, so a recycled pid is never signalled. Archiving a thread, removin
 kills them all. A shell that exits by itself is kept a minute, so its last lines can be read.
 Ctrl+` (the `terminal` shortcut, Settings → Shortcuts) shows and hides the panel. Whether it is
 open, its height (dragged or with the arrow keys on its top edge) and its active tab are kept per
-thread in the browser's `localStorage` (`web/src/lib/terminal-dock.ts`, the last 50 threads). Each
-address in the bar of printed addresses opens in the Preview, which then shows beside the panel.
+thread in the browser's `localStorage` (`web/src/lib/terminal-dock.ts`, the last 50 threads); closing
+the last tab by hand hides it. A view of a shell sends its first fitted size even when it equals
+xterm's own 80x24, which emits no resize, so a shell reopened in a panel of another height learns
+it. Each address in the bar of printed addresses opens in the Preview, which then shows beside the
+panel.
 
 ## Preview
 
@@ -1338,13 +1345,21 @@ for one app (`src/preview.ts`): an http address on this machine only (`localhost
 panel opened on this machine (`409 preview.remote` through a public host, whose browser could not
 reach the app's local address). Each app gets a listener on `127.0.0.1` with a port of its own
 (at most 8, closed after 30 idle minutes and when OLIMP stops), so the app's code runs in an origin
-apart from the panel's and never reaches its session. The proxy forwards every request with the
-app's own `Host` and `Origin`, asks for it uncompressed, drops `X-Frame-Options`, lets only the
-panel's origin in `frame-ancestors`, points redirects back at itself, splices WebSockets (hot
-reload) byte for byte, and puts a script (`/__olimp_preview__.js`) at the top of every HTML page.
-The script posts to the panel's origin only, and obeys only it: where the page is (also after
-`pushState`), that the app does not answer (the proxy's 502 page), and, in Design Mode, the element
-clicked instead of acting on the page.
+apart from the panel's and never reaches its session. The proxy answers 403 to a request or
+WebSocket whose `Host` is not a loopback name (`loopbackHost`): dev servers guard against DNS
+rebinding by their `Host`, which the proxy rewrites. It forwards every request with the app's own
+`Host` and `Origin`, asks for it uncompressed, drops `X-Frame-Options` and lets only the panel's
+origin in `frame-ancestors` (an app framed by `X-Frame-Options` alone gets the same rule as
+`frame-ancestors` plus the panel, so no other page can frame it through the proxy), points
+redirects back at itself, splices WebSockets (hot reload) byte for byte, and puts a script
+(`/__olimp_preview__.js`) at the top of every HTML page. The script goes in on the page's bytes,
+so a page in another encoding than UTF-8 keeps its text; a page the app compressed anyway, a
+`HEAD` and a page over 5 MB pass through without it, and a request the browser leaves is ended
+upstream too. The script posts to the panel's origin only, and obeys only the panel's window at
+that origin; the panel in turn takes messages only from its own frame's window, since a window
+the app opened shares the proxy's origin. It reports where the page is (also after `pushState`),
+that the app does not answer (the proxy's 502 page), and, in Design Mode, the element clicked or
+tapped instead of acting on the page.
 
 **Design Mode.** A picked element comes with its selector, text, HTML, the app's address of the
 page, the components that render it (React's fiber with `_debugSource`, which development builds
@@ -1353,9 +1368,17 @@ and line are left out where the build has none), its box (size, position, the wi
 nine computed styles (colour, background, font size and weight, padding, margin, border radius,
 display, gap). `src/design-pick.ts` holds the limits of every field: the proxy writes them into the
 script, which cuts what it posts, and the panel cuts again with `parsePicked`, since the page is not
-trusted. The panel numbers the picks and sends their selectors and pages back; the script draws a
-numbered mark on each, follows it on every frame (scroll, resize, a re-rendered element found again
-by its selector) and hides the marks of another page of a single-page app until it returns. The
+trusted. A pick carries an id the script gave it, so its mark stays on the element clicked; clicking a
+marked element opens its note again rather than picking it twice. The panel numbers the picks and
+sends their ids, selectors and pages back; the script draws a numbered mark on each, follows it on
+every frame (scroll, resize) and hides the marks of another page of a single-page app until it
+returns. An element rendered anew, or a page loaded again, gets its mark back only when the
+selector names exactly one element: a mark on the wrong one would make the note describe it. A tap
+picks on a touch screen, where a plain block gets no click, and a drag still scrolls. Esc in the
+page closes the open note, then leaves Design Mode. Alt+D (the `design` shortcut) switches it, in
+the panel and, passed on by the script, inside the page; from there it only switches it off, since
+the page could send that message itself. Unsent picks and their notes are kept per task or run in
+`localStorage` (`web/src/lib/preview-state.ts`) and checked again with `parsePicked` when read. The
 note opens in a bubble beside the element, placed from the box the script reports for it, and in
 the list under the frame. `picksText` writes them for the agent: the page's data first called data,
 not instructions, the note as the change, the HTML in a fence longer than any run of backticks in
@@ -1365,11 +1388,16 @@ while there is no page, the app does not answer, the page came without the scrip
 reached through a public host. The panel frames
 the proxy with a sandbox without top navigation (the panel's CSP allows `frame-src` of
 `http://localhost:*` and `http://127.0.0.1:*` only), opens the first address a terminal printed that
-answers and tries a page that does not answer again every few seconds. Without a page it offers to
-run the app: the worktree's `dev` script (else `start`, else its first command, or another from the
-Run menu) in a new terminal tab, after `<manager> install` in a tab of its own when the worktree has
+answers and tries a page that does not answer again every few seconds. The address bar follows the
+page unless the person is typing in it. A page that loads without the script makes the panel ask
+for the proxy again once; a new proxy (the old one closed after idling, or OLIMP restarted) takes
+the frame back to the page on show, and Reload does the same. Without a page it offers to
+run the app: the command this browser last started the project's app with, else a `dev`, `start`,
+`serve`, `preview` or `run` script or Make target, else its first command, or another from the Run
+menu, in a new terminal tab, after `<manager> install` in a tab of its own when the worktree has
 no `node_modules` and the project no setup scripts, and opens the first address that tab printed
-once it answers, or says the command ended or printed none in two minutes. It offers widths of a phone and a tablet.
+once it answers, or says the command ended or printed none in two minutes, with a button that
+shows the terminal. It offers widths of a phone and a tablet.
 
 Through `OLIMP_PUBLIC_HOST` the Preview cannot work: the API answers `409 preview.remote` for a
 `Host` that is not loopback, and even past that the proxy listens on `127.0.0.1` with an address

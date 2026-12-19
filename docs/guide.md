@@ -162,12 +162,15 @@ Polish, and works on a phone.
 The terminal panel opens and closes with Ctrl+` (⌘` on a Mac; change it in Settings →
 Shortcuts) or the Terminal button beside the tabs, and keeps its height, its active tab and whether
 it is open for each task. "Resume session" opens a tab with the agent's last Claude session on the
-account it ran on, and each address a terminal printed opens in the Preview. An empty Preview offers
-to run the project's `dev` script (else `start`) in a terminal and opens the first address it
-prints. Design mode, in the Preview's bar, turns a click on the page into a pick: the element gets a
-numbered mark and a note beside it, and the picks go to the reply of the task or the run with the
-page, the components and source lines a development build exposes, the element's size and main
-styles, and its HTML. It works with the panel opened on OLIMP's machine only.
+account it ran on, and each address a terminal printed opens in the Preview. Closing the last tab
+hides the panel. An empty Preview offers to run the command you last started the project's app with
+(else its `dev`, `start`, `serve` or `preview` script) in a terminal and opens the first address it
+prints. Design mode, in the Preview's bar or with Alt+D, turns a click or a tap on the page into a
+pick: the element gets a numbered mark and a note beside it (Ctrl+Enter or Esc closes it, a click
+on the mark opens it again), and the picks go to the reply of the task or the run with the page,
+the components and source lines a development build exposes, the element's size and main styles,
+and its HTML. Unsent notes survive a reload of the panel. It works with the panel opened on OLIMP's
+machine only.
 
 The general settings: appearance, browser notifications when a job finishes while the
 tab is in the background, the keyboard shortcuts, resources (the machine's CPU, memory and load

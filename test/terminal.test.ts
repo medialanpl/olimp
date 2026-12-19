@@ -85,7 +85,7 @@ test("a worktree's package scripts run with its package manager, beside Makefile
             ["make up", "Makefile"],
         ],
     );
-    assert.equal(found.install, "pnpm install");
+    assert.equal(found.install, "pnpm install --frozen-lockfile");
     // The project's setup scripts install it already.
     assert.equal(projectCommands(dir, true).install, null);
     assert.deepEqual(packageScripts({ scripts: { a: 1 } }, "npm"), []);

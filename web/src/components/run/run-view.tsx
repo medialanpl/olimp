@@ -215,6 +215,8 @@ export function RunView({ id }: { id: string }) {
                         <PreviewPanel
                             owner={`/api/workflow-runs/${run.id}`}
                             ask={ask}
+                            project={run.repo}
+                            onShowTerminal={() => dock.update({ open: true })}
                             sendLabel={t("preview.toTask")}
                             onSend={(text) => {
                                 handToComposer(run.thread ?? run.id, text);
