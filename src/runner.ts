@@ -22,6 +22,7 @@ import {
     typedTitle,
     typeRequest,
 } from "./github.ts";
+import { headroom } from "./headroom.ts";
 import { HttpError } from "./http.ts";
 import { checkCancelled, claim, finalStatus, message, parked } from "./jobs.ts";
 import {
@@ -465,10 +466,17 @@ export interface Taken {
 export const waits = (taken: Taken[], job: Taken) =>
     taken.some((t) => t.thread === job.thread || ((t.alone || job.alone) && t.repo === job.repo));
 
-// Up to cfg.maxParallel jobs at once, oldest first, skipping the ones that wait.
-export function startWorker(store: Store, cfg: Config, intervalMs = 2000): () => void {
+// Up to cfg.maxParallel jobs at once, oldest first, skipping the ones that wait. Beside running jobs
+// another starts only while memory allows: an agent's builds and dev servers take gigabytes.
+export function startWorker(
+    store: Store,
+    cfg: Config,
+    intervalMs = 2000,
+    free = headroom,
+): () => void {
     const taken = new Map<string, Taken>();
     let busy = false;
+    let short = false;
     const timer = setInterval(async () => {
         if (busy || paused) return;
         // Set before the first await, so the next tick cannot take the same job meanwhile.
@@ -476,6 +484,18 @@ export function startWorker(store: Store, cfg: Config, intervalMs = 2000): () =>
         const waiting: string[] = [];
         try {
             while (taken.size < cfg.maxParallel && !paused) {
+                if (taken.size > 0) {
+                    const left = await free();
+                    if (left < cfg.minFreeBytes) {
+                        if (!short)
+                            console.warn(
+                                `memory: ${Math.round(left / 2 ** 20)} MB free, below OLIMP_MIN_FREE_MB: the queue waits for running jobs`,
+                            );
+                        short = true;
+                        return;
+                    }
+                }
+                short = false;
                 const jobs = [...taken.values()];
                 const job = await store.nextJob({
                     ids: [...taken.keys(), ...waiting],

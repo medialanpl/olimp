@@ -71,6 +71,10 @@ that installed it, so the agents' CLIs are found; install again after moving the
 changing Node; installing from another clone moves the `olimp` link there.
 `olimp deploy`, like the update in the panel, asks the running OLIMP to update itself (with accounts
 it needs an admin's `OLIMP_TOKEN`); it exits and lets the service start the new version.
+`install` also enables `olimp-watchdog.timer`: every minute it asks the active service's `/health`,
+and after 3 checks in a row without an answer within 10 seconds it restarts the service, which
+stops every process the agents started. A service still starting (installing, building) is not
+checked.
 
 ### Working on OLIMP
 
@@ -1132,6 +1136,8 @@ claude mcp add olimp -e OLIMP_TOKEN=olimp_… -- pnpm --dir /path/to/olimp mcp  
 | `OLIMP_JUNIE`, `OLIMP_OPENCODE`, `OLIMP_CURSOR`, `OLIMP_PI`, `OLIMP_COPILOT` | `junie`, `opencode`, `cursor-agent`, `pi`, `copilot` | binaries of the optional agents (run without a sandbox) |
 | `OLIMP_TASK_TIMEOUT_MIN` | `30` | agent time limit per task and per agent step of a workflow |
 | `OLIMP_MAX_PARALLEL` | `1` | tasks and workflow runs that work at once; a folder without git takes one at a time |
+| `OLIMP_IDLE_TIMEOUT_MIN` | `30` | an agent with no output this long is stopped, e.g. one waiting on a hung command |
+| `OLIMP_MIN_FREE_MB` | `2048` | beside running jobs another starts only with this much memory free: the system's, or less when OLIMP's cgroup has a limit (files in a tmpfs `/tmp` count there) |
 | `OLIMP_AGENT_ENV` | none | comma-separated names of more variables passed to every agent (never `OLIMP_*`); see [Agent environment and commands](#agent-environment-and-commands) |
 | `OLIMP_LOCALE` | `en` | language of API messages the MCP server asks for (`en` or `pl`) |
 | `OLIMP_SKILLS_SEARCH_URL` | `https://skills.sh` | Directory whose `/api/search` the skill search queries |

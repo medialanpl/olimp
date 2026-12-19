@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkoutRefusal, unitFile } from "../src/service.ts";
+import { checkoutRefusal, unitFile, watchdogStep, watchdogUnits } from "../src/service.ts";
 
 test("the service unit starts OLIMP from its checkout with the shell's PATH and no secrets", () => {
     const unit = unitFile(
@@ -50,4 +50,29 @@ test("the service unit of the npm package starts its build without pnpm", () => 
         lines.includes('ExecStart="/opt/node/bin/node" --env-file-if-exists=.env src/main.js'),
     );
     assert.ok(!lines.some((line) => line.startsWith("ExecStartPre")));
+});
+
+test("the watchdog restarts after three failed checks in a row and starts counting again", () => {
+    let failures = 0;
+    const restarts = [1, 2, 3, 4].map(() => {
+        const step = watchdogStep(failures, false);
+        failures = step.failures;
+        return step.restart;
+    });
+    assert.deepEqual(restarts, [false, false, true, false]);
+    assert.deepEqual(watchdogStep(2, true), { failures: 0, restart: false });
+});
+
+test("the watchdog's timer runs the CLI's check every minute", () => {
+    const units = watchdogUnits(
+        "/opt/node",
+        { PATH: "/bin", OLIMP_PORT: "4851" },
+        "/srv/olimp",
+        "/srv/olimp/src/cli.ts",
+    );
+    assert.ok(
+        units.service.includes('ExecStart="/opt/node" "/srv/olimp/src/cli.ts" service watchdog'),
+    );
+    assert.ok(units.service.includes('Environment="OLIMP_PORT=4851"'));
+    assert.ok(units.timer.includes("OnUnitActiveSec=1min"));
 });

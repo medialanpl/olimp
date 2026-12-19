@@ -855,7 +855,10 @@ files stay, and git refuses to overwrite one (`repo.pullFailed`).
 The worker takes the oldest queued jobs of both kinds, tasks and workflow runs, up to the
 parallel limit (`OLIMP_MAX_PARALLEL` or the panel's Resources, 1 by default). A job waits, and a
 younger one goes ahead, while its folder without git is busy or an earlier task of its thread is
-still at work. Jobs of one repository share its clone, so fetching and adding or removing
+still at work. Beside running jobs another starts only while `OLIMP_MIN_FREE_MB` (2048) is free
+(`src/headroom.ts`): the system's available memory, or less when OLIMP's cgroup or one above it
+has a `memory.high` or `memory.max`; there page cache does not count as used, files in a tmpfs
+`/tmp` do. With nothing running the oldest job starts anyway. Jobs of one repository share its clone, so fetching and adding or removing
 worktrees there (and checking a skills clone out) go one after another; the agents themselves run
 side by side in their own worktrees.
 
@@ -1013,6 +1016,22 @@ checks the signal before the worktree, between workflow steps and before the com
 pushed after a cancel; the worktree is kept or removed as after any job and the task or run, and its running step, end
 `cancelled` with `error` `cancelled by <account>` (or `cancelled` without accounts). A job that has
 finished is `409 task.notCancellable` or `run.notCancellable`.
+
+## What agents leave behind
+
+Every process `stream()` (`src/proc.ts`) starts, an agent, a workflow check or an automation's
+condition, gets `OLIMP_JOB=<OLIMP's pid>-<random>` and a `TMPDIR` (also `TMP`, `TEMP`) of its own
+in `OLIMP_HOME/tmp`, on disk: `/tmp` may be a tmpfs, whose files hold the memory of the cgroup that
+wrote them. Its children inherit both, also those that leave its process group: Claude's Bash tool
+starts each command in a session of its own, so a `next dev` or `tsc` it started outlived the
+group's kill. When the process ends, however it ends, every process of the user whose
+`/proc/<pid>/environ` holds its tag gets SIGTERM, then SIGKILL after 5 seconds, and its `TMPDIR` is
+removed. At startup OLIMP empties `OLIMP_HOME/tmp` and stops the tagged processes whose OLIMP's pid
+is no longer running, so a second OLIMP of the same user (`pnpm dev` beside the service) keeps its
+own. Without `/proc` (macOS) nothing is found. An agent with no output for
+`OLIMP_IDLE_TIMEOUT_MIN` (30) is stopped like one that timed out. `run()`, OLIMP's own git and gh,
+runs in a process group of its own with `GIT_TERMINAL_PROMPT=0` and a limit (10 minutes unless the
+caller gives one) that kills the group, the credential helper too.
 
 ## Task threads
 

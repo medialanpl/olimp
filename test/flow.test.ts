@@ -22,7 +22,7 @@ import { pollIssues } from "../src/issues.ts";
 import { cancelRunning, isActive } from "../src/jobs.ts";
 import { stepOf } from "../src/memory.ts";
 import { outputsDir } from "../src/outputs.ts";
-import { must, run } from "../src/proc.ts";
+import { JOB_VAR, must, run } from "../src/proc.ts";
 import { noSettings, setSecret } from "../src/project.ts";
 import { isPushRejected } from "../src/push-rejected.ts";
 import { pollReviews } from "../src/reviews.ts";
@@ -97,7 +97,11 @@ let n = 0;
 async function setup(agent: string, codex = "true") {
     const home = join(root, `home-${n++}`);
     const cfg = {
-        ...loadConfig({ OLIMP_HOME: home, HOME: join(home, "agent-home") }),
+        ...loadConfig({
+            OLIMP_HOME: home,
+            HOME: join(home, "agent-home"),
+            OLIMP_MIN_FREE_MB: "0",
+        }),
         gh,
         claude: script(root, `claude-${n}`, agent),
         codex: script(root, `codex-${n}`, `${codexCall}\n${codex}`),
@@ -2966,7 +2970,8 @@ test("a claude step sees only the allowed environment, its integrations' variabl
             "GIT_AUTHOR_NAME",
         ])
             assert.ok(!names.includes(name), `${name} reached the agent`);
-        assert.ok(!names.some((name) => name.startsWith("OLIMP_")), `${names}`);
+        // The job's tag, which finds what the agent left running, is the only one.
+        assert.ok(!names.some((name) => name.startsWith("OLIMP_") && name !== JOB_VAR), `${names}`);
     });
 });
 

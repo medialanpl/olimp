@@ -5,7 +5,7 @@ import { dirname, join, sep } from "node:path";
 import { AGENT_SPECS, AGENTS, type AgentName } from "./agents.ts";
 import { type Config, resolveBin } from "./config.ts";
 import { runningJobs } from "./jobs.ts";
-import { must, run } from "./proc.ts";
+import { LONG_MS, must, run } from "./proc.ts";
 import { pauseWorker } from "./runner.ts";
 import { agentLogins } from "./users.ts";
 
@@ -302,8 +302,8 @@ export async function update(cfg: Config): Promise<UpdateRefusal | undefined> {
                 "origin",
                 current?.branch ?? "main",
             ]);
-            await must(pnpm, ["install", "--frozen-lockfile"], { cwd: ROOT });
-            await must(pnpm, ["build"], { cwd: ROOT });
+            await must(pnpm, ["install", "--frozen-lockfile"], { cwd: ROOT, timeoutMs: LONG_MS });
+            await must(pnpm, ["build"], { cwd: ROOT, timeoutMs: LONG_MS });
         }
     } catch (error) {
         pauseWorker(false);

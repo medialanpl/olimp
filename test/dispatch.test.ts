@@ -60,7 +60,7 @@ let n = 0;
 async function setup() {
     const home = join(root, `home-${n++}`);
     const base = {
-        ...loadConfig({ OLIMP_HOME: home }),
+        ...loadConfig({ OLIMP_HOME: home, OLIMP_MIN_FREE_MB: "0" }),
         gh,
         claude: script(root, `claude-${n}`, agent),
     };

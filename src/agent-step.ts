@@ -430,6 +430,7 @@ export async function runAgent(
             agent = await stream(runner.bin, call.args, {
                 cwd: tree,
                 timeoutMs: cfg.taskTimeoutMs,
+                idleMs: cfg.idleTimeoutMs,
                 signal,
                 env: agentVars,
                 input: call.input,
@@ -473,14 +474,16 @@ export async function runAgent(
                 ? String(signal.reason ?? "cancelled")
                 : agent.stopped === "timeout"
                   ? `agent timed out after ${Math.round(cfg.taskTimeoutMs / 60_000)} min`
-                  : ok
-                    ? null
-                    : (accountFailure(cliErrors(reader, agent)) ??
-                      (reader.failed
-                          ? "the agent reported a failure"
-                          : !answered
-                            ? `agent ended (code ${agent.code}) before it answered`
-                            : `agent exited with code ${agent.code}`));
+                  : agent.stopped === "idle"
+                    ? `agent stopped after ${Math.round(cfg.idleTimeoutMs / 60_000)} min without output`
+                    : ok
+                      ? null
+                      : (accountFailure(cliErrors(reader, agent)) ??
+                        (reader.failed
+                            ? "the agent reported a failure"
+                            : !answered
+                              ? `agent ended (code ${agent.code}) before it answered`
+                              : `agent exited with code ${agent.code}`));
         if (error) events.write({ type: "error", summary: error });
         return {
             ok,
