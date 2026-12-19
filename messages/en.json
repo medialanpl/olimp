@@ -223,7 +223,8 @@
         "routeNotFound": "Nothing said in this workspace's chat has the id {route}.",
         "routeNotMovable": "Only a request that started a task the workspace still follows can be moved.",
         "invalidMove": "Expected goal (an open goal's id, or null for no goal) or newGoal true.",
-        "invalidAccess": "access: expected write or read."
+        "invalidAccess": "access: expected write or read.",
+        "invalidSeen": "seq: expected the seq of a message, a whole number from 0; goal: the id of one of the workspace's goals, or null for its own chat."
     },
     "goal": {
         "notFound": "Goal {goal} does not exist in this workspace.",
@@ -2962,7 +2963,8 @@
                     "automation": "Turning an automation on",
                     "goal": {
                         "done": "Marking a goal done",
-                        "closed": "Closing a goal"
+                        "closed": "Closing a goal",
+                        "paused": "Pausing a goal"
                     },
                     "move": "Moving a task"
                 },
@@ -2971,7 +2973,8 @@
                     "automation": "Approve and turn on",
                     "goal": {
                         "done": "Mark done",
-                        "closed": "Close goal"
+                        "closed": "Close goal",
+                        "paused": "Pause goal"
                     },
                     "move": "Move"
                 },
@@ -2991,7 +2994,8 @@
                 "to": "To",
                 "proposed": "Proposed",
                 "reject": "Reject",
-                "dismiss": "Set aside"
+                "dismiss": "Set aside",
+                "pauseNote": "Pausing turns the goal's automations off; its chat takes no messages until it is open again."
             },
             "question": {
                 "title": "Question",
@@ -3169,7 +3173,10 @@
                 "cadenceHint": "A scheduled check calls the model only when something new waits for you.",
                 "agent": "Agent and model",
                 "agentOnly": "A manager runs on {agent} for now: only it can be held to OLIMP's tools.",
-                "gone": "No longer in OLIMP"
+                "gone": "No longer in OLIMP",
+                "branchOf": "Base branch of {repo}",
+                "addRepo": "Add one in the settings.",
+                "projectsBranchHint": "With write access the manager may start and continue tasks; read-only lets it look and propose. The branch is the project's base: new tasks start from it and their pull requests go to it."
             },
             "settings": {
                 "nav": "Workspace settings",
@@ -3197,6 +3204,104 @@
                 "delete": "Delete goal",
                 "deleteHint": "Its chat, cards, questions and memory go with it; its tasks stay in the workspace under no goal.",
                 "deleteQuestion": "Delete {title} with its chat?"
+            },
+            "setup": {
+                "steps": "Setup steps",
+                "step": {
+                    "agent": "Agent",
+                    "projects": "Projects",
+                    "space": "Workspace"
+                },
+                "title": {
+                    "agent": "The agent that looks after the workspace",
+                    "projects": "The projects it looks after",
+                    "space": "The workspace and its first goal",
+                    "done": "Your workspace is ready"
+                },
+                "login": {
+                    "yes": "Signed in with your login.",
+                    "no": "Not signed in yet: connect it, or the workspace's turns will fail.",
+                    "unknown": "OLIMP cannot tell whether the login works.",
+                    "missing": "Its command line tool is not installed on this machine."
+                },
+                "loginBadge": {
+                    "yes": "Signed in",
+                    "no": "Not signed in",
+                    "unknown": "Unknown",
+                    "missing": "Not installed"
+                },
+                "agentHint": "The manager works only through OLIMP's tools: it starts tasks, proposes merges and asks you. Its tasks run on each project's own agent.",
+                "next": "Next",
+                "back": "Back",
+                "pickProject": "Pick at least one project.",
+                "nameFrom": {
+                    "repository": "Suggested from the repository.",
+                    "owner": "Suggested from the repositories' owner.",
+                    "ownerOfMost": "Suggested from the owner of most of them.",
+                    "first": "Suggested from the first repository."
+                },
+                "goal": "First goal",
+                "goalPlaceholder": "For example: ship the new checkout, reviewed and merged",
+                "goalHint": "Optional. It becomes the first goal, and what you wrote its first message, so the manager starts on it at once.",
+                "ready": "The workspace {name} is ready. Say what you need in it, and its goals come from that.",
+                "readyGoal": "The workspace {name} is ready, and its first goal has its own chat where the manager is starting.",
+                "openGoal": "Open the goal",
+                "openSpace": "Open the workspace"
+            },
+            "firstRun": {
+                "title": "Nothing here yet",
+                "say": "Say what you want done in {repo}: OLIMP makes a workspace for it and its manager takes it from there.",
+                "noRepo": "Add a project first: a workspace looks after the repositories you give it.",
+                "addRepo": "Add a project",
+                "steps": "Set up a workspace step by step"
+            },
+            "phone": {
+                "tabs": "Workspace views",
+                "spaces": "Workspaces",
+                "goals": "{count, plural, =0 {No goals} one {# goal} other {# goals}}"
+            },
+            "forYou": {
+                "nav": "For you",
+                "title": "For you",
+                "description": "What waits for you in every workspace: cards to decide, questions to answer, routines that failed and chats with news.",
+                "count": "{count, plural, one {# thing waits for you in your workspaces} other {# things wait for you in your workspaces}}",
+                "decide": "To decide",
+                "failing": "Routines that failed",
+                "unread": "New in the chats",
+                "notice": "Something changed in this chat.",
+                "calm": "Nothing waits for you",
+                "calmHint": "Cards, questions and failed routines from every workspace show up here."
+            },
+            "routines": {
+                "nav": "Routines",
+                "open": "Open",
+                "asideHint": "The automations of this workspace's projects, by the goals they serve.",
+                "count": "{count, plural, =0 {No routines} one {# routine} other {# routines}}",
+                "title": "Routines",
+                "description": "The automations of {name}'s projects, by the goals they serve: how the latest run went and what the week cost.",
+                "toggle": "Turn {name} on or off",
+                "next": "Next {when}",
+                "resting": "Its goal rests: resuming the goal turns it back on.",
+                "state": {
+                    "off": "Off",
+                    "never": "Never ran",
+                    "running": "Running",
+                    "done": "Done",
+                    "failed": "Failed",
+                    "cancelled": "Cancelled"
+                },
+                "week": "{runs, plural, =0 {No runs this week} one {# run this week} other {# runs this week}} · {cost}",
+                "weekCost": "Runs and cost over the last 7 days",
+                "runNow": "Run now",
+                "goalOf": "Goal of {name}",
+                "noGoal": "Under no goal",
+                "add": "Add to a goal",
+                "none": "Under no goal",
+                "noneHint": "Add a routine to a goal and it pauses and resumes with it.",
+                "summary": "{failing, plural, =0 {No routine is failing.} one {# routine is failing.} other {# routines are failing.}} Last 7 days: {runs, plural, one {# run} other {# runs}}, {failed, plural, one {# failed} other {# failed}}, {cost}.",
+                "empty": "No routines yet",
+                "emptyHint": "Automations of this workspace's projects show up here, by the goals they serve.",
+                "newIn": "New automation in {repo}"
             }
         }
     }

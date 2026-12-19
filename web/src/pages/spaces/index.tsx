@@ -11,10 +11,10 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 import { agentLabel } from "@/components/agent-mark";
-import { EmptyState } from "@/components/empty-state";
-import { ErrorState, FormError, PageHeader } from "@/components/page";
+import { ErrorState, FormError, Loading, PageHeader } from "@/components/page";
 import { PageHeaderSkeleton, TableSkeleton } from "@/components/skeletons";
 import { SpaceStateText, useCadenceLabel } from "@/components/spaces/labels";
+import { PhoneSpaceList, PhoneSpaceListSkeleton, usePhone } from "@/components/spaces/phone";
 import { openSay } from "@/components/spaces/say";
 import { ColumnHead, useTableLabels } from "@/components/table-labels";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -31,7 +31,10 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { lastRepo } from "@/lib/nav";
+import { useRepos } from "@/lib/queries";
 import { useDeleteSpace, useSpaces } from "@/lib/space-queries";
 import { byCreation, NEW_SPACE, spacePath, spaceSettingsPath, waitingOf } from "@/lib/spaces";
 import type { SpaceView } from "@/lib/types";
@@ -160,13 +163,65 @@ function columns(onDelete: (s: SpaceView) => void): DataTableColumnDef<SpaceView
     ];
 }
 
-// The workspaces of the account in one table, each row to its page.
+// The first run, as in Cezar: with no workspace yet, one sentence and "Say something", which
+// makes the workspace for the project; the setup step by step is one link away.
+function FirstRun() {
+    const t = useTranslations("web");
+    const repos = useRepos();
+    const repo = repos.data?.find((r) => r.id === lastRepo())?.id ?? repos.data?.[0]?.id ?? null;
+    return (
+        <div className="flex min-h-[60dvh] items-center justify-center">
+            <div className="flex max-w-md flex-col items-center gap-3 text-center">
+                <span className="flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+                    <BoxesIcon className="size-6" aria-hidden />
+                </span>
+                <h1 className="text-xl font-semibold">{t("spaces.firstRun.title")}</h1>
+                {repos.isPending ? (
+                    <Loading className="w-full space-y-2">
+                        <Skeleton className="mx-auto h-4 w-72 max-w-full" />
+                        <Skeleton className="mx-auto h-4 w-56 max-w-full" />
+                    </Loading>
+                ) : (
+                    <p className="text-muted-foreground">
+                        {repo ? t("spaces.firstRun.say", { repo }) : t("spaces.firstRun.noRepo")}
+                    </p>
+                )}
+                {repo ? (
+                    <Button size="lg" className="mt-1 w-56" onClick={() => openSay()}>
+                        <MessageSquarePlusIcon />
+                        {t("spaces.say.title")}
+                    </Button>
+                ) : (
+                    repos.data && (
+                        <Button asChild size="lg" className="mt-1">
+                            <Link to="/settings/general/projects">
+                                <PlusIcon />
+                                {t("spaces.firstRun.addRepo")}
+                            </Link>
+                        </Button>
+                    )
+                )}
+                <Link
+                    to={NEW_SPACE}
+                    className="text-sm text-muted-foreground underline decoration-foreground/30 underline-offset-4 hover:text-foreground"
+                >
+                    {t("spaces.firstRun.steps")}
+                </Link>
+            </div>
+        </div>
+    );
+}
+
+// The workspaces of the account in one table, each row to its page; on a phone, a list. With
+// none yet, the first run.
 export function SpacesPage() {
     const t = useTranslations("web");
     const tableLabels = useTableLabels();
     const spaces = useSpaces();
     const remove = useDeleteSpace();
+    const phone = usePhone();
     const [deleting, setDeleting] = useState<SpaceView | null>(null);
+    if (spaces.isSuccess && !spaces.data.length) return <FirstRun />;
     return (
         <>
             {spaces.isPending ? (
@@ -186,14 +241,22 @@ export function SpacesPage() {
                 />
             )}
             <div className="space-y-4">
-                <Alert variant="info">
-                    <AlertDescription>{t("spaces.all.hint")}</AlertDescription>
-                </Alert>
+                {!phone && (
+                    <Alert variant="info">
+                        <AlertDescription>{t("spaces.all.hint")}</AlertDescription>
+                    </Alert>
+                )}
                 {spaces.isError ? (
                     <ErrorState error={spaces.error} onRetry={() => void spaces.refetch()} />
+                ) : phone ? (
+                    spaces.isPending ? (
+                        <PhoneSpaceListSkeleton />
+                    ) : (
+                        <PhoneSpaceList spaces={spaces.data} />
+                    )
                 ) : spaces.isPending ? (
                     <TableSkeleton columns={6} className="rounded-xl bg-card" />
-                ) : spaces.data.length ? (
+                ) : (
                     <DataTable
                         columns={columns(setDeleting)}
                         data={byCreation(spaces.data)}
@@ -210,23 +273,6 @@ export function SpacesPage() {
                         getRowHref={(s) => spacePath(s.id)}
                         initialColumnVisibility={{ search: false }}
                     />
-                ) : (
-                    <EmptyState
-                        icon={<BoxesIcon />}
-                        title={t("spaces.none")}
-                        description={t("spaces.noneHint")}
-                    >
-                        <Button onClick={() => openSay()}>
-                            <MessageSquarePlusIcon />
-                            {t("spaces.say.title")}
-                        </Button>
-                        <Button asChild variant="outline">
-                            <Link to={NEW_SPACE}>
-                                <PlusIcon />
-                                {t("spaces.new")}
-                            </Link>
-                        </Button>
-                    </EmptyState>
                 )}
             </div>
             <Dialog

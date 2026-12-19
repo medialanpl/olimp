@@ -668,6 +668,27 @@ export const MIGRATIONS: Migration[] = [
             "ALTER TABLE space_cards ADD COLUMN task TEXT;\n" +
             "ALTER TABLE space_cards ADD COLUMN to_goal TEXT;",
     },
+    // What each account saw of a workspace, as in Cezar's `seenAt`: the latest message it read
+    // in each chat (`goal` '' for the workspace's own) and, on that own row, when it last opened
+    // the workspace (`user_id` '' while OLIMP has no accounts). The routines read the jobs of an
+    // automation, the latest first.
+    {
+        version: 38,
+        sql:
+            "CREATE TABLE space_seen (user_id TEXT NOT NULL, space TEXT NOT NULL, " +
+            "goal TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0, visited_at TEXT, " +
+            "updated_at TEXT NOT NULL, PRIMARY KEY (user_id, space, goal));\n" +
+            "CREATE INDEX tasks_automation ON tasks (automation, created_at) " +
+            "WHERE automation IS NOT NULL;\n" +
+            "CREATE INDEX workflow_runs_automation ON workflow_runs (automation, created_at) " +
+            "WHERE automation IS NOT NULL;\n" +
+            // What was read was kept per browser until now: the owner starts with every chat read,
+            // so an upgrade does not turn them all unread at once.
+            "INSERT INTO space_seen (user_id, space, goal, seq, updated_at) " +
+            "SELECT COALESCE(s.author, ''), m.space, COALESCE(m.goal, ''), MAX(m.seq), " +
+            "strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM space_messages m " +
+            "JOIN spaces s ON s.id = m.space GROUP BY m.space, m.goal;",
+    },
 ];
 
 type Row = Record<string, string | number | null>;

@@ -22,11 +22,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useFormat } from "@/lib/format";
-import { markSeen, useChatActions, type useSpaceChat, useUpdateSpace } from "@/lib/space-queries";
+import {
+    useChatActions,
+    useMarkSeen,
+    type useSpaceChat,
+    useUpdateSpace,
+} from "@/lib/space-queries";
 import {
     type ChatEntry,
     chatEntries,
-    chatKey,
     MANAGER_AGENTS,
     routesByMessage,
     waitingIn,
@@ -126,17 +130,17 @@ export function ChatView({
     );
     const waiting = waitingIn(entries);
     const newest = latest?.messages.at(-1)?.seq ?? 0;
-    const seenKey = chatKey(space, goal);
+    const markSeen = useMarkSeen(space, goal);
 
     // What the person has seen, while the tab is in view.
     useEffect(() => {
         const see = () => {
-            if (newest && document.visibilityState === "visible") markSeen(seenKey, newest);
+            if (newest && document.visibilityState === "visible") markSeen(newest);
         };
         see();
         document.addEventListener("visibilitychange", see);
         return () => document.removeEventListener("visibilitychange", see);
-    }, [seenKey, newest]);
+    }, [markSeen, newest]);
 
     // New entries keep the reader at the end, unless they scrolled up; older ones keep their place.
     // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the chat grows or a turn starts.

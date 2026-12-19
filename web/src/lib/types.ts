@@ -17,9 +17,11 @@ export type {
     GoalAutomationView,
     GoalDetail,
     GoalView,
+    RoutineView,
     SpaceDetail,
     SpaceView,
     TrackedTask,
+    WaitingView,
 } from "../../../src/api/spaces.ts";
 export type { BusEvent, SpaceChange } from "../../../src/bus.ts";
 export type {

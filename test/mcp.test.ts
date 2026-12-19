@@ -24,6 +24,10 @@ const replies: Record<string, { status: number; body: string }> = {
     "POST /api/repos": { status: 201, body: '{"repo":"acme/demo"}' },
     "POST /api/spaces/say": { status: 201, body: '{"created":true}' },
     "POST /api/spaces/0123456789ab/messages": { status: 201, body: '{"routes":[]}' },
+    "GET /api/spaces/waiting": { status: 200, body: '{"items":[],"unread":[],"failing":[]}' },
+    "GET /api/spaces/0123456789ab/routines": { status: 200, body: "[]" },
+    "POST /api/spaces/0123456789ab/seen": { status: 200, body: '{"goal":"cccccccccccc","seq":7}' },
+    "POST /api/spaces/0123456789ab/visit": { status: 200, body: '{"previous":null}' },
     "POST /api/spaces/0123456789ab/routes/cccccccccccc/move": {
         status: 200,
         body: '{"moved":true}',
@@ -664,6 +668,7 @@ test("every API capability has a tool", async () => {
         "olimp_list_secrets",
         "olimp_list_skill_sources",
         "olimp_list_skills",
+        "olimp_list_space_routines",
         "olimp_list_spaces",
         "olimp_list_subtasks",
         "olimp_list_task_commits",
@@ -673,6 +678,7 @@ test("every API capability has a tool", async () => {
         "olimp_list_tokens",
         "olimp_list_unwoven_notes",
         "olimp_list_users",
+        "olimp_list_waiting",
         "olimp_list_webhooks",
         "olimp_list_workflow_run_folder",
         "olimp_list_workflow_runs",
@@ -680,6 +686,7 @@ test("every API capability has a tool", async () => {
         "olimp_list_worktrees",
         "olimp_mark_run_read",
         "olimp_mark_run_unread",
+        "olimp_mark_space_seen",
         "olimp_mark_task_read",
         "olimp_mark_task_unread",
         "olimp_merge_pull_request",
@@ -743,6 +750,7 @@ test("every API capability has a tool", async () => {
         "olimp_update_webhook",
         "olimp_update_workflow",
         "olimp_upload_file",
+        "olimp_visit_space",
         "olimp_watch_events",
         "olimp_whoami",
     ]);
@@ -829,6 +837,22 @@ const task = "0123456789ab";
 const run = "cccccccccccc";
 
 const toolCalls: [string, Record<string, unknown>, string, string, unknown][] = [
+    ["olimp_list_waiting", {}, "GET", "/api/spaces/waiting", undefined],
+    [
+        "olimp_list_space_routines",
+        { space: task },
+        "GET",
+        `/api/spaces/${task}/routines`,
+        undefined,
+    ],
+    [
+        "olimp_mark_space_seen",
+        { space: task, goal: run, seq: 7 },
+        "POST",
+        `/api/spaces/${task}/seen`,
+        { goal: run, seq: 7 },
+    ],
+    ["olimp_visit_space", { space: task }, "POST", `/api/spaces/${task}/visit`, {}],
     [
         "olimp_say",
         { text: "Bump vite", repo: "demo" },

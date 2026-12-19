@@ -223,7 +223,8 @@
         "routeNotFound": "W czacie tej przestrzeni nie ma niczego o id {route}.",
         "routeNotMovable": "Przenieść można tylko prośbę, która zaczęła zadanie śledzone wciąż przez przestrzeń.",
         "invalidMove": "Oczekiwano goal (id otwartego celu albo null dla zadania bez celu) albo newGoal true.",
-        "invalidAccess": "access: oczekiwano write albo read."
+        "invalidAccess": "access: oczekiwano write albo read.",
+        "invalidSeen": "seq: oczekiwano seq wiadomości, liczby całkowitej od 0; goal: id jednego z celów przestrzeni albo null dla jej własnego czatu."
     },
     "goal": {
         "notFound": "Cel {goal} nie istnieje w tej przestrzeni roboczej.",
@@ -2962,7 +2963,8 @@
                     "automation": "Włączenie automatyzacji",
                     "goal": {
                         "done": "Oznaczenie celu jako osiągniętego",
-                        "closed": "Zamknięcie celu"
+                        "closed": "Zamknięcie celu",
+                        "paused": "Wstrzymanie celu"
                     },
                     "move": "Przeniesienie zadania"
                 },
@@ -2971,7 +2973,8 @@
                     "automation": "Zatwierdź i włącz",
                     "goal": {
                         "done": "Oznacz jako osiągnięty",
-                        "closed": "Zamknij cel"
+                        "closed": "Zamknij cel",
+                        "paused": "Wstrzymaj cel"
                     },
                     "move": "Przenieś"
                 },
@@ -2991,7 +2994,8 @@
                 "to": "Dokąd",
                 "proposed": "Zaproponowano",
                 "reject": "Odrzuć",
-                "dismiss": "Odłóż"
+                "dismiss": "Odłóż",
+                "pauseNote": "Wstrzymanie wyłącza automatyzacje celu, a jego czat nie przyjmuje wiadomości, dopóki cel znów nie będzie otwarty."
             },
             "question": {
                 "title": "Pytanie",
@@ -3169,7 +3173,10 @@
                 "cadenceHint": "Zaplanowane sprawdzenie woła model tylko wtedy, gdy czeka na Ciebie coś nowego.",
                 "agent": "Agent i model",
                 "agentOnly": "Manager działa na razie na {agent}: tylko jego da się ograniczyć do narzędzi OLIMP.",
-                "gone": "Już nie ma go w OLIMP"
+                "gone": "Już nie ma go w OLIMP",
+                "branchOf": "Gałąź bazowa {repo}",
+                "addRepo": "Dodaj go w ustawieniach.",
+                "projectsBranchHint": "Z dostępem do zapisu manager może uruchamiać i kontynuować zadania; tylko do odczytu pozwala mu patrzeć i proponować. Gałąź to baza projektu: od niej startują nowe zadania i do niej idą ich pull requesty."
             },
             "settings": {
                 "nav": "Ustawienia przestrzeni",
@@ -3197,6 +3204,104 @@
                 "delete": "Usuń cel",
                 "deleteHint": "Razem z nim znikają jego czat, karty, pytania i pamięć; zadania zostają w przestrzeni, bez celu.",
                 "deleteQuestion": "Usunąć {title} razem z czatem?"
+            },
+            "setup": {
+                "steps": "Kroki konfiguracji",
+                "step": {
+                    "agent": "Agent",
+                    "projects": "Projekty",
+                    "space": "Przestrzeń"
+                },
+                "title": {
+                    "agent": "Agent, który opiekuje się przestrzenią",
+                    "projects": "Projekty, którymi się opiekuje",
+                    "space": "Przestrzeń i jej pierwszy cel",
+                    "done": "Przestrzeń jest gotowa"
+                },
+                "login": {
+                    "yes": "Zalogowany Twoim kontem.",
+                    "no": "Jeszcze niezalogowany: połącz go, inaczej tury przestrzeni się nie udadzą.",
+                    "unknown": "OLIMP nie potrafi sprawdzić, czy logowanie działa.",
+                    "missing": "Jego narzędzie wiersza poleceń nie jest zainstalowane na tej maszynie."
+                },
+                "loginBadge": {
+                    "yes": "Zalogowany",
+                    "no": "Niezalogowany",
+                    "unknown": "Nieznany",
+                    "missing": "Niezainstalowany"
+                },
+                "agentHint": "Manager działa tylko przez narzędzia OLIMP-a: uruchamia zadania, proponuje scalenia i pyta Ciebie. Jego zadania działają na agencie każdego projektu.",
+                "next": "Dalej",
+                "back": "Wstecz",
+                "pickProject": "Wybierz co najmniej jeden projekt.",
+                "nameFrom": {
+                    "repository": "Propozycja z nazwy repozytorium.",
+                    "owner": "Propozycja z nazwy właściciela repozytoriów.",
+                    "ownerOfMost": "Propozycja z nazwy właściciela większości z nich.",
+                    "first": "Propozycja z pierwszego repozytorium."
+                },
+                "goal": "Pierwszy cel",
+                "goalPlaceholder": "Na przykład: wdrożyć nowy koszyk, przejrzany i scalony",
+                "goalHint": "Opcjonalnie. Zostanie pierwszym celem, a to, co napiszesz, jego pierwszą wiadomością, więc manager od razu zacznie nad nim pracę.",
+                "ready": "Przestrzeń {name} jest gotowa. Powiedz w niej, czego potrzebujesz, a z tego powstaną jej cele.",
+                "readyGoal": "Przestrzeń {name} jest gotowa, a jej pierwszy cel ma własny czat, w którym manager zaczyna pracę.",
+                "openGoal": "Otwórz cel",
+                "openSpace": "Otwórz przestrzeń"
+            },
+            "firstRun": {
+                "title": "Jeszcze nic tu nie ma",
+                "say": "Powiedz, co ma być zrobione w {repo}: OLIMP założy dla tego przestrzeń, a jej manager zajmie się resztą.",
+                "noRepo": "Najpierw dodaj projekt: przestrzeń opiekuje się repozytoriami, które jej dasz.",
+                "addRepo": "Dodaj projekt",
+                "steps": "Skonfiguruj przestrzeń krok po kroku"
+            },
+            "phone": {
+                "tabs": "Widoki przestrzeni",
+                "spaces": "Przestrzenie",
+                "goals": "{count, plural, =0 {Brak celów} one {# cel} few {# cele} many {# celów} other {# celu}}"
+            },
+            "forYou": {
+                "nav": "Dla Ciebie",
+                "title": "Dla Ciebie",
+                "description": "Co czeka na Ciebie we wszystkich przestrzeniach: karty do decyzji, pytania do odpowiedzi, rutyny, które się nie udały, i czaty z nowościami.",
+                "count": "{count, plural, one {# rzecz czeka na Ciebie w przestrzeniach} few {# rzeczy czekają na Ciebie w przestrzeniach} many {# rzeczy czeka na Ciebie w przestrzeniach} other {# rzeczy czeka na Ciebie w przestrzeniach}}",
+                "decide": "Do decyzji",
+                "failing": "Rutyny, które się nie udały",
+                "unread": "Nowe w czatach",
+                "notice": "W tym czacie coś się zmieniło.",
+                "calm": "Nic na Ciebie nie czeka",
+                "calmHint": "Tu pojawią się karty, pytania i nieudane rutyny ze wszystkich przestrzeni."
+            },
+            "routines": {
+                "nav": "Rutyny",
+                "open": "Otwórz",
+                "asideHint": "Automatyzacje projektów tej przestrzeni, według celów, którym służą.",
+                "count": "{count, plural, =0 {Brak rutyn} one {# rutyna} few {# rutyny} many {# rutyn} other {# rutyny}}",
+                "title": "Rutyny",
+                "description": "Automatyzacje projektów przestrzeni {name}, według celów, którym służą: jak poszło ostatnie uruchomienie i ile kosztował tydzień.",
+                "toggle": "Włącz albo wyłącz {name}",
+                "next": "Następne {when}",
+                "resting": "Jej cel odpoczywa: wznowienie celu włączy ją z powrotem.",
+                "state": {
+                    "off": "Wyłączona",
+                    "never": "Jeszcze nie działała",
+                    "running": "W toku",
+                    "done": "Udana",
+                    "failed": "Nieudana",
+                    "cancelled": "Anulowana"
+                },
+                "week": "{runs, plural, =0 {Bez uruchomień w tym tygodniu} one {# uruchomienie w tym tygodniu} few {# uruchomienia w tym tygodniu} many {# uruchomień w tym tygodniu} other {# uruchomienia w tym tygodniu}} · {cost}",
+                "weekCost": "Uruchomienia i koszt z ostatnich 7 dni",
+                "runNow": "Uruchom teraz",
+                "goalOf": "Cel rutyny {name}",
+                "noGoal": "Bez celu",
+                "add": "Dodaj do celu",
+                "none": "Bez celu",
+                "noneHint": "Rutyna dodana do celu wstrzymuje się i wznawia razem z nim.",
+                "summary": "{failing, plural, =0 {Żadna rutyna nie zawodzi.} one {# rutyna zawodzi.} few {# rutyny zawodzą.} many {# rutyn zawodzi.} other {# rutyny zawodzi.}} Ostatnie 7 dni: {runs, plural, one {# uruchomienie} few {# uruchomienia} many {# uruchomień} other {# uruchomienia}}, {failed, plural, one {# nieudane} few {# nieudane} many {# nieudanych} other {# nieudanego}}, {cost}.",
+                "empty": "Nie ma jeszcze rutyn",
+                "emptyHint": "Tu pojawią się automatyzacje projektów tej przestrzeni, według celów, którym służą.",
+                "newIn": "Nowa automatyzacja w {repo}"
             }
         }
     }

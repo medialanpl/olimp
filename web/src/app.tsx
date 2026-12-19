@@ -22,10 +22,12 @@ import { RepoSettingsPage } from "@/pages/repo";
 import { SettingsPage } from "@/pages/settings";
 import { ProjectSkillsPage } from "@/pages/skills";
 import { FinishedGoalsPage } from "@/pages/spaces/finished";
+import { ForYouPage } from "@/pages/spaces/for-you";
 import { GoalSettingsPage } from "@/pages/spaces/goal-settings";
 import { SpacesPage } from "@/pages/spaces/index";
 import { LegacyManagerRedirect } from "@/pages/spaces/legacy";
 import { NewSpacePage } from "@/pages/spaces/new";
+import { RoutinesPage } from "@/pages/spaces/routines";
 import { SpaceSettingsPage } from "@/pages/spaces/space-settings";
 import { TasksPage } from "@/pages/tasks";
 import { WorkflowPage } from "@/pages/workflow";
@@ -115,6 +117,7 @@ export function App() {
                     <Route path="settings/general/:section" element={<SettingsPage />} />
                     <Route path="spaces" element={<SpacesPage />} />
                     <Route path="spaces/new" element={<NewSpacePage />} />
+                    <Route path="spaces/for-you" element={<ForYouPage />} />
                     <Route
                         path="spaces/:id"
                         element={
@@ -125,6 +128,7 @@ export function App() {
                     />
                     <Route path="spaces/:id/settings" element={<SpaceSettingsPage />} />
                     <Route path="spaces/:id/finished" element={<FinishedGoalsPage />} />
+                    <Route path="spaces/:id/routines" element={<RoutinesPage />} />
                     <Route
                         path="spaces/:id/goals/:goal"
                         element={

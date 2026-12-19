@@ -6,9 +6,10 @@ import {
     useQuery,
     useQueryClient,
 } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MANAGER_MESSAGES_PAGE } from "../../../src/limits.ts";
 import { api } from "./api";
+import { keys } from "./queries";
 import type {
     AgentName,
     GoalDetail,
@@ -16,23 +17,28 @@ import type {
     GoalState,
     GoalView,
     RouteView,
+    RoutineView,
     SpaceCard,
     SpaceDetail,
     SpaceMessage,
     SpaceProject,
     SpaceQuestion,
     SpaceView,
+    WaitingView,
 } from "./types";
 
 // Every key of a workspace starts with ["spaces", id]: an event about it, or about one of its
 // goals, reads them all again.
 export const spaceKeys = {
     list: ["spaces"] as const,
+    // Every workspace's, read again on any change of one.
+    waiting: ["spaces-waiting"] as const,
     space: (id: string) => ["spaces", id] as const,
     detail: (id: string) => ["spaces", id, "detail"] as const,
     chat: (id: string) => ["spaces", id, "chat"] as const,
     goal: (space: string, goal: string) => ["spaces", space, "goals", goal] as const,
     goalChat: (space: string, goal: string) => ["spaces", space, "goals", goal, "chat"] as const,
+    routines: (id: string) => ["spaces", id, "routines"] as const,
 };
 
 export interface ChatPage {
@@ -96,8 +102,23 @@ export interface GoalFields {
     character: string;
 }
 
+// For you reads every workspace, so a burst of changes (a turn writing, a run ending) reads it
+// once, a second after the first of them.
+const waitingTimers = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
+export const rereadWaiting = (client: QueryClient) => {
+    if (waitingTimers.has(client)) return;
+    waitingTimers.set(
+        client,
+        setTimeout(() => {
+            waitingTimers.delete(client);
+            void client.invalidateQueries({ queryKey: spaceKeys.waiting });
+        }, 1000),
+    );
+};
+
 const rereadSpace = (client: QueryClient, id?: string) => {
     void client.invalidateQueries({ queryKey: spaceKeys.list, exact: true });
+    rereadWaiting(client);
     if (id) void client.invalidateQueries({ queryKey: spaceKeys.space(id) });
 };
 
@@ -302,73 +323,133 @@ export function useGoalMemory(space: string, goal: string) {
 
 // ---- What the person saw ----
 
-// Kept per browser in localStorage, under one key each: `seen` the latest message seen in each
-// chat (what came after is unread), `visits` when each workspace was last opened (what changed
-// since shows on its page).
-const SEEN_KEY = "olimp.spaceSeen";
-const VISITS_KEY = "olimp.spaceVisits";
-// The workspace open last, where the switch to the workspaces returns.
+type Seen = { seen: number };
+
+// Moves the person's mark in a chat (`goal` null for the workspace's own) to `seq` in every view
+// that shows it, before the server answers.
+function showSeen(client: QueryClient, space: string, goal: string | null, seq: number) {
+    const lift = <T extends Seen>(item: T): T => (item.seen >= seq ? item : { ...item, seen: seq });
+    if (!goal)
+        client.setQueryData<SpaceView[]>(spaceKeys.list, (list) =>
+            list?.map((s) => (s.id === space ? lift(s) : s)),
+        );
+    client.setQueryData<SpaceDetail>(spaceKeys.detail(space), (detail) =>
+        !detail
+            ? detail
+            : goal
+              ? { ...detail, goals: detail.goals.map((g) => (g.id === goal ? lift(g) : g)) }
+              : lift(detail),
+    );
+    if (goal) client.setQueryData<GoalDetail>(spaceKeys.goal(space, goal), (d) => d && lift(d));
+}
+
+// The latest message the person read in a chat, kept per account on the server (as Cezar's
+// seenAt): the views move at once, and a mark already that far is not sent again.
+export function useMarkSeen(space: string, goal: string | null) {
+    const client = useQueryClient();
+    const sent = useRef(0);
+    return useCallback(
+        (seq: number) => {
+            const known = goal
+                ? client
+                      .getQueryData<SpaceDetail>(spaceKeys.detail(space))
+                      ?.goals.find((g) => g.id === goal)?.seen
+                : client.getQueryData<SpaceDetail>(spaceKeys.detail(space))?.seen;
+            if (seq <= Math.max(sent.current, known ?? 0)) return;
+            sent.current = seq;
+            showSeen(client, space, goal, seq);
+            void api(`/api/spaces/${space}/seen`, { method: "POST", body: { goal, seq } }).catch(
+                () => {
+                    // Back to what the server keeps, so the next look sends the mark again.
+                    sent.current = 0;
+                    void client.invalidateQueries({ queryKey: spaceKeys.list, exact: true });
+                    void client.invalidateQueries({ queryKey: spaceKeys.detail(space) });
+                    if (goal)
+                        void client.invalidateQueries({ queryKey: spaceKeys.goal(space, goal) });
+                },
+            );
+        },
+        [client, space, goal],
+    );
+}
+
+// The person opens a workspace: when they opened it before (null the first time, undefined
+// until the server answers), so its page shows what changed since. Once per page.
+export function useVisit(space: string): string | null | undefined {
+    const [previous, setPrevious] = useState<string | null | undefined>(undefined);
+    const asked = useRef<string | null>(null);
+    useEffect(() => {
+        if (asked.current === space) return;
+        asked.current = space;
+        api<{ previous: string | null }>(`/api/spaces/${space}/visit`, { method: "POST" })
+            .then((answer) => setPrevious(answer.previous))
+            .catch(() => setPrevious(null));
+    }, [space]);
+    return previous;
+}
+
+// The workspace open last, where the switch to the workspaces returns: this browser's.
 const LAST_KEY = "olimp.lastSpace";
 
-function readMap<T>(key: string): Record<string, T> {
+export const lastSpace = () => {
     try {
-        const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "{}");
-        return saved && typeof saved === "object" ? (saved as Record<string, T>) : {};
+        return localStorage.getItem(LAST_KEY);
     } catch {
-        return {};
+        return null;
     }
-}
-
-function storedMap<T>(key: string) {
-    let current: Record<string, T> | null = null;
-    const listeners = new Set<() => void>();
-    const snapshot = () => {
-        current ??= readMap<T>(key);
-        return current;
-    };
-    const subscribe = (listener: () => void) => {
-        listeners.add(listener);
-        const onStorage = (event: StorageEvent) => {
-            if (event.key !== key) return;
-            current = readMap<T>(key);
-            listener();
-        };
-        window.addEventListener("storage", onStorage);
-        return () => {
-            listeners.delete(listener);
-            window.removeEventListener("storage", onStorage);
-        };
-    };
-    const set = (id: string, value: T) => {
-        current = { ...snapshot(), [id]: value };
-        try {
-            localStorage.setItem(key, JSON.stringify(current));
-        } catch {}
-        for (const listener of listeners) listener();
-    };
-    return { snapshot, subscribe, set };
-}
-
-const seenStore = storedMap<number>(SEEN_KEY);
-const visitStore = storedMap<string>(VISITS_KEY);
-
-export const useSeen = () => useSyncExternalStore(seenStore.subscribe, seenStore.snapshot);
-
-export function markSeen(chat: string, seq: number): void {
-    if ((seenStore.snapshot()[chat] ?? 0) >= seq) return;
-    seenStore.set(chat, seq);
-}
-
-// When the workspace was opened before, and from now on now.
-export function takeVisit(space: string): string | null {
-    const before = visitStore.snapshot()[space] ?? null;
-    visitStore.set(space, new Date().toISOString());
-    return before;
-}
-
-export const lastSpace = () => localStorage.getItem(LAST_KEY);
+};
 export const rememberSpace = (id: string) => {
     try {
         localStorage.setItem(LAST_KEY, id);
     } catch {}
 };
+
+// ---- For you and the routines ----
+
+export const useWaiting = () =>
+    useQuery({
+        queryKey: spaceKeys.waiting,
+        queryFn: () => api<WaitingView>("/api/spaces/waiting"),
+    });
+
+export const useRoutines = (space: string) =>
+    useQuery({
+        queryKey: spaceKeys.routines(space),
+        queryFn: () => api<RoutineView[]>(`/api/spaces/${space}/routines`),
+    });
+
+// What the person does with a routine: run it now, turn it on or off, file it under a goal of
+// the workspace or under none.
+export function useRoutineActions(space: string) {
+    const client = useQueryClient();
+    const done = () => {
+        rereadSpace(client, space);
+        void client.invalidateQueries({ queryKey: keys.automations });
+    };
+    return {
+        run: useMutation({
+            mutationFn: (id: string) => api(`/api/automations/${id}/run`, { method: "POST" }),
+            onSettled: done,
+        }),
+        toggle: useMutation({
+            mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+                api(`/api/automations/${id}`, { method: "PATCH", body: { enabled } }),
+            onSettled: done,
+        }),
+        file: useMutation({
+            mutationFn: ({
+                id,
+                from,
+                to,
+            }: {
+                id: string;
+                from: string | null;
+                to: string | null;
+            }) =>
+                to
+                    ? api(`/api/goals/${to}/automations/${id}`, { method: "PUT" })
+                    : api(`/api/goals/${from}/automations/${id}`, { method: "DELETE" }),
+            onSettled: done,
+        }),
+    };
+}

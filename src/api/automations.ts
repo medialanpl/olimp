@@ -27,7 +27,7 @@ import {
 
 // When the scheduler starts an automation next, in the server's time zone; null while it is off.
 export type AutomationView = Automation & { nextRunAt: string | null };
-const scheduled = (automation: Automation): AutomationView => ({
+export const scheduled = (automation: Automation): AutomationView => ({
     ...automation,
     nextRunAt: automation.enabled
         ? (nextMatch(parseCron(automation.cron), new Date())?.toISOString() ?? null)

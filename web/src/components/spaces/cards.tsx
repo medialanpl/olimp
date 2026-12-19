@@ -161,7 +161,7 @@ function CardFacts({ card }: { card: SpaceCard }) {
 }
 
 // The approval of what only a person decides: a merge pinned to the head the agent looked at,
-// turning an automation on pinned to its settings, finishing or closing a goal, or moving a
+// turning an automation on pinned to its settings, pausing, finishing or closing a goal, or moving a
 // task to another goal. Decided, it stays without buttons.
 export function ApprovalCard({ card }: { card: SpaceCard }) {
     const t = useTranslations("web");
@@ -197,6 +197,9 @@ export function ApprovalCard({ card }: { card: SpaceCard }) {
             <CardFacts card={card} />
             {card.kind === "goal" && card.state === "closed" && pending && (
                 <p className="text-xs text-muted-foreground">{t("spaces.card.closeNote")}</p>
+            )}
+            {card.kind === "goal" && card.state === "paused" && pending && (
+                <p className="text-xs text-muted-foreground">{t("spaces.card.pauseNote")}</p>
             )}
             {card.reason && (
                 <p className="text-sm whitespace-pre-wrap wrap-anywhere">{card.reason}</p>
