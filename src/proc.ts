@@ -135,27 +135,53 @@ const alive = (pid: number) => {
     }
 };
 
-// The job tags of this user's processes; empty without /proc (macOS).
-async function tagged(): Promise<Map<number, string>> {
+// The job tags of this user's processes, and whether one of them may be in the middle of execve,
+// whose environ reads empty for that moment; nothing without /proc (macOS).
+async function tagged(): Promise<{ found: Map<number, string>; unsure: boolean }> {
     const found = new Map<number, string>();
+    let unsure = false;
     const pids = await readdir("/proc").catch(() => []);
     const prefix = `${JOB_VAR}=`;
     await Promise.all(
         pids
             .filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid)
             .map(async (name) => {
-                const environ = await readFile(`/proc/${name}/environ`, "latin1").catch(() => "");
-                const tag = environ.split("\0").find((entry) => entry.startsWith(prefix));
+                const environ = await readFile(`/proc/${name}/environ`, "latin1").catch(() => null);
+                if (environ === "" && (await execing(name))) unsure = true;
+                const tag = environ?.split("\0").find((entry) => entry.startsWith(prefix));
                 if (tag) found.set(Number(name), tag.slice(prefix.length));
             }),
     );
-    return found;
+    return { found, unsure };
 }
+
+// A zombie and a kernel thread (a child of kthreadd, pid 2) read an empty environ too.
+async function execing(pid: string): Promise<boolean> {
+    const stat = await readFile(`/proc/${pid}/stat`, "latin1").catch(() => "");
+    const [state, ppid] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return /^[^ZX]$/.test(state ?? "") && ppid !== "2" && pid !== "2";
+}
+
+// How long a process caught in execve gets before reap looks again: an agent that forks a
+// service just before it exits leaves it there.
+const LOOK_AGAIN_MS = 200;
 
 // Stops the processes whose tag matches: SIGTERM, then SIGKILL for those left after the grace.
 export async function reap(match: (tag: string) => boolean, graceMs = KILL_GRACE_MS) {
-    const pids = [...(await tagged())].filter(([, tag]) => match(tag)).map(([pid]) => pid);
-    for (const pid of pids) quietKill(pid, "SIGTERM");
+    const pids: number[] = [];
+    const look = async () => {
+        const { found, unsure } = await tagged();
+        for (const [pid, tag] of found) {
+            if (!match(tag) || pids.includes(pid)) continue;
+            pids.push(pid);
+            quietKill(pid, "SIGTERM");
+        }
+        return unsure;
+    };
+    if (await look()) {
+        await sleep(LOOK_AGAIN_MS);
+        await look();
+    }
     for (let waited = 0; waited < graceMs && pids.some(alive); waited += 200) await sleep(200);
     for (const pid of pids.filter(alive)) quietKill(pid, "SIGKILL");
     return pids;
