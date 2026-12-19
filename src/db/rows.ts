@@ -17,6 +17,11 @@ import type {
     Credentials,
     EventSource,
     JobKind,
+    Manager,
+    ManagerCard,
+    ManagerMessage,
+    ManagerQuestion,
+    ManagerTurnKind,
     MemoryKind,
     MemoryPage,
     MemorySection,
@@ -613,3 +618,87 @@ function sets<P extends object>(columns: Record<keyof P, string>, patch: P) {
 
 export const taskSets = (patch: TaskPatch) => sets(TASK_COLUMNS, patch);
 export const runSets = (patch: RunPatch) => sets(RUN_COLUMNS, patch);
+
+const parsed = <T>(value: string | null, fallback: T): T => {
+    if (!value) return fallback;
+    try {
+        return JSON.parse(value) as T;
+    } catch {
+        return fallback;
+    }
+};
+
+export const toManager = (r: Row): Manager => ({
+    id: r.id as string,
+    name: r.name as string,
+    character: r.character as string,
+    goal: r.goal as string,
+    instructions: r.instructions as string,
+    projects: parsed(r.projects, []),
+    cadence: Number(r.cadence),
+    agent: r.agent as AgentName,
+    model: r.model ?? null,
+    effort: r.effort ?? null,
+    author: r.author ?? null,
+    sessionId: r.session_id ?? null,
+    seenKeys: parsed(r.seen_keys, []),
+    failures: Number(r.failures ?? 0),
+    nextCheckAt: r.next_check_at ?? null,
+    checkedAt: r.checked_at ?? null,
+    turn:
+        r.turn_kind && r.turn_started_at
+            ? { kind: r.turn_kind as ManagerTurnKind, startedAt: r.turn_started_at }
+            : null,
+    createdAt: r.created_at as string,
+    updatedAt: r.updated_at as string,
+});
+
+export const toManagerMessage = (r: Row): ManagerMessage => ({
+    seq: Number(r.seq),
+    id: r.id as string,
+    manager: r.manager as string,
+    role: r.role as ManagerMessage["role"],
+    text: r.text as string,
+    notice: (r.notice ?? null) as ManagerMessage["notice"],
+    ref: r.ref ?? null,
+    author: r.author ?? null,
+    status: (r.status ?? null) as ManagerMessage["status"],
+    costUsd: num(r.cost_usd),
+    inputTokens: num(r.input_tokens),
+    outputTokens: num(r.output_tokens),
+    durationMs: num(r.duration_ms),
+    createdAt: r.created_at as string,
+});
+
+export const toManagerCard = (r: Row): ManagerCard => ({
+    id: r.id as string,
+    manager: r.manager as string,
+    kind: r.kind as ManagerCard["kind"],
+    repo: r.repo as string,
+    target: r.target as string,
+    title: r.title as string,
+    reason: r.reason as string,
+    number: num(r.number),
+    url: r.url ?? null,
+    sha: r.sha ?? null,
+    method: (r.method ?? null) as ManagerCard["method"],
+    automation: r.automation ?? null,
+    version: r.version ?? null,
+    status: r.status as ManagerCard["status"],
+    closed: (r.closed ?? null) as ManagerCard["closed"],
+    error: r.error ?? null,
+    decidedBy: r.decided_by ?? null,
+    createdAt: r.created_at as string,
+    updatedAt: r.updated_at as string,
+});
+
+export const toManagerQuestion = (r: Row): ManagerQuestion => ({
+    id: r.id as string,
+    manager: r.manager as string,
+    question: r.question as string,
+    options: parsed(r.options, []),
+    answer: r.answer ?? null,
+    answeredBy: r.answered_by ?? null,
+    answeredAt: r.answered_at ?? null,
+    createdAt: r.created_at as string,
+});

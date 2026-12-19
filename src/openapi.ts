@@ -6,6 +6,7 @@ import { registerAgentTools } from "./mcp/agents.ts";
 import { registerAutomationTools } from "./mcp/automations.ts";
 import { registerGithubTools } from "./mcp/github.ts";
 import { registerIntegrationTools } from "./mcp/integrations.ts";
+import { registerManagerTools } from "./mcp/managers.ts";
 import { registerMemoryTools } from "./mcp/memory.ts";
 import { registerProjectSettingsTools } from "./mcp/project-settings.ts";
 import { registerProjectTools } from "./mcp/projects.ts";
@@ -124,6 +125,7 @@ async function record() {
                 ),
         ],
         ["Automations", () => registerAutomationTools(server, call)],
+        ["Managers", () => registerManagerTools(server, call)],
         ["Memory", () => registerMemoryTools(server, call)],
         ["Skills", () => registerSkillTools(server, call)],
         ["Integrations", () => registerIntegrationTools(server, call)],

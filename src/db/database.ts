@@ -573,3 +573,155 @@ export interface MemoryPage extends Required<NoteSource> {
 export type MemoryPageInput = Pick<MemoryPage, "slug" | "title" | "description" | "kind">;
 
 export type MemorySectionInput = Pick<MemorySection, "heading" | "body" | "sources">;
+
+// Managers: long-lived agents of an account that watch its chosen projects and talk with it.
+export type ManagerAccess = "write" | "read";
+
+export interface ManagerProject {
+    repo: string;
+    // `read` lets the manager look and propose; `write` also start and continue tasks.
+    access: ManagerAccess;
+}
+
+export interface Manager extends Authored {
+    id: string;
+    name: string;
+    // A character of the panel (web/src/lib/characters.ts); an unknown one shows the default.
+    character: string;
+    goal: string;
+    instructions: string;
+    projects: ManagerProject[];
+    // Minutes between two looks at its projects.
+    cadence: number;
+    agent: AgentName;
+    model: string | null;
+    effort: string | null;
+    // The agent's session the next turn resumes; null starts a new one.
+    sessionId: string | null;
+    // The keys of the Now items it has seen; only a new one makes a scheduled look call the model.
+    seenKeys: string[];
+    // Failed looks in a row, which space the next ones out.
+    failures: number;
+    nextCheckAt: string | null;
+    checkedAt: string | null;
+    // While a turn runs: since when, and whether it answers messages or looks at the projects.
+    turn: { kind: ManagerTurnKind; startedAt: string } | null;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export type ManagerTurnKind = "chat" | "check";
+
+export type ManagerInput = Pick<
+    Manager,
+    | "name"
+    | "character"
+    | "goal"
+    | "instructions"
+    | "projects"
+    | "cadence"
+    | "agent"
+    | "model"
+    | "effort"
+>;
+
+// `person`: the owner wrote it; `manager`: the agent's answer; `answer`: the owner answered one
+// of its questions; `event`: OLIMP tells the manager what happened to a card; `notice`: OLIMP tells
+// the owner about a turn (it failed, stopped, was interrupted, or a look found nothing).
+export type ManagerRole = "person" | "manager" | "answer" | "event" | "notice";
+export type ManagerNotice = "failed" | "stopped" | "interrupted" | "quiet";
+
+export interface ManagerMessage {
+    seq: number;
+    id: string;
+    manager: string;
+    role: ManagerRole;
+    text: string;
+    notice: ManagerNotice | null;
+    // The question an answer answers, or the card an event is about.
+    ref: string | null;
+    author: string | null;
+    // `queued` until a turn takes it; null for what the manager and OLIMP write.
+    status: "queued" | "taken" | null;
+    // The turn's usage, on the manager's answer.
+    costUsd: number | null;
+    inputTokens: number | null;
+    outputTokens: number | null;
+    durationMs: number | null;
+    createdAt: string;
+}
+
+export type ManagerMessageInput = Pick<ManagerMessage, "role" | "text"> &
+    Partial<
+        Pick<
+            ManagerMessage,
+            "notice" | "ref" | "author" | "costUsd" | "inputTokens" | "outputTokens" | "durationMs"
+        >
+    > & { queued?: boolean };
+
+export type CardKind = "merge" | "automation";
+// `approved` while OLIMP carries the decision out, then `done` or `failed`; `dismissed` when the
+// owner set it aside without a decision or it went stale by itself (`closed` says why).
+export type CardStatus = "pending" | "approved" | "rejected" | "dismissed" | "done" | "failed";
+export type CardClosed = "merged" | "closed" | "headChanged" | "changed" | "gone" | "replaced";
+
+export interface ManagerCard {
+    id: string;
+    manager: string;
+    kind: CardKind;
+    repo: string;
+    // What the card is about: a pull request's reference (owner/name#n) or automation:<id>; a
+    // manager has at most one undecided card per target.
+    target: string;
+    title: string;
+    reason: string;
+    // A merge: the pull request, the head it was proposed for and the method.
+    number: number | null;
+    url: string | null;
+    sha: string | null;
+    method: MergeMethodName | null;
+    // Turning an automation on: which one, and its fingerprint when proposed.
+    automation: string | null;
+    version: string | null;
+    status: CardStatus;
+    closed: CardClosed | null;
+    error: string | null;
+    decidedBy: string | null;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export type MergeMethodName = "squash" | "merge" | "rebase";
+
+export type ManagerCardInput = Pick<
+    ManagerCard,
+    | "kind"
+    | "repo"
+    | "target"
+    | "title"
+    | "reason"
+    | "number"
+    | "url"
+    | "sha"
+    | "method"
+    | "automation"
+    | "version"
+>;
+
+export interface ManagerQuestion {
+    id: string;
+    manager: string;
+    question: string;
+    options: { label: string; description: string }[];
+    answer: string | null;
+    answeredBy: string | null;
+    answeredAt: string | null;
+    createdAt: string;
+}
+
+// A task the manager started or follows.
+export interface ManagerTask {
+    task: string;
+    started: boolean;
+    createdAt: string;
+}

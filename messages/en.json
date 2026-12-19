@@ -187,6 +187,33 @@
         "invalidKey": "key: expected the key of an item of the Now page.",
         "invalidUntil": "until: expected a moment in the next {days} days."
     },
+    "manager": {
+        "notFound": "Manager {manager} does not exist.",
+        "invalidProjects": "projects: expected at most {max} projects, each once, with its repo and access write or read.",
+        "invalidCadence": "cadence: expected whole minutes from {min} to {max}.",
+        "invalidCharacter": "character: expected the id of a character, such as zeus.",
+        "agentUnsupported": "A manager cannot run on {agent}: only {agents} can be held to OLIMP's tools and resume its session.",
+        "invalidPage": "Expected before as a message number and limit as at most {max} messages.",
+        "cardNotFound": "Card {card} is not one of this manager's.",
+        "questionNotFound": "Question {question} is not one of this manager's.",
+        "cardDecided": "This card was already decided (it is {status}).",
+        "invalidAnswer": "answer: expected one of the options: {options}.",
+        "questionAnswered": "This question already has an answer.",
+        "toolForbidden": "A manager may not do this: it reads its projects, starts and continues tasks, proposes cards and asks questions.",
+        "invalidToken": "The manager's token is invalid or its turn has ended.",
+        "projectForbidden": "The manager has no access to project {repo} for this.",
+        "invalidOptions": "options: expected {min} to {max} options with different labels.",
+        "noGithub": "Project {repo} is not on GitHub, so it has no pull requests to merge.",
+        "invalidPull": "number: expected the number of a pull request.",
+        "invalidSha": "sha: expected the full head commit (40 hexadecimal characters) the manager looked at.",
+        "pullNotOpen": "Pull request #{number} is not open.",
+        "headMoved": "The pull request's head is now {head}: look at it again before proposing its merge.",
+        "automationNotFound": "Automation {automation} does not exist.",
+        "automationOn": "Automation {automation} is already on.",
+        "invalidProposal": "kind: expected merge (repo, number, sha) or automation (automation).",
+        "cardBusy": "OLIMP is carrying out card {card} for the same target right now.",
+        "turnTasksLimit": "One turn of a manager starts or continues at most {max} tasks."
+    },
     "integration": {
         "invalidName": "name: use 1 to {max} letters, digits, _ or -.",
         "invalidKind": "kind: expected stdio (command, args, env) or http (url, headers).",
@@ -2762,6 +2789,38 @@
                 "archived": "Archived “{title}”",
                 "stopping": "Stopping “{title}”…",
                 "copied": "Link copied"
+            }
+        },
+        "managers": {
+            "turn": {
+                "chat": "Answering",
+                "check": "Looking at the projects"
+            },
+            "notice": {
+                "failed": "The turn failed",
+                "stopped": "Stopped",
+                "interrupted": "OLIMP restarted during this turn: send your message again if it still matters",
+                "quiet": "Checked: nothing needs you right now"
+            },
+            "cardStatus": {
+                "pending": "Waiting for you",
+                "approved": "In progress",
+                "rejected": "Rejected",
+                "dismissed": "Set aside",
+                "done": "Done",
+                "failed": "Failed"
+            },
+            "closed": {
+                "merged": "Merged meanwhile",
+                "closed": "The pull request was closed",
+                "headChanged": "New commits since the proposal",
+                "changed": "The automation changed since the proposal",
+                "gone": "No longer available",
+                "replaced": "Replaced by a newer proposal"
+            },
+            "access": {
+                "write": "Can start tasks",
+                "read": "Read-only"
             }
         }
     }

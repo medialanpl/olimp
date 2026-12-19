@@ -235,6 +235,8 @@ export interface CallOptions {
     resume?: string | null;
     // A workflow step's own tool list in place of Claude's defaults.
     tools?: string[] | null;
+    // False for an agent that must not get a shell (a manager): Claude is not allowed Bash.
+    shell?: boolean;
 }
 
 export const resumes = (agent: AgentName) => agent === "claude";
@@ -389,7 +391,7 @@ export function agentRunner(cfg: Config, name: AgentName): AgentRunner {
                     const allowed = [
                         ...(options?.tools ?? []),
                         ...Object.keys(servers).map((n) => `mcp__${n}`),
-                        "Bash",
+                        ...(options?.shell === false ? [] : ["Bash"]),
                     ];
                     const piped = tooLong(prompt);
                     return {
