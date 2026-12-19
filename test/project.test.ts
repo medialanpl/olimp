@@ -344,6 +344,27 @@ test("secret values are masked in a text, whole, line by line and by an .env lin
     );
     assert.equal(maskSecrets("debug: true", [`${settings}\nKEY=s3cr3t-k3y`]), "debug: true");
     assert.equal(maskSecrets("key s3cr3t-k3y", [`${settings}\nKEY=s3cr3t-k3y`]), "key ***");
+
+    // A number up to five digits is a setting, a longer one may be a PIN.
+    const numbers = "PORT=65535\nLIMIT=-123.45\nDB_PIN=84736251\nACCOUNT=+123456";
+    assert.equal(maskSecrets("65535 -123.45 84736251 +123456", [numbers]), "65535 -123.45 *** ***");
+
+    // A double-quoted value with `\n` is masked as dotenv and node --env-file load it too.
+    const key = String.raw`KEY="-----BEGIN KEY-----\nMIIE-s3cr3t-body\nend-of-k3y\n-----END KEY-----" # c`;
+    const loaded = "-----BEGIN KEY-----\nMIIE-s3cr3t-body\nend-of-k3y\n-----END KEY-----";
+    assert.equal(maskSecrets(`key: ${loaded}.`, [key]), "key: ***.");
+    assert.equal(maskSecrets("line end-of-k3y", [key]), "line ***");
+    assert.equal(
+        maskSecrets(
+            String.raw`raw -----BEGIN KEY-----\nMIIE-s3cr3t-body\nend-of-k3y\n-----END KEY-----`,
+            [key],
+        ),
+        "raw ***",
+    );
+    // `\"` is a quote inside the value, not its end.
+    const escaped = String.raw`PASS="say \"s3cr3t-q\" # not a comment" # c`;
+    assert.equal(maskSecrets('say "s3cr3t-q" # not a comment.', [escaped]), "***.");
+    assert.equal(maskSecrets(String.raw`say \"s3cr3t-q\" # not a comment.`, [escaped]), "***.");
 });
 
 test("webhooks keep their address sealed and post a job's end in their format", async () => {

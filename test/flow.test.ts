@@ -1320,6 +1320,49 @@ test("a project's worktree scripts get its secrets, and a failing one stores its
     assert.equal(existsSync(join(home, "worktrees", broken.id)), false);
 });
 
+test("what an app loads from a secret .env stays masked in a worktree script and a check", async () => {
+    // A long number is no setting, and dotenv turns a double-quoted `\n` into a new line.
+    const envFile =
+        "PORT=3000\nDB_PIN=84736251\n" +
+        String.raw`PRIVATE_KEY="-----BEGIN KEY-----\nMIIE-s3cr3t-body\n-----END KEY-----"` +
+        "\n";
+    const leaks = ["84736251", "MIIE-s3cr3t-body"];
+    const print =
+        "printf '%s' \"$APP_ENV_LOCAL\" > .env.app; node --env-file=.env.app -e " +
+        "'console.error(process.env.PORT, process.env.DB_PIN); console.error(process.env.PRIVATE_KEY)'";
+    const shown = "3000 ***\n***";
+
+    const { cfg, store } = await setup("echo change > CHANGED.md");
+    await setSecret(store, cfg, "demo", "APP_ENV_LOCAL", envFile);
+    await store.setRepoSettings("demo", {
+        ...removing(),
+        worktreeScripts: {
+            afterCreate: [{ name: "Env", command: `${print}; exit 2`, timeoutSeconds: null }],
+            beforeRemove: [],
+        },
+    });
+    const task = await store.createTask({ repo: "demo", title: "Leak", body: "" });
+    await runTask(store, cfg, task);
+    const failed = await store.task(task.id);
+    assert.equal(failed?.status, "failed");
+    for (const leak of leaks) assert.equal(JSON.stringify(failed).includes(leak), false, leak);
+    assert.equal(failed?.error, `worktree setup script Env failed (code 2): ${shown}`);
+
+    const run = await setupRun({
+        nodes: withStart(
+            { id: "tests", type: "check", command: print },
+            { id: "done", type: "end", status: "success" },
+        ),
+        edges: edges(["start.next", "tests"], ["tests.pass", "done"]),
+    });
+    await setSecret(run.store, run.cfg, "demo", "APP_ENV_LOCAL", envFile);
+    await runWorkflow(run.store, run.cfg, run.queued);
+    const done = await again(run.store, run.queued.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    for (const leak of leaks) assert.equal(JSON.stringify(done).includes(leak), false, leak);
+    assert.equal(done.steps[0]?.log, shown);
+});
+
 test("a prompt longer than a command line goes to Claude on stdin, and fails another agent by name", async () => {
     const { cfg, store } = await setup('[ "$2" = --output-format ] && grep -q xxxx && echo ran');
     await store.saveSettings({ instructions: "x".repeat(140 * 1024) });

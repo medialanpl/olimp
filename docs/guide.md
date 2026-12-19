@@ -353,13 +353,16 @@ Instructions, Tasks, Agent config and Worktrees.
   in the job's error, the log and the API has every secret value masked as `***`: whole, each
   line of a multi-line one and the value of each `KEY=VALUE` line (`export`, quotes and a
   trailing ` # comment` left out), so what an app that loaded the file prints is masked too. A
-  value or a part shorter than 4 characters stays. A value of a `KEY=VALUE` line that is `true`,
-  `false`, `null`, `yes`, `no`, `on` or `off` (in any case) or a plain number stays too: it is no
-  secret, and masking it would change what an `if` on a check's output decides. Every other value
-  of an `.env` saved as a secret is masked, `NODE_ENV=development` as well, so keep a setting that
-  is no secret out of it. Text the program encodes (base64, URL
-  encoding) is not masked. That is how an app that needs its git-ignored `.env.local` runs in the worktree: save the file as the secret
-  `APP_ENV_LOCAL` and add the `afterCreate` script
+  double-quoted value is also masked as dotenv and `node --env-file` load it, its `\n` turned
+  into new lines (a private key on one line), whole and line by line; a `\"` in it does not end
+  it. A value or a part shorter than 4 characters stays. A value of a `KEY=VALUE` line that is
+  `true`, `false`, `null`, `yes`, `no`, `on` or `off` (in any case) or a number of at most five
+  digits (a port, a limit, a timeout) stays too: it is no secret, and masking it would change what
+  an `if` on a check's output decides. A longer number, such as a PIN, is masked. Every other
+  value of an `.env` saved as a secret is masked, `NODE_ENV=development` as well, so keep a
+  setting that is no secret out of it. Text the program encodes (base64, URL encoding) is not
+  masked. That is how an app that needs its git-ignored `.env.local` runs in the worktree: save
+  the file as the secret `APP_ENV_LOCAL` and add the `afterCreate` script
   `printf '%s\n' "$APP_ENV_LOCAL" > .env.local && chmod 600 .env.local`. The file must be one
   git ignores, or OLIMP commits and pushes it with the agent's changes; the agent can read it, and
   what the agent prints is not masked.
