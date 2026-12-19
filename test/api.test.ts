@@ -374,26 +374,45 @@ test("settings are saved, applied at once, survive a restart and reset to the en
     const saved = await call("PUT", "/api/settings", json, {
         maxParallel: 4,
         taskTimeoutMin: 90,
+        idleTimeoutMin: 45,
+        minFreeMb: 0,
         projectsDir: folder,
     });
     assert.equal(saved.status, 200);
     assert.deepEqual(saved.json.values, {
         maxParallel: 4,
         taskTimeoutMin: 90,
+        idleTimeoutMin: 45,
+        minFreeMb: 0,
         projectsDir: folder,
         browseRoot: (before.values as { browseRoot: string }).browseRoot,
     });
-    assert.deepEqual(saved.json.saved, ["maxParallel", "taskTimeoutMin", "projectsDir"]);
+    assert.deepEqual(saved.json.saved, [
+        "maxParallel",
+        "taskTimeoutMin",
+        "idleTimeoutMin",
+        "minFreeMb",
+        "projectsDir",
+    ]);
     const cfg = loadConfig({ OLIMP_HOME: home });
     await loadSettings(store, cfg);
     assert.equal(cfg.taskTimeoutMs, 90 * 60_000);
+    assert.equal(cfg.idleTimeoutMs, 45 * 60_000);
+    assert.equal(cfg.minFreeBytes, 0);
     assert.equal(cfg.projectsDir, folder);
     const reset = await call("PUT", "/api/settings", json, { maxParallel: null });
     assert.equal((reset.json.values as { maxParallel: number }).maxParallel, 2);
-    assert.deepEqual(reset.json.saved, ["taskTimeoutMin", "projectsDir"]);
+    assert.deepEqual(reset.json.saved, [
+        "taskTimeoutMin",
+        "idleTimeoutMin",
+        "minFreeMb",
+        "projectsDir",
+    ]);
     for (const [body, code] of [
         [{ maxParallel: 0 }, "settings.invalidNumber"],
         [{ taskTimeoutMin: 1.5 }, "settings.invalidNumber"],
+        [{ idleTimeoutMin: 0 }, "settings.invalidNumber"],
+        [{ minFreeMb: -1 }, "settings.invalidNumber"],
         [{ projectsDir: "relative/path" }, "settings.invalidFolder"],
         [{ browseRoot: join(root, "missing") }, "settings.invalidFolder"],
     ] as const) {

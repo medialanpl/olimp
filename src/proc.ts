@@ -25,22 +25,30 @@ export const RUN_TIMEOUT_MS = 10 * 60_000;
 export const LONG_MS = 30 * 60_000;
 
 // Without `env` the child is one of OLIMP's own tools; an agent gets only the `env` it is given.
-// The timeout kills the child's whole process group, helpers such as git's credential helper too.
+// The child runs in a process group of its own: when it exits, or its timeout comes, the rest of
+// the group (helpers such as git's credential helper, a script's `pnpm dev &`) gets SIGTERM, then
+// SIGKILL after KILL_GRACE_MS. `job` tags the child's processes for reapJob(), which finds the ones
+// that left the group (setsid, a daemon): a worktree script's service lives until its worktree goes.
 export function run(
     cmd: string,
     args: string[],
-    opts: { cwd?: string; timeoutMs?: number; env?: Record<string, string> } = {},
+    opts: { cwd?: string; timeoutMs?: number; env?: Record<string, string>; job?: string } = {},
 ): Promise<Result> {
     return new Promise((resolve) => {
+        const env = opts.env ?? ownEnv();
         const child = spawn(cmd, args, {
             cwd: opts.cwd,
-            env: opts.env ?? ownEnv(),
+            env: opts.job ? { ...env, [JOB_VAR]: jobTag(opts.job) } : env,
             stdio: ["ignore", "pipe", "pipe"],
             detached: true,
         });
+        const pid = child.pid;
         const timer = setTimeout(() => {
-            if (child.pid) signalGroup(child.pid, "SIGKILL");
+            if (pid) signalGroup(pid, "SIGKILL");
         }, opts.timeoutMs ?? RUN_TIMEOUT_MS);
+        child.on("exit", () => {
+            if (pid) endGroup(pid);
+        });
         let stdout = "";
         let stderr = "";
         child.stdout.on("data", (chunk) => {
@@ -89,6 +97,24 @@ function signalGroup(pid: number, signal: NodeJS.Signals): void {
     } catch {}
 }
 
+const groupAlive = (pid: number) => {
+    try {
+        process.kill(-pid, 0);
+        return true;
+    } catch (error) {
+        return (error as NodeJS.ErrnoException).code === "EPERM";
+    }
+};
+
+// What is left of a group whose leader exited: SIGTERM, then SIGKILL for what outlives the grace.
+function endGroup(pid: number): void {
+    if (!groupAlive(pid)) return;
+    signalGroup(pid, "SIGTERM");
+    setTimeout(() => {
+        if (groupAlive(pid)) signalGroup(pid, "SIGKILL");
+    }, KILL_GRACE_MS).unref();
+}
+
 // Kills every agent still running, e.g. when OLIMP itself is stopped.
 export function killAgents(): void {
     for (const pid of groups) signalGroup(pid, "SIGKILL");
@@ -98,6 +124,9 @@ export function killAgents(): void {
 // group (Claude's Bash tool starts each command in a session of its own): its value finds them.
 export const JOB_VAR = "OLIMP_JOB";
 let jobsTmp: string | null = null;
+// The tag of a run() job: OLIMP's pid first, as stream()'s, so startJobs() finds what a dead
+// OLIMP left.
+const jobTag = (job: string) => `${process.pid}-${job}`;
 
 const alive = (pid: number) => {
     try {
@@ -139,6 +168,10 @@ function quietKill(pid: number, signal: NodeJS.Signals) {
         process.kill(pid, signal);
     } catch {}
 }
+
+// Stops what a run() with this `job` left running, e.g. a worktree's services when it is removed.
+export const reapJob = (job: string, graceMs = KILL_GRACE_MS) =>
+    reap((tag) => tag === jobTag(job), graceMs);
 
 // At startup: agents' temp files go to `dir` from now on, and what earlier OLIMPs left behind
 // (their temp files, the processes their agents started) goes.

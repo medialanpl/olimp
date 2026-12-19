@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import { inspect } from "node:util";
 import type { RowDataPacket } from "mysql2/promise";
 import { loadConfig } from "../src/config.ts";
@@ -292,6 +292,34 @@ test("the queue skips jobs already taken and projects that are busy", async () =
     assert.equal(await next([a.id], []), b.id);
     assert.equal(await next([a.id], ["acme/demo"]), run.id);
     assert.equal(await next([a.id, b.id, run.id], []), undefined);
+});
+
+test("jobs added within one millisecond leave the queue in the order they were added", async () => {
+    const store = await openStore(home());
+    await store.addRepo("acme/demo", "main");
+    const workflow = await store.createWorkflow({
+        name: "Flow",
+        repo: "acme/demo",
+        definition: parseDefinition(chain({ id: "pr", type: "github.draft-pr" })),
+    });
+    const now = Date.now();
+    const clock = mock.method(Date, "now", () => now);
+    const added: string[] = [];
+    try {
+        for (let i = 0; i < 6; i++) {
+            added.push((await store.createTask({ repo: "acme/demo", title: `${i}`, body: "" })).id);
+            if (i % 2) added.push((await store.createRun(workflow)).id);
+        }
+    } finally {
+        clock.mock.restore();
+    }
+    const taken: string[] = [];
+    for (;;) {
+        const job = await store.nextJob({ ids: taken, repos: [] });
+        if (!job) break;
+        taken.push(job.kind === "task" ? job.task.id : job.run.id);
+    }
+    assert.deepEqual(taken, added);
 });
 
 test("settings are saved by name and deleted with null", async () => {

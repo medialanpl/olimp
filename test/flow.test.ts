@@ -823,6 +823,105 @@ test("a stopped worker reads no more of the queue and settles once its jobs and 
     assert.equal(left.find((t) => t.title === "Queued")?.status, "queued");
 });
 
+const linux = existsSync("/proc/self/environ");
+const running = (pid: number) => {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch {
+        return false;
+    }
+};
+const pidsIn = (file: string) => readFileSync(file, "utf8").trim().split("\n").map(Number);
+
+test("what an agent leaves running is stopped when its task ends, also a process that left its group", {
+    skip: !linux,
+}, async () => {
+    const { cfg, store } = await setup(
+        'sleep 300 >/dev/null 2>&1 & echo $! >> "$FLOW_PIDS"; ' +
+            'setsid sleep 300 </dev/null >/dev/null 2>&1 & echo $! >> "$FLOW_PIDS"; ' +
+            "echo x > BG.md; echo ok",
+    );
+    const pids = join(mkdtempSync(join(root, "pids-")), "pids");
+    process.env.FLOW_PIDS = pids;
+    try {
+        const task = await store.createTask({ repo: "demo", title: "Serve", body: "" });
+        await runTask(store, { ...cfg, agentEnv: ["FLOW_PIDS"] }, task);
+        const done = await store.task(task.id);
+        assert.equal(done?.status, "done", done?.error ?? "");
+    } finally {
+        delete process.env.FLOW_PIDS;
+    }
+    const left = pidsIn(pids);
+    assert.equal(left.length, 2);
+    for (const pid of left) assert.equal(running(pid), false, `pid ${pid} still runs`);
+});
+
+test("an agent silent longer than the idle limit fails its task with its own error", async () => {
+    const { cfg, store } = await setup("echo start; sleep 20; echo ok");
+    const task = await store.createTask({ repo: "demo", title: "Hang", body: "" });
+    const started = Date.now();
+    await runTask(store, { ...cfg, idleTimeoutMs: 300 }, task);
+    const done = await store.task(task.id);
+    assert.equal(done?.status, "failed");
+    assert.match(done?.error ?? "", /^agent idle for \d+ min \(no output\), stopped$/);
+    assert.ok(Date.now() - started < 15_000);
+});
+
+test("below the free memory minimum the next job waits beside a running one and starts once memory frees", async () => {
+    // Each agent waits for the release file, so the first one runs while the gate decides.
+    const { cfg, store } = await setup(
+        'for i in $(seq 1200); do [ -f "$FLOW_GATE/go" ] && break; sleep 0.05; done; echo x > "G$$.md"; echo ok',
+    );
+    const gate = mkdtempSync(join(root, "gate-"));
+    process.env.FLOW_GATE = gate;
+    let left = 0;
+    let checks = 0;
+    const free = async () => {
+        checks++;
+        return left;
+    };
+    const warn = mock.method(console, "warn", () => {});
+    const tasks = [
+        await store.createTask({ repo: "demo", title: "First", body: "" }),
+        await store.createTask({ repo: "demo", title: "Second", body: "" }),
+    ];
+    const status = async (i: number) => (await store.task(tasks[i]?.id ?? ""))?.status;
+    // Waits for the state, up to a deadline that leaves room for a slow database under load.
+    const until = async (ok: () => Promise<boolean>) => {
+        const deadline = Date.now() + 20_000;
+        while (!(await ok()) && Date.now() < deadline)
+            await new Promise((resolve) => setTimeout(resolve, 20));
+    };
+    const limits = { ...cfg, maxParallel: 2, agentEnv: ["FLOW_GATE"], minFreeBytes: 2 ** 30 };
+    const stop = startWorker(store, limits, 20, free);
+    try {
+        await until(async () => (await status(0)) === "running" && checks >= 5);
+        assert.equal(await status(0), "running");
+        assert.ok(checks >= 5, "the gate was asked on later ticks");
+        assert.equal(await status(1), "queued", "the second job waits while memory is short");
+        assert.equal(
+            warn.mock.calls.filter((c) => String(c.arguments[0]).startsWith("memory:")).length,
+            1,
+            "one warning while memory stays short",
+        );
+        left = 2 ** 31;
+        await until(async () => (await status(1)) !== "queued");
+        assert.equal(await status(1), "running", "the second job starts once memory frees");
+        writeFileSync(join(gate, "go"), "");
+        await until(async () => (await status(0)) === "done" && (await status(1)) === "done");
+    } finally {
+        writeFileSync(join(gate, "go"), "");
+        await stop();
+        warn.mock.restore();
+        delete process.env.FLOW_GATE;
+    }
+    for (const task of tasks) {
+        const done = await store.task(task.id);
+        assert.equal(done?.status, "done", done?.error ?? "");
+    }
+});
+
 test("a job waits for a busy folder without git and for an earlier task of its thread", () => {
     const git = { repo: "a", thread: "t1", alone: false };
     assert.equal(waits([git], { repo: "a", thread: "t2", alone: false }), false);
@@ -1414,6 +1513,40 @@ test("what an app loads from a secret .env stays masked in a worktree script and
     assert.equal(done.status, "done", done.error ?? "");
     for (const leak of leaks) assert.equal(JSON.stringify(done).includes(leak), false, leak);
     assert.equal(done.steps[0]?.log, shown);
+});
+
+test("a service a worktree script detaches lives until the worktree is removed; what it leaves in its group does not", {
+    skip: !linux,
+}, async () => {
+    const { cfg, store } = await setup("echo change > CHANGED.md");
+    const script = (command: string) => ({ name: "", command, timeoutSeconds: null });
+    await store.setRepoSettings("demo", {
+        ...removing(),
+        worktreeScripts: {
+            afterCreate: [
+                script(
+                    'setsid sleep 300 </dev/null >/dev/null 2>&1 & echo $! > "$OLIMP_PROJECT_PATH.svc"; ' +
+                        'sleep 300 >/dev/null 2>&1 & echo $! > "$OLIMP_PROJECT_PATH.grp"; sleep 0.3',
+                ),
+            ],
+            beforeRemove: [
+                script(
+                    'P="$OLIMP_PROJECT_PATH"; kill -0 "$(cat "$P.svc")" && echo service >> "$P.seen"; ' +
+                        'kill -0 "$(cat "$P.grp")" 2>/dev/null && echo group >> "$P.seen"; true',
+                ),
+            ],
+        },
+    });
+    const task = await store.createTask({ repo: "demo", title: "Serve", body: "" });
+    await runTask(store, cfg, task);
+    const done = await store.task(task.id);
+    assert.equal(done?.status, "done", done?.error ?? "");
+    const project = repoDir(cfg, (await store.repo("demo")) as Repo);
+    assert.equal(readFileSync(`${project}.seen`, "utf8"), "service\n");
+    for (const file of [".svc", ".grp"]) {
+        const [pid] = pidsIn(`${project}${file}`);
+        assert.equal(running(pid as number), false, `${file} ${pid} still runs`);
+    }
 });
 
 test("a prompt longer than a command line goes to Claude on stdin, and fails another agent by name", async () => {

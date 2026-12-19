@@ -49,6 +49,7 @@ import { automationsTable, MIGRATIONS } from "./migrations.ts";
 import {
     commandsColumn,
     costsSql,
+    creationTime,
     eventsSql,
     eventValues,
     INSERT_EVENT,
@@ -647,7 +648,7 @@ export class SqliteDatabase implements Database {
         input: TaskInput & { issue?: number; reviewSha?: string },
     ): Task | undefined {
         const id = newId();
-        const now = new Date().toISOString();
+        const now = creationTime();
         const inserted = this.db
             .prepare(
                 "INSERT INTO tasks (id, repo, title, body, agent, skill, integrations, automation, " +
@@ -1065,7 +1066,7 @@ export class SqliteDatabase implements Database {
         thread: string | null = null,
     ): WorkflowRun {
         const id = newId();
-        const now = new Date().toISOString();
+        const now = creationTime();
         this.db
             .prepare(
                 "INSERT INTO workflow_runs (id, workflow, name, repo, definition, automation, " +

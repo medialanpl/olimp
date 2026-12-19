@@ -103,6 +103,8 @@ export const EVENT_WATCH_MAX = 200;
 export const EMAIL_MAX = 254;
 export const PARALLEL_MAX = 16;
 export const TIMEOUT_MAX_MIN = 24 * 60;
+// The free memory a job needs to start beside running ones: up to 1 TiB, 0 turns the check off.
+export const MIN_FREE_MAX_MB = 1024 * 1024;
 // A project's own settings: its system prompt shares the global one's limit; finished worktrees it
 // keeps, secrets (name and value) and webhook receivers.
 export const KEEP_WORKTREES_MAX = 50;

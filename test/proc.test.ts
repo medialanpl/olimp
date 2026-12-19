@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { headroom } from "../src/headroom.ts";
-import { run, startJobs, stream } from "../src/proc.ts";
+import { reapJob, run, startJobs, stream } from "../src/proc.ts";
 
 const linux = existsSync("/proc/self/environ");
 const alive = (pid: number) => {
@@ -31,7 +31,7 @@ const lines = async (command: string, opts: { idleMs?: number } = {}) => {
 test("an agent's process that left its group is stopped when the agent ends", {
     skip: !linux,
 }, async () => {
-    const { out } = await lines("setsid sleep 30 </dev/null >/dev/null 2>&1 & echo $!");
+    const { out } = await lines("setsid sleep 30 </dev/null >/dev/null 2>&1 & echo $!; sleep 0.3");
     const pid = Number(out[0]);
     assert.ok(pid > 0);
     assert.equal(alive(pid), false);
@@ -57,6 +57,55 @@ test("run's timeout stops the child's helpers too, which hold its output open", 
     const res = await run("sh", ["-c", "sleep 30 & sleep 30"], { timeoutMs: 300 });
     assert.equal(res.code, 124);
     assert.ok(Date.now() - started < 10_000);
+});
+
+// The SIGTERM after the leader's exit is not awaited: give it a moment to land.
+const gone = async (pid: number) => {
+    for (let i = 0; i < 50 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
+    return !alive(pid);
+};
+
+test("what run's child leaves in its group is stopped when the child exits normally", async () => {
+    const res = await run("sh", ["-c", "sleep 30 >/dev/null 2>&1 & echo $!"]);
+    assert.equal(res.code, 0);
+    const pid = Number(res.stdout.trim());
+    assert.ok(pid > 0);
+    assert.equal(await gone(pid), true);
+});
+
+test("run's timeout kills a grandchild that keeps no output open", async () => {
+    const out = mkdtempSync(join(tmpdir(), "olimp-run-"));
+    const file = join(out, "pid");
+    const res = await run(
+        "sh",
+        ["-c", `sh -c 'sleep 30 >/dev/null 2>&1 & echo $! > ${file}; wait'`],
+        {
+            timeoutMs: 300,
+        },
+    );
+    assert.equal(res.code, 124);
+    const pid = Number(readFileSync(file, "utf8"));
+    assert.equal(await gone(pid), true);
+});
+
+test("a process a run job detached from its group lives until reapJob", {
+    skip: !linux,
+}, async () => {
+    const job = `test-${process.hrtime.bigint()}`;
+    const res = await run(
+        "sh",
+        ["-c", "setsid sleep 30 </dev/null >/dev/null 2>&1 & echo $!; sleep 0.3"],
+        {
+            env: { PATH: process.env.PATH ?? "" },
+            job,
+        },
+    );
+    const pid = Number(res.stdout.trim());
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(alive(pid), true, "a detached service outlives its script");
+    assert.deepEqual(await reapJob(`other-${job}`), []);
+    assert.deepEqual(await reapJob(job), [pid]);
+    assert.equal(await gone(pid), true);
 });
 
 test("headroom is the nearest cgroup limit less what is not page cache", async () => {
