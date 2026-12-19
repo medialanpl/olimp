@@ -8,7 +8,6 @@ import {
     GaugeIcon,
     GitBranchIcon,
     IdCardIcon,
-    InboxIcon,
     KeyboardIcon,
     KeyRoundIcon,
     ListChecksIcon,
@@ -17,6 +16,7 @@ import {
     NotebookPenIcon,
     PaletteIcon,
     PlugIcon,
+    RadarIcon,
     ScrollTextIcon,
     SettingsIcon,
     SlidersHorizontalIcon,
@@ -81,7 +81,7 @@ export type RepoSetting = (typeof REPO_SETTINGS)[number]["key"];
 // A project's pages; Now first, what waits for a person in it.
 export const repoPages = (repo: string) =>
     [
-        { to: `/project/${repo}/now`, key: "now", Icon: InboxIcon },
+        { to: `/project/${repo}/now`, key: "now", Icon: RadarIcon },
         { to: `/project/${repo}`, key: "tasks", Icon: ListChecksIcon },
         { to: `/project/${repo}/memory`, key: "memory", Icon: BrainIcon },
         { to: `/project/${repo}/skills`, key: "skills", Icon: SparklesIcon },
