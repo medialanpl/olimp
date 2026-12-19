@@ -760,7 +760,7 @@ test("the worker runs tasks of one repository in parallel, up to the limit, each
             await new Promise((resolve) => setTimeout(resolve, 50));
         }
     } finally {
-        stop();
+        await stop();
         delete process.env.FLOW_SYNC;
     }
     for (const task of tasks) {
@@ -768,6 +768,50 @@ test("the worker runs tasks of one repository in parallel, up to the limit, each
         assert.equal(done?.status, "done", done?.error ?? "");
         assert.ok(done?.prUrl);
     }
+});
+
+test("a stopped worker reads no more of the queue and settles once its jobs and their webhooks are done", async () => {
+    const { cfg, store } = await setup("sleep 0.3; echo x > STOP.md; echo ok");
+    const task = await store.createTask({ repo: "demo", title: "One", body: "" });
+    await store.createTask({ repo: "demo", title: "Queued", body: "" });
+    let reads = 0;
+    const nextJob = store.nextJob.bind(store);
+    store.nextJob = (...args) => {
+        reads++;
+        return nextJob(...args);
+    };
+    const notified: string[] = [];
+    const webhooks = store.webhooks.bind(store);
+    store.webhooks = (repo) => {
+        notified.push(repo);
+        return webhooks(repo);
+    };
+    // The tick after the first job waits on the memory check while the worker stops.
+    let checking: () => void = () => {};
+    const checked = new Promise<void>((resolve) => {
+        checking = resolve;
+    });
+    let release: () => void = () => {};
+    const released = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    const free = async () => {
+        checking();
+        await released;
+        return Number.POSITIVE_INFINITY;
+    };
+    const stop = startWorker(store, { ...cfg, maxParallel: 2 }, 20, free);
+    await checked;
+    const stopping = stop();
+    const readsAtStop = reads;
+    release();
+    await stopping;
+    assert.equal(reads, readsAtStop, "the queue was read after the stop");
+    const done = await store.task(task.id);
+    assert.equal(done?.status, "done", done?.error ?? "");
+    assert.deepEqual(notified, ["demo"], "its webhooks were looked up before the stop settled");
+    const left = await store.tasks();
+    assert.equal(left.find((t) => t.title === "Queued")?.status, "queued");
 });
 
 test("a job waits for a busy folder without git and for an earlier task of its thread", () => {

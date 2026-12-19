@@ -371,6 +371,8 @@ test("secret values are masked in a text, whole, line by line and by an .env lin
 // Every .env line the reviews of masking found a leak in, with what dotenv from npm makes of its
 // value (dotenv is no dependency here; its rules are in the notes of src/project.ts).
 // `node --env-file` and the shell are asked for real.
+// `${OLIMP_UNSET_X}`, written so that no template reads it.
+const UNSET_BRACE = ["$", "{OLIMP_UNSET_X}"].join("");
 const ENV_CASES: { line: string; dotenv: string; dotenvOnly?: boolean }[] = [
     { line: "A=s3cr3t-pass # prod", dotenv: "s3cr3t-pass" },
     { line: "A2=s3cr3t-tab\t# prod", dotenv: "s3cr3t-tab" },
@@ -408,7 +410,7 @@ const ENV_CASES: { line: string; dotenv: string; dotenvOnly?: boolean }[] = [
     { line: 'TRAIL="val"trailing-s3cr3t', dotenv: '"val"trailing-s3cr3t' },
     // The shell expands an unset variable to nothing and joins a line ending in `\`.
     { line: "PARAM=s3cr3t$1rest", dotenv: "s3cr3t$1rest" },
-    { line: 'BRACE="ab${OLIMP_UNSET_X}cd-s3cr3t"', dotenv: "ab${OLIMP_UNSET_X}cd-s3cr3t" },
+    { line: `BRACE="ab${UNSET_BRACE}cd-s3cr3t"`, dotenv: `ab${UNSET_BRACE}cd-s3cr3t` },
     { line: "JOINED=abc\\\ndef-s3cr3t", dotenv: "abc\\" },
     // Only dotenv takes `KEY: VALUE`.
     { line: "COLON: colon-v4lue", dotenv: "colon-v4lue", dotenvOnly: true },

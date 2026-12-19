@@ -315,14 +315,24 @@ export async function testWebhook(cfg: Config, repo: string, hook: Webhook) {
 const isEvent = (status: string): status is WebhookEvent =>
     (WEBHOOK_EVENTS as readonly string[]).includes(status);
 
+const sending = new Set<Promise<void>>();
+
+// Once the webhooks being sent now are delivered or failed: the worker's stop waits for them, as
+// they read the store.
+export async function webhooksSent(): Promise<void> {
+    await Promise.allSettled([...sending]);
+}
+
 // Once a task or workflow run has ended, or a run parked at a gate or a question; a failed
 // delivery is logged and not retried.
-export async function notifyJob(
-    store: Store,
-    cfg: Config,
-    kind: JobKind,
-    id: string,
-): Promise<void> {
+export function notifyJob(store: Store, cfg: Config, kind: JobKind, id: string): Promise<void> {
+    const sent = sendJob(store, cfg, kind, id);
+    sending.add(sent);
+    void sent.finally(() => sending.delete(sent));
+    return sent;
+}
+
+async function sendJob(store: Store, cfg: Config, kind: JobKind, id: string): Promise<void> {
     try {
         const job = kind === "task" ? await store.task(id) : await store.run(id);
         const wait = job && "state" in job ? job.state?.wait : undefined;
