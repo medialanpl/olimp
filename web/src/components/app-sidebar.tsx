@@ -74,6 +74,7 @@ import {
     SidebarGroupLabel,
     SidebarHeader,
     SidebarMenu,
+    SidebarMenuBadge,
     SidebarMenuButton,
     SidebarMenuItem,
     SidebarSeparator,
@@ -96,6 +97,7 @@ import { inOrder } from "@/lib/order";
 import {
     useArchive,
     useMachine,
+    useNow,
     usePin,
     usePins,
     useRepos,
@@ -511,6 +513,7 @@ function ProjectNav({ repo, close }: { repo: string; close: () => void }) {
     const current = useCurrentRepo();
     const tasks = useTasks();
     const pins = usePins();
+    const waiting = useNow(repo).data?.needs.length ?? 0;
     const threads = threadsOf(tasks.data ?? []).filter(
         (task) => task.repo === repo && !task.archivedAt,
     );
@@ -537,6 +540,13 @@ function ProjectNav({ repo, close }: { repo: string; close: () => void }) {
                                     <span>{t(`nav.${key}`)}</span>
                                 </Link>
                             </SidebarMenuButton>
+                            {key === "now" && waiting > 0 && (
+                                <SidebarMenuBadge
+                                    aria-label={t("nav.nowCount", { count: waiting })}
+                                >
+                                    {waiting}
+                                </SidebarMenuBadge>
+                            )}
                         </SidebarMenuItem>
                     ))}
                 </SidebarMenu>

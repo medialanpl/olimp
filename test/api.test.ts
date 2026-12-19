@@ -120,8 +120,9 @@ test("a task's thread tells the state of its newest pull request on GitHub", asy
     const next = await store.createTask({ repo: "demo", title: "Two", body: "", thread: first.id });
     const open = await call("GET", `/api/tasks/${next.id}/pull-request`);
     assert.equal(open.status, 200, JSON.stringify(open.json));
-    const { checkedAt, ...fresh } = open.json;
+    const { checkedAt, changedAt, ...fresh } = open.json;
     assert.ok(typeof checkedAt === "string" && checkedAt);
+    assert.equal(changedAt, checkedAt);
     assert.deepEqual(fresh, {
         task: next.id,
         github: "acme/demo",
@@ -537,7 +538,7 @@ test("a database from before the agent column gets it with claude for old tasks"
             await migrated.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26, 27, 28,
+                24, 25, 26, 27, 28, 29,
             ],
         );
         const before = await migrated.task("0123456789ab");
@@ -1329,7 +1330,7 @@ test("a database from before workflows keeps its automations, which can then poi
             await migrated.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26, 27, 28,
+                24, 25, 26, 27, 28, 29,
             ],
         );
         assert.deepEqual(await migrated.automation("aaaaaaaaaaaa"), {
@@ -1743,7 +1744,7 @@ test("a database from stage 4 gets integrations and issues, its workflows keep w
             await migrated.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26, 27, 28,
+                24, 25, 26, 27, 28, 29,
             ],
         );
         assert.equal((await migrated.repo("demo"))?.issueLabel, null);
@@ -1796,7 +1797,7 @@ test("a new SQLite database gets every migration once, a restart changes nothing
             await store.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26, 27, 28,
+                24, 25, 26, 27, 28, 29,
             ],
         );
         const schema = tablesOf(home);
@@ -1809,7 +1810,7 @@ test("a new SQLite database gets every migration once, a restart changes nothing
             await again.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26, 27, 28,
+                24, 25, 26, 27, 28, 29,
             ],
         );
         assert.deepEqual(tablesOf(home), schema);
@@ -1846,7 +1847,7 @@ test("a database from stage 5 keeps its data and the order of its notes", async 
             await migrated.migrations(),
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26, 27, 28,
+                24, 25, 26, 27, 28, 29,
             ],
         );
         assert.equal((await migrated.repo("demo"))?.issueLabel, "olimp");

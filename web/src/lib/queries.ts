@@ -34,6 +34,7 @@ import type {
     MemorySearch,
     ModelOption,
     Note,
+    NowList,
     PlanUsage,
     ProjectCommand,
     PulledBranch,
@@ -82,6 +83,8 @@ export const keys = {
     variants: (group: string) => ["variants", group] as const,
     subtasks: (task: string) => ["subtasks", task] as const,
     runs: ["runs"] as const,
+    nows: ["now"] as const,
+    now: (repo: string) => ["now", repo] as const,
     run: (id: string) => ["run", id] as const,
     runThread: (id: string) => ["run-thread", id] as const,
     workflows: ["workflows"] as const,
@@ -195,6 +198,29 @@ export function useReadOnOpen(kind: JobKind, id: string, status: string | undefi
     useEffect(() => {
         if (finished && read === false && !skip) mutate({ kind, id, read: true });
     }, [finished, read, skip, kind, id, mutate]);
+}
+
+// A project's Now page for the caller; the event stream says when to read it again.
+export const useNow = (repo: string | null) =>
+    useQuery({
+        queryKey: keys.now(repo ?? ""),
+        queryFn: () => api<NowList>(`/api/repos/${repo}/now`),
+        enabled: !!repo,
+    });
+
+export type NowAction = "dismiss" | "snooze" | "restore";
+
+// Dismisses, snoozes or restores an item; the page comes back as it is after the change.
+export function useNowAction(repo: string) {
+    const client = useQueryClient();
+    return useMutation({
+        mutationFn: ({ action, key, until }: { action: NowAction; key: string; until?: string }) =>
+            api<NowList>(`/api/repos/${repo}/now/${action}`, {
+                method: "POST",
+                body: { key, ...(until && { until }) },
+            }),
+        onSuccess: (list) => client.setQueryData(keys.now(repo), list),
+    });
 }
 
 // The event stream brings the change too; this keeps the lists right without it.

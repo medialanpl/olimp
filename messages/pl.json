@@ -183,6 +183,10 @@
     "note": {
         "notFound": "Notatka {note} nie istnieje."
     },
+    "now": {
+        "invalidKey": "key: oczekiwano klucza pozycji ze strony Now.",
+        "invalidUntil": "until: oczekiwano chwili w ciągu najbliższych {days} dni."
+    },
     "integration": {
         "invalidName": "name: od 1 do {max} liter, cyfr, _ albo -.",
         "invalidKind": "kind: oczekiwano stdio (command, args, env) albo http (url, headers).",
@@ -450,7 +454,9 @@
             "skills": "Skille",
             "switchProject": "Zmień projekt, teraz {repo}",
             "searchProjects": "Szukaj projektów…",
-            "workspace": "Obszar roboczy"
+            "workspace": "Obszar roboczy",
+            "now": "Teraz",
+            "nowCount": "{count, plural, one {# pozycja czeka na Ciebie} few {# pozycje czekają na Ciebie} many {# pozycji czeka na Ciebie} other {# pozycji czeka na Ciebie}}"
         },
         "header": {
             "live": "Na żywo",
@@ -2689,6 +2695,71 @@
             "artemis": {
                 "name": "Artemida",
                 "role": "Zwiadowca"
+            }
+        },
+        "now": {
+            "title": "Teraz",
+            "description": "Co czeka na Ciebie w {repo} i co jest w toku.",
+            "needs": "Czeka na Ciebie",
+            "progress": "W toku",
+            "settledTitle": "Pewnie załatwione",
+            "settledHint": "Nie liczą się: ich PR scalono albo zamknięto, albo pytanie przestało czekać.",
+            "snoozedTitle": "Odłożone",
+            "snoozedHint": "Każda wraca sama o swojej porze, wcześniej, jeśli się zmieni.",
+            "emptyNeeds": "Nic na Ciebie nie czeka",
+            "emptyNeedsHint": "Tu pojawią się pytania workflowów, błędy, nieprzeczytane odpowiedzi i PR-y do scalenia.",
+            "emptyProgress": "Nic nie pracuje w tym projekcie.",
+            "since": "Od {when}",
+            "backAt": "Wraca {when}",
+            "kind": {
+                "gate": "Zatwierdzenie",
+                "ask": "Pytanie",
+                "done": "Gotowe, nieprzeczytane",
+                "failed": "Nieudane"
+            },
+            "pr": {
+                "ready": "Gotowy do scalenia",
+                "failing": "Czerwone checki",
+                "conflict": "Konflikt przy scalaniu"
+            },
+            "work": {
+                "queued": "W kolejce",
+                "running": "Pracuje",
+                "waiting": "Czeka na CI albo podzadania",
+                "done": "Gotowe",
+                "failed": "Nieudane",
+                "cancelled": "Anulowane"
+            },
+            "settled": {
+                "merged": "PR scalony",
+                "closed": "PR zamknięty",
+                "answered": "Odpowiedział ktoś inny",
+                "timedOut": "Minął czas oczekiwania"
+            },
+            "open": "Otwórz",
+            "dismiss": "Odrzuć",
+            "dismissItem": "Odrzuć {title}",
+            "dismissAll": "Odrzuć wszystkie",
+            "snoozeLabel": "Odłóż",
+            "snooze": {
+                "hour": "Na godzinę",
+                "tomorrow": "Do jutra rana",
+                "week": "Na tydzień"
+            },
+            "restore": "Przywróć",
+            "copyLink": "Kopiuj link",
+            "archive": "Archiwizuj zadanie",
+            "stop": "Zatrzymaj",
+            "more": "Więcej akcji dla {title}",
+            "undo": "Cofnij",
+            "toast": {
+                "dismissed": "Odrzucono „{title}”",
+                "dismissedAll": "Odrzucono {count, plural, one {# pozycję} few {# pozycje} many {# pozycji} other {# pozycji}}",
+                "snoozed": "Odłożono „{title}” do {when}",
+                "restored": "„{title}” wraca na listę",
+                "archived": "Zarchiwizowano „{title}”",
+                "stopping": "Zatrzymuję „{title}”…",
+                "copied": "Skopiowano link"
             }
         }
     }

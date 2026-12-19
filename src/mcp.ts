@@ -8,6 +8,7 @@ import { registerAutomationTools } from "./mcp/automations.ts";
 import { registerGithubTools } from "./mcp/github.ts";
 import { registerIntegrationTools } from "./mcp/integrations.ts";
 import { registerMemoryTools } from "./mcp/memory.ts";
+import { registerNowTools } from "./mcp/now.ts";
 import { registerProjectSettingsTools } from "./mcp/project-settings.ts";
 import { registerProjectTools } from "./mcp/projects.ts";
 import { registerSkillTools } from "./mcp/skills.ts";
@@ -140,6 +141,7 @@ export function createMcpServer(env: NodeJS.ProcessEnv = process.env): McpServer
     registerUserTools(server, call);
     registerTaskTools(server, call, file);
     registerIntegrationTools(server, call);
+    registerNowTools(server, call);
     registerProjectSettingsTools(server, call);
     registerSkillTools(server, call);
     registerAutomationTools(server, call);

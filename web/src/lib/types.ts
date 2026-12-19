@@ -81,6 +81,16 @@ export type ThreadPr = Partial<Reference> &
     Pick<Reference, "state" | "mergedAt"> & { task: string; url: string; stale: boolean };
 export type { ConfigView, GitState, WorktreeView } from "../../../src/api/project-settings.ts";
 export type { ModelOption } from "../../../src/models.ts";
+export type {
+    NowItem,
+    NowJob,
+    NowKind,
+    NowList,
+    NowPr,
+    NowSection,
+    NowSettled,
+    NowWait,
+} from "../../../src/now.ts";
 export type { PlanUsage, UsageWindow } from "../../../src/plan-usage.ts";
 export type {
     RepoSettings,

@@ -183,6 +183,10 @@
     "note": {
         "notFound": "Note {note} does not exist."
     },
+    "now": {
+        "invalidKey": "key: expected the key of an item of the Now page.",
+        "invalidUntil": "until: expected a moment in the next {days} days."
+    },
     "integration": {
         "invalidName": "name: use 1 to {max} letters, digits, _ or -.",
         "invalidKind": "kind: expected stdio (command, args, env) or http (url, headers).",
@@ -450,7 +454,9 @@
             "skills": "Skills",
             "switchProject": "Switch project, now {repo}",
             "searchProjects": "Search projects…",
-            "workspace": "Workspace"
+            "workspace": "Workspace",
+            "now": "Now",
+            "nowCount": "{count, plural, one {# item waits for you} other {# items wait for you}}"
         },
         "header": {
             "live": "Live",
@@ -2689,6 +2695,71 @@
             "artemis": {
                 "name": "Artemis",
                 "role": "Scout"
+            }
+        },
+        "now": {
+            "title": "Now",
+            "description": "What waits for you in {repo}, and what is at work.",
+            "needs": "Waits for you",
+            "progress": "In progress",
+            "settledTitle": "Probably handled",
+            "settledHint": "Not counted: their pull request was merged or closed, or the question stopped waiting.",
+            "snoozedTitle": "Snoozed",
+            "snoozedHint": "Each comes back by itself at its time, sooner if it changes.",
+            "emptyNeeds": "Nothing waits for you",
+            "emptyNeedsHint": "Questions of workflows, failures, unread answers and pull requests to merge show up here.",
+            "emptyProgress": "Nothing is at work in this project.",
+            "since": "Since {when}",
+            "backAt": "Back on {when}",
+            "kind": {
+                "gate": "Approval",
+                "ask": "Question",
+                "done": "Finished, not read",
+                "failed": "Failed"
+            },
+            "pr": {
+                "ready": "Ready to merge",
+                "failing": "Checks failing",
+                "conflict": "Merge conflict"
+            },
+            "work": {
+                "queued": "Queued",
+                "running": "Running",
+                "waiting": "Waiting for CI or subtasks",
+                "done": "Done",
+                "failed": "Failed",
+                "cancelled": "Cancelled"
+            },
+            "settled": {
+                "merged": "Pull request merged",
+                "closed": "Pull request closed",
+                "answered": "Someone else answered",
+                "timedOut": "The wait timed out"
+            },
+            "open": "Open",
+            "dismiss": "Dismiss",
+            "dismissItem": "Dismiss {title}",
+            "dismissAll": "Dismiss all",
+            "snoozeLabel": "Snooze",
+            "snooze": {
+                "hour": "For an hour",
+                "tomorrow": "Until tomorrow morning",
+                "week": "For a week"
+            },
+            "restore": "Bring back",
+            "copyLink": "Copy link",
+            "archive": "Archive task",
+            "stop": "Stop",
+            "more": "More actions for {title}",
+            "undo": "Undo",
+            "toast": {
+                "dismissed": "Dismissed “{title}”",
+                "dismissedAll": "Dismissed {count, plural, one {# item} other {# items}}",
+                "snoozed": "Snoozed “{title}” until {when}",
+                "restored": "“{title}” is back",
+                "archived": "Archived “{title}”",
+                "stopping": "Stopping “{title}”…",
+                "copied": "Link copied"
             }
         }
     }

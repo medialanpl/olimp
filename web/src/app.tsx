@@ -16,6 +16,7 @@ import { LoginPage } from "@/pages/login";
 import { ProjectMemoryPage } from "@/pages/memory";
 import { NewTaskPage } from "@/pages/new-task";
 import { NotFoundPage } from "@/pages/not-found";
+import { NowPage } from "@/pages/now";
 import { ForgotPasswordPage, SetPasswordPage } from "@/pages/password";
 import { RepoSettingsPage } from "@/pages/repo";
 import { SettingsPage } from "@/pages/settings";
@@ -90,6 +91,7 @@ export function App() {
                         element={<Navigate to="/settings/general/projects" replace />}
                     />
                     <Route path="project/:id" element={<TasksPage />} />
+                    <Route path="project/:id/now" element={<NowPage />} />
                     <Route path="project/:id/git" element={<GitPage />} />
                     <Route path="project/:id/automations" element={<AutomationsPage />} />
                     <Route
