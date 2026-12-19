@@ -98,8 +98,17 @@
   free memory a job needs to start, the projects and browse folders): checked, saved in the `settings` table as JSON and applied to the running
   configuration at once; the environment gives the defaults, and a saved value that no longer holds
   (a folder that is gone) falls back to it with a warning at start.
-- `src/machine.ts`: the machine for the panel (host, user, CPU use since the previous call, memory,
-  load, cores, OLIMP's own process), the installed agents with their versions and whether the
+- `src/liveness.ts`: OLIMP's signs of life for systemd and the log. Under the service
+  (`NOTIFY_SOCKET` set) it tells systemd it is ready once the API listens and then sends `WATCHDOG=1`
+  every 15 seconds from a timer on the event loop, through `systemd-notify` (Node cannot write to a
+  datagram socket), so a stuck loop gets the service killed by `WatchdogSec=` and started again; the
+  variables are taken out of the environment before anything spawns, so no agent speaks for OLIMP.
+  Every 10 seconds it samples the event loop delay (`perf_hooks.monitorEventLoopDelay`) and
+  MemAvailable, warns in the log at most once a minute when p99 passes 1 second or less than 1 GB
+  is available (with OLIMP's RSS and running jobs), and logs the service's memory limit at start,
+  or that the user manager has no memory controller delegated.
+- `src/machine.ts`: the machine for the panel (host, user, CPU use since the previous call, memory
+  with MemAvailable, load, cores, OLIMP's own process and its event loop delay), the installed agents with their versions and whether the
   caller is logged in, and OLIMP's version: the git checkout it runs from, a check of `origin` at
   start and every six hours, and the self-update (see [Version and update](#version-and-update)).
 - `src/cron.ts`: the five-field cron parser and matcher, without a dependency.
@@ -1293,7 +1302,8 @@ shared; the paths below are under `/api/tasks/:id` or `/api/workflow-runs/:id`:
 Output reaches the panel through the event stream as `{type: "terminal", owner, id}`, at most every
 25 ms per session and never with the output itself; the panel then reads it from its cursor, also
 after a reconnect. A tab is named by the shell's first direct child in the process table (`ps`,
-read at most once a second while the panel polls every 3 seconds), which also says whether closing
+run asynchronously, so a slow one never stalls the API, and read at most once a second while the
+panel polls every 3 seconds), which also says whether closing
 it would stop something; a host that cannot read the table makes the panel ask. Closing a tab sends
 SIGHUP and, 2 seconds later, SIGKILL to every process group under the shell, read before the first
 signal, since an interactive shell gives each job a group of its own; the shell must still be

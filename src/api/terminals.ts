@@ -96,7 +96,7 @@ export async function terminalsRoute(
                 {
                     available: typeof pty !== "string",
                     ...(typeof pty === "string" ? { reason: pty } : { shells: shells() }),
-                    sessions: terminalsOf(owner),
+                    sessions: await terminalsOf(owner),
                     folder,
                     host: hostname(),
                     takeOver:

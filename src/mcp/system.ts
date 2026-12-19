@@ -27,8 +27,10 @@ export function registerSystemTools(
         "olimp_get_machine",
         {
             description:
-                "Show the machine OLIMP runs on: host, system user, CPU use, memory, load average, " +
-                "cores, and OLIMP's own memory, uptime and running jobs.",
+                "Show the machine OLIMP runs on: host, system user, CPU use, memory (available is " +
+                "MemAvailable), load average, cores, and OLIMP's own memory (RSS), uptime, running " +
+                "jobs and event loop delay in ms over the last 10 seconds (p50, p99, max; null " +
+                "right after the start). A p99 over 1000 ms means OLIMP is starved, e.g. swapping.",
         },
         () => call("GET", "/api/machine"),
     );

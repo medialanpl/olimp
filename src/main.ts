@@ -14,6 +14,7 @@ import { startAutoMerge } from "./github.ts";
 import { HttpError } from "./http.ts";
 import { t } from "./i18n.ts";
 import { startGithubPoller } from "./issues.ts";
+import { reportMemoryLimit, startHeartbeat, startLoadMonitor, takeNotifyEnv } from "./liveness.ts";
 import { currentVersion, startUpdateCheck } from "./machine.ts";
 import { loadMail } from "./mail.ts";
 import { ensureUpkeep } from "./memory-upkeep.ts";
@@ -59,6 +60,8 @@ async function openFolder(store: Store, cfg: Config, folder: string): Promise<st
 }
 
 export async function start(folder: string | null = null): Promise<void> {
+    // Before anything spawns: systemd's variables are OLIMP's own, not its children's.
+    const systemd = takeNotifyEnv();
     const base = loadConfig();
     // In a terminal the facts wait for the banner; in a log each is a line as it comes.
     const tty = process.stdout.isTTY;
@@ -156,6 +159,8 @@ export async function start(folder: string | null = null): Promise<void> {
         })
         .listen(cfg.port, "127.0.0.1", () => {
             const url = `http://127.0.0.1:${cfg.port}`;
+            // Ready for systemd (Type=notify), and the watchdog's heartbeat from here on.
+            startHeartbeat(systemd);
             if (!tty) {
                 console.log(`OLIMP on ${url}, the panel and the API (data in ${cfg.home})`);
                 return;
@@ -181,6 +186,8 @@ export async function start(folder: string | null = null): Promise<void> {
     startAutoMerge(store, cfg);
     startEventPurge(store);
     startUpdateCheck();
+    startLoadMonitor();
+    if (process.env.OLIMP_SERVICE) await reportMemoryLimit();
 }
 
 if (import.meta.main) await start();

@@ -26,11 +26,14 @@ const CLI = join(import.meta.dirname, `cli${EXT}`);
 // From the installing shell: where the agents' CLIs are, and which instance. Secrets stay in .env.
 const PASSED = ["PATH", "OLIMP_HOME", "OLIMP_PORT"];
 
+const STATUS_PROPERTIES = ["WatchdogUSec", "MemoryHigh", "MemoryMax", "MemoryCurrent"];
+
 export const SERVICE_USAGE = `olimp service <command>
   install     run OLIMP from this checkout (a clean main) or this npm install as a systemd user
               service, started with the system, and link \`olimp\` from a checkout
   restart     install dependencies, build the panel and restart (running tasks are interrupted)
-  start, stop, status
+  status      systemd's status, the watchdog's interval and the memory limit
+  start, stop
   logs        follow the log
   uninstall   remove the service and the link
   watchdog    one check of the service's /health (its timer runs it every minute)`;
@@ -38,14 +41,42 @@ export const SERVICE_USAGE = `olimp service <command>
 // systemd expands % and reads backslashes and quotes inside a quoted word.
 const word = (value: string) => `"${value.replace(/[\\"]/g, "\\$&").replaceAll("%", "%%")}"`;
 
-// Without pnpm (the npm package) the unit starts the build it holds.
+const SIZE = /^(\d+(?:\.\d+)?)([KMGT]?)$/i;
+const POWERS = { "": 0, K: 1, M: 2, G: 3, T: 4 } as const;
+
+// MemoryHigh= (the kernel reclaims and slows OLIMP down) and MemoryMax= (the OOM killer acts inside
+// OLIMP's group): 80% and 90% of the machine's RAM, or OLIMP_MEMORY_MAX as systemd writes a size
+// (`12G`, `75%`) with MemoryHigh= at 90% of it, `infinity` for none. Null when the value is wrong.
+export function memoryLimits(value: string | undefined): { high: string; max: string } | null {
+    const given = value?.trim();
+    if (!given) return { high: "80%", max: "90%" };
+    if (given === "infinity") return { high: "infinity", max: "infinity" };
+    const percent = /^(\d+(?:\.\d)?)%$/.exec(given)?.[1];
+    if (percent !== undefined) {
+        const share = Number(percent);
+        if (share <= 0 || share > 100) return null;
+        return { high: `${Math.round(share * 9) / 10}%`, max: `${share}%` };
+    }
+    const size = SIZE.exec(given);
+    if (!size) return null;
+    const unit = (size[2] ?? "").toUpperCase() as keyof typeof POWERS;
+    const bytes = Math.floor(Number(size[1]) * 1024 ** POWERS[unit]);
+    if (bytes < 256 << 20) return null;
+    return { high: String(Math.floor(bytes * 0.9)), max: String(bytes) };
+}
+
+// Without pnpm (the npm package) the unit starts the build it holds. `notify` is whether this
+// machine has systemd-notify, which OLIMP's heartbeat to systemd's watchdog needs.
 export function unitFile(
     node: string,
     pnpm: string | null,
     env: NodeJS.ProcessEnv,
     root = ROOT,
     ext = EXT,
+    notify = true,
 ): string {
+    const memory = memoryLimits(env.OLIMP_MEMORY_MAX);
+    if (!memory) throw new Error(`OLIMP_MEMORY_MAX is not a size: ${env.OLIMP_MEMORY_MAX}`);
     const passed = PASSED.filter((name) => env[name]).map(
         (name) => `Environment=${word(`${name}=${env[name]}`)}`,
     );
@@ -55,6 +86,26 @@ export function unitFile(
         "After=network-online.target",
         "",
         "[Service]",
+        // OLIMP tells systemd it listens (READY=1), then beats every 15 s from its event loop
+        // through systemd-notify, a child: a loop stuck for 2 minutes gets OLIMP killed and started
+        // again. The kill is SIGKILL: no core dump of a process that may hold gigabytes.
+        ...(notify
+            ? [
+                  "Type=notify",
+                  "NotifyAccess=all",
+                  "WatchdogSec=120",
+                  "WatchdogSignal=SIGKILL",
+                  // The install and the build before it, then OLIMP's own start, until READY=1.
+                  "TimeoutStartSec=15min",
+              ]
+            : []),
+        // A leak fills OLIMP's group, not the machine: past MemoryHigh= the kernel reclaims from it,
+        // at MemoryMax= the OOM killer picks inside it. An agent killed fails its task, OLIMP goes
+        // on; OLIMP killed is started again.
+        // No specifiers here: systemd reads `90%` as a share of RAM, `90%%` as an error.
+        `MemoryHigh=${memory.high}`,
+        `MemoryMax=${memory.max}`,
+        "OOMPolicy=continue",
         `WorkingDirectory=${root.replaceAll("%", "%%")}`,
         "Environment=OLIMP_SERVICE=1",
         ...passed,
@@ -186,9 +237,28 @@ async function install(): Promise<number> {
         );
         return 1;
     }
+    const memoryMax = serviceSetting("OLIMP_MEMORY_MAX");
+    if (!memoryLimits(memoryMax)) {
+        console.error(
+            `OLIMP_MEMORY_MAX=${memoryMax} is not a size of at least 256M: e.g. 12G, 75% or infinity`,
+        );
+        return 1;
+    }
+    const notify = await resolveBin("systemd-notify").then(
+        () => true,
+        () => false,
+    );
+    if (!notify)
+        console.warn("systemd-notify not found: the service runs without systemd's watchdog");
+    if (!memoryDelegated())
+        console.warn(
+            "the systemd user manager has no memory controller delegated: MemoryHigh= and " +
+                "MemoryMax= will have no effect (see the guide, As a service)",
+        );
     mkdirSync(dirname(UNIT), { recursive: true });
     const pnpm = EXT === ".ts" ? await resolveBin("pnpm") : null;
-    writeFileSync(UNIT, unitFile(process.execPath, pnpm, process.env));
+    const env = { ...process.env, OLIMP_MEMORY_MAX: memoryMax };
+    writeFileSync(UNIT, unitFile(process.execPath, pnpm, env, ROOT, EXT, notify));
     const units = watchdogUnits(process.execPath, process.env);
     writeFileSync(join(UNITS, `${WATCHDOG}.service`), units.service);
     writeFileSync(join(UNITS, `${WATCHDOG}.timer`), units.timer);
@@ -211,10 +281,26 @@ async function install(): Promise<number> {
     return systemctl("restart", NAME);
 }
 
-function servicePort(): string {
+// A variable of the shell, else of the checkout's .env, which the service reads too.
+function serviceSetting(name: string): string | undefined {
     const dotenv = join(ROOT, ".env");
-    const fromFile = existsSync(dotenv) ? parseEnv(readFileSync(dotenv, "utf8")).OLIMP_PORT : null;
-    return process.env.OLIMP_PORT ?? fromFile ?? "4850";
+    const fromFile = existsSync(dotenv) ? parseEnv(readFileSync(dotenv, "utf8"))[name] : undefined;
+    return process.env[name] ?? fromFile;
+}
+
+const servicePort = () => serviceSetting("OLIMP_PORT") ?? "4850";
+
+// Whether the user manager may set memory limits on its services (cgroup v2, `memory` delegated
+// to user@<uid>.service, the default of current systemd).
+export function memoryDelegated(root = "/sys/fs/cgroup", uid = process.getuid?.() ?? 0): boolean {
+    const manager = join(root, "user.slice", `user-${uid}.slice`, `user@${uid}.service`);
+    try {
+        return readFileSync(join(manager, "cgroup.controllers"), "utf8")
+            .split(/\s+/)
+            .includes("memory");
+    } catch {
+        return false;
+    }
 }
 
 async function portTaken(): Promise<boolean> {
@@ -305,8 +391,12 @@ export async function service(command: string | undefined): Promise<number> {
         case "stop":
         case "restart":
             return systemctl(command, NAME);
-        case "status":
-            return systemctl("status", NAME, "--no-pager");
+        case "status": {
+            const code = systemctl("status", NAME, "--no-pager");
+            // What the unit holds OLIMP to: a unit from before them shows 0 and infinity.
+            systemctl("show", NAME, ...STATUS_PROPERTIES.flatMap((name) => ["-p", name]));
+            return code;
+        }
         case "watchdog":
             return watchdog();
         case "logs":
