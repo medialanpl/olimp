@@ -375,7 +375,7 @@
     "web": {
         "ref": {
             "notChecked": "Nie sprawdzono",
-            "neverChecked": "Jeszcze nie sprawdzono: OLIMP odczyta stan w ciągu minuty",
+            "neverChecked": "Jeszcze nie odczytano z GitHuba",
             "checked": "Sprawdzono {when}",
             "kind": {
                 "pr": "Pull request #{number}",
@@ -386,13 +386,17 @@
                     "open": "Otwarty",
                     "draft": "Szkic",
                     "merged": "Scalony",
-                    "closed": "Zamknięty"
+                    "closed": "Zamknięty",
+                    "not_planned": "Zamknięty",
+                    "missing": "Nie znaleziono"
                 },
                 "issue": {
                     "open": "Otwarte",
                     "draft": "Otwarte",
                     "merged": "Zamknięte",
-                    "closed": "Zamknięte"
+                    "closed": "Zamknięte",
+                    "not_planned": "Nieplanowane",
+                    "missing": "Nie znaleziono"
                 }
             },
             "checks": {
@@ -413,7 +417,11 @@
                 "blocked": "Scalanie zablokowane",
                 "behind": "Za gałęzią bazową",
                 "unknown": "Możliwość scalenia nieznana"
-            }
+            },
+            "stale": "Ostatni odczyt {when}: od tej pory GitHub nie podał nowszego stanu",
+            "missing": "GitHub nie zna tego numeru w {repo}",
+            "more": "+{count}",
+            "moreLabel": "{count, plural, one {# wcześniejszy pull request} few {# wcześniejsze pull requesty} many {# wcześniejszych pull requestów} other {# wcześniejszego pull requesta}} tego wątku"
         },
         "nav": {
             "tasks": "Zadania",

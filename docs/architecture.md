@@ -1024,26 +1024,53 @@ and `checkedAt` null.
 
 `startReferences` (`src/references.ts`) runs in the API process: every 60 seconds it takes
 `trackedReferences` (the references of the tasks not archived and of every run), leaves out the
-settled ones (merged, or closed and read in the last 30 minutes) and asks each repository once with
-`gh api graphql`, every reference an alias (`n<number>: pullRequest(number: N)` or `issue`) with
-its state, draft flag, title, `mergeable`, `mergeStateStatus`, `reviewDecision`, `mergedAt` and the
-head commit's `statusCheckRollup`, at most 100 per query, with the merge info preview's media type
-that `mergeStateStatus` needs (as `gh pr view` sends it). gh exits with an error when one of them
-is missing but still prints the rest, which is stored. A repository that fails is logged and keeps
-its states; a rate limit (gh's own message on stderr says so, never the data, which holds titles;
+settled ones (merged, or closed, not planned or missing and read in the last 10 minutes) and asks
+each repository once with `gh api graphql`, every reference an alias (`n<number>:
+pullRequest(number: N)`, or `issueOrPullRequest` for an issue, since `issue` answers a pull
+request's number as not found and such a reference is left out) with its state, draft flag, title, `mergeable`,
+`mergeStateStatus`, `reviewDecision`, `mergedAt`, the head commit (its `statusCheckRollup`, date
+and first parent), the newest "changes requested" review and its author, the reviewers asked now
+(people and apps by login, teams only in the count: a team's fields need the `read:org` scope a
+token may lack, and GitHub would refuse the whole query) and the timeline's newest review requests (an issue: its state and `stateReason`), at most 100 per query,
+with the merge info preview's media type that `mergeStateStatus` needs (as `gh pr view` sends it).
+gh exits with an error when one of them is missing but still prints the rest, which is stored.
+
+`reviewOfSignals` turns those into whose move it is. GitHub keeps `CHANGES_REQUESTED` until a
+reviewer submits again, so it stays `changes_requested` only while nothing answered it: its author
+asked for a review again after it (and still asked), or a head commit newer than it (by the
+commit's date, as GitHub tells no push time there, so a rebase counts as new work) (for a merge
+commit at the head, a branch brought up to date with its base, its first parent's date) make it
+`review_required`; a missing date keeps it standing. `APPROVED` is final, and with no decision a
+reviewer still asked (a repository without a review rule) is `review_required`. `gh pr view` and
+`gh pr list` tell only the decision, so their reads (`plainReviewOf` in `src/github.ts`) store an
+approval or a pending requirement and leave any other stored review as it is.
+
+An alias GitHub answers null with a `NOT_FOUND` error at its path is `missing` (an issue's
+`stateReason` `NOT_PLANNED` is `not_planned`); `saveReferences` never stores `missing` over a pull
+request's known state, since a pull request is not deleted, only hidden from the login. An answer
+without the repository (deleted, renamed, out of reach) is `RepoUnavailable`: that repository's
+states stay and it is skipped for `REFRESH_MS * 2^failures` (up to 30 minutes), logged at its first
+failure and when it answers again; the pauses live in memory, beside the loop. Any other repository
+that fails is paused the same way; a rate limit (gh's own message on stderr says so, never the data, which holds titles;
 or the answer's error type is `RATE_LIMITED`) ends the cycle and doubles the pause, up to 30
 minutes, until a cycle passes. The cycle reads only the columns that name a reference, never a
 task's log. A pull request at an address that is not github.com has no reference; the panel keeps a
 plain link to it.
 
-The other reads of GitHub store what they saw through the same `saveReferences`: `readPull` for
+The other reads of GitHub store what they saw through the same `saveReferences`: `readPull` right
+after a task or run opens a pull request (so its chip has a state at once, not after the next
+cycle), for
 `GET /api/tasks/:id/pull-request` (which answers with the stored state, `stale: true`, when gh
 fails) and for a continuation checking its thread's pull request, `autoMerge` for the labelled pull
 requests it lists (and the one it merged), and the project's Git page (`listItems`, `detailOf`).
 The `reference` event on the bus carries each change to the panel, whose `web/src/lib/events.ts`
 puts it into every cached task and run that names it, and to `olimp_watch_events`. The panel shows
 a reference with `RefChip` (`web/src/components/ref-chip.tsx`) in the task table, the dashboard,
-the sidebar, the task's header and chat and the run's header.
+the sidebar, the task's header and chat, the run's header, its CI wait and the graph's end panel.
+A thread that moved to a new pull request shows the newest one with "+N" beside it: the others,
+oldest first, from `threadsOf` (`web/src/lib/reads.ts`) as `earlierPrs`. The chip's tooltip says
+when the state was read, and for an open one read over 15 minutes ago that GitHub has not answered
+since.
 
 ## Now
 

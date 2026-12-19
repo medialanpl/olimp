@@ -65,7 +65,7 @@ import {
     useTasks,
 } from "@/lib/queries";
 import { FINISHED, needsYou, threadsOf, unreadOf } from "@/lib/reads";
-import type { RunStatus, RunSummary, TaskSummary } from "@/lib/types";
+import type { Reference, RunStatus, RunSummary, TaskSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const STATUSES: RunStatus[] = ["queued", "running", "waiting", "done", "failed", "cancelled"];
@@ -90,8 +90,13 @@ type Row = Omit<RunSummary, "name" | "workflow" | "currentNode" | "input"> &
         unread: boolean;
         // The newest step of a task's thread, whose read the row shows.
         last: string;
+        // The thread's pull requests before its newest one.
+        earlierPrs?: Reference[];
     };
-const fromTask = (task: TaskSummary & { last: string }, pinned: boolean): Row => ({
+const fromTask = (
+    task: TaskSummary & { last: string; earlierPrs?: Reference[] },
+    pinned: boolean,
+): Row => ({
     ...task,
     run: false,
     workflow: null,
@@ -367,7 +372,11 @@ const COLUMNS: DataTableColumnDef<Row>[] = [
         cell: ({ row }) =>
             row.original.refs.pr || row.original.refs.issue || row.original.prUrl ? (
                 <div className="flex flex-wrap gap-1">
-                    <JobRefChips refs={row.original.refs} prUrl={row.original.prUrl} />
+                    <JobRefChips
+                        refs={row.original.refs}
+                        prUrl={row.original.prUrl}
+                        earlier={row.original.earlierPrs}
+                    />
                 </div>
             ) : (
                 <span className="text-muted-foreground">–</span>

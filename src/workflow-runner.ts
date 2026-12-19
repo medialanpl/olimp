@@ -10,6 +10,7 @@ import { SCRATCH_KEEP_DAYS } from "./limits.ts";
 import { must } from "./proc.ts";
 import { projectSecrets } from "./project.ts";
 import { openPullRequest, requestedBy } from "./pull-requests.ts";
+import { readPull } from "./references.ts";
 import type {
     Child,
     JobKind,
@@ -295,6 +296,8 @@ async function pullRequestNode(walk: Walk, node: NodeOf<"github.draft-pr">): Pro
     );
     let unlabelled = "";
     if (prUrl && prUrl !== existing) {
+        // Read at once, so the run's chip does not wait for the background read.
+        await readPull(store, walk.cfg, prUrl).catch(() => {});
         await store.updateRun(wr.id, { prUrl });
         try {
             await labelPr(walk.cfg, w.repo, prUrl, w.repo.settings.prLabels);

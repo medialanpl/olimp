@@ -173,7 +173,7 @@ test("a project's issues and pull requests list with their labels; an admin merg
     const seven = await store.reference("acme/demo", 7);
     assert.deepEqual(
         [seven?.state, seven?.checks, seven?.review, seven?.merge],
-        ["open", "passing", "none", "clean"],
+        ["open", "passing", null, "clean"],
     );
     const merge = one.json.merge as { ready: boolean; methods: string[]; headSha: string };
     assert.deepEqual([merge.ready, merge.methods, merge.headSha], [true, ["squash", "merge"], SHA]);

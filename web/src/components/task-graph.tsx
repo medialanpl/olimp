@@ -5,6 +5,7 @@ import { type EdgeKind, SidePanel } from "@/components/flow/canvas";
 import { FlowGraph, type NodeView, useNodeTitle } from "@/components/flow/graph";
 import { Markdown } from "@/components/markdown";
 import { Fact } from "@/components/page";
+import { RefChip } from "@/components/ref-chip";
 import { STEP_TONE } from "@/components/run/graph";
 import { StepState } from "@/components/run/steps";
 import { isActive } from "@/components/task-chat";
@@ -139,18 +140,24 @@ export function TaskGraph({
                     </Fact>
                     <Fact label={t("fields.cost")}>{format.cost(total)}</Fact>
                     <Fact label={t("task.graph.steps")}>{format.count(thread.length)}</Fact>
-                    {last.prUrl && (
+                    {last.refs.pr ? (
                         <Fact label={t("fields.pr")}>
-                            <a
-                                href={last.prUrl}
-                                target="_blank"
-                                rel="noreferrer noopener"
-                                className="inline-flex items-center gap-1 hover:underline"
-                            >
-                                GitHub
-                                <ArrowUpRightIcon className="size-3.5" />
-                            </a>
+                            <RefChip reference={last.refs.pr} label />
                         </Fact>
+                    ) : (
+                        last.prUrl && (
+                            <Fact label={t("fields.pr")}>
+                                <a
+                                    href={last.prUrl}
+                                    target="_blank"
+                                    rel="noreferrer noopener"
+                                    className="inline-flex items-center gap-1 hover:underline"
+                                >
+                                    GitHub
+                                    <ArrowUpRightIcon className="size-3.5" />
+                                </a>
+                            </Fact>
+                        )
                     )}
                 </dl>
                 {last.log.trim() && <Markdown>{last.log}</Markdown>}

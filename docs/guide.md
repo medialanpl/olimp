@@ -273,7 +273,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/tasks/:id/commits/:sha` | one of those commits with its `files` and `diff`; `task.commitNotFound` for any other commit |
 | `GET /api/tasks/:id/files` | `{task, branch, head, files, truncated}`: every path at the head of the task's branch; with `?path=` one file: `{path, size, binary, content, truncated, image}` (`task.fileNotFound`, `task.badPath`) |
 | `GET /api/tasks/:id/thread` | the task's whole thread, oldest first: its first task and every continuation |
-| `GET /api/tasks/:id/pull-request` | the newest pull request of the task's thread read from GitHub now and stored: `url`, `github`, `number`, `title`, `state` (`open`, `draft`, `merged`, `closed`), `mergedAt`, `checks`, `review`, `merge`, `checkedAt` and `stale` (true when GitHub could not answer and this is the last state read; with none, `github.unavailable`) |
+| `GET /api/tasks/:id/pull-request` | the newest pull request of the task's thread read from GitHub now and stored: `url`, `github`, `number`, `title`, `state` (`open`, `draft`, `merged`, `closed`, `missing`), `mergedAt`, `checks`, `review`, `merge`, `checkedAt` and `stale` (true when GitHub could not answer and this is the last state read; with none, `github.unavailable`) |
 | `POST /api/tasks/:id/cancel` | cancel a queued or running task; replies once it is `cancelled` (`task.notCancellable` when it has finished) |
 | `POST /api/tasks/:id/retry` | queue a finished task again as a new one with the same template, `retryOf` the first, on your behalf (`task.notFinished` while queued or running) |
 | `POST /api/tasks/:id/continue` `{body, title?, model?, effort?, attachments?}` | queue the next task of the task's thread, on the thread's branch and pull request, on your behalf; it keeps the thread's agent, model and level, and a new `model` without `effort` goes back to the agent's default level |
@@ -1074,25 +1074,34 @@ Every task and run in the API (lists and one) carries it in `refs`: `refs.pr` an
 mergedAt, checkedAt, changedAt}` or null when the job has none (`changedAt`: since when its state,
 checks, review and merge are as they are):
 
-- `state`: `open`, `draft`, `merged` or `closed` (an issue is `open` or `closed`); null, with
-  `checkedAt`, until OLIMP read it once.
+- `state`: `open`, `draft`, `merged` or `closed`; an issue is `open`, `closed` (done) or
+  `not_planned` (closed as not planned). `missing` when GitHub has no such number in the
+  repository (an issue deleted, a number mistyped); a pull request OLIMP once read keeps its last
+  state instead. Null, with `checkedAt`, until OLIMP read it once.
 - `checks` (pull requests): `passing`, `failing`, `pending` or `none`, GitHub's rollup of the
   head commit's checks.
-- `review`: `approved`, `changes_requested`, `review_required` or `none`.
+- `review`: `approved`, `changes_requested`, `review_required` or `none`, as whose move it is:
+  requested changes count as answered (`review_required`) once the author pushes new work or asks
+  the reviewer again, and a reviewer someone asked is `review_required` also in a repository with
+  no review rule.
 - `merge`: `clean`, `conflicting`, `blocked`, `behind` or `unknown`; null once merged or closed.
 
 About every 60 seconds OLIMP reads them again for the tasks not archived and the runs, one
 `gh api graphql` call per repository. A merged pull request is final and never read again, a
-closed one every 30 minutes (it may be opened again), and a repository with nothing open is not
-asked at all. When GitHub's rate limit is reached the pause doubles, up to 30 minutes. A
-failed read keeps the last state and the time it was read: a state once known never turns back
-into unknown. Every other read of GitHub stores what it saw too: the task page
+closed, not planned or missing one every 10 minutes (it may be opened again), and a repository with
+nothing open is not asked at all. When GitHub's rate limit is reached the pause doubles, up to 30
+minutes; a repository that is deleted, renamed or out of the login's reach waits longer after each
+failure, up to 30 minutes, and is logged once. A failed read keeps the last state and the time it
+was read: a state once known never turns back into unknown, and the chip's tooltip says when
+GitHub last answered. A pull request OLIMP opens is read at once. Every other read of GitHub stores
+what it saw too: the task page
 (`GET /api/tasks/:id/pull-request`), a continuation checking its thread's pull request, auto-merge
 and the project's Git page. A change of state is published on `GET /api/events` as
 `event: reference`, and the panel updates its lists and pages without reloading. In the panel the
 pull request and issue of a task show as a chip: its number, the state by icon and colour, a dot
 for the checks (green, red, pulsing while they run) and a sign for the review or a conflict, the
-rest on hover.
+rest on hover. A thread that opened more than one pull request shows the newest with "+N" beside
+it, which lists the others.
 
 ### Now
 

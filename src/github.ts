@@ -68,6 +68,8 @@ interface GhItem {
 interface GhPr extends GhItem {
     body?: string;
     state: string;
+    // An issue's: why it was closed (COMPLETED, NOT_PLANNED, REOPENED).
+    stateReason?: string | null;
     mergedAt?: string | null;
     mergeable?: string | null;
     mergeStateStatus?: string | null;
@@ -190,6 +192,24 @@ export function stateOf(state: string, draft: boolean | undefined): RefState | n
     return value === "merged" || value === "closed" ? value : null;
 }
 
+// An issue's state: closed as not planned is the opposite of done, so it keeps its own word.
+export function issueStateOf(state: string, reason: string | null | undefined): RefState | null {
+    const value = stateOf(state, false);
+    if (value === "merged") return null;
+    return value === "closed" && (reason ?? "").toUpperCase() === "NOT_PLANNED"
+        ? "not_planned"
+        : value;
+}
+
+// The review decision as `gh pr view` and `gh pr list` give it. Only an approval or a pending
+// requirement is taken as it is: "changes requested" stays so after the author answered, and no
+// decision may still hide a reviewer someone asked, which only the background read can tell
+// (see `reviewOfSignals` in src/references.ts), so those leave the stored review as it is.
+export function plainReviewOf(decision: string | null | undefined): RefReview | undefined {
+    const review = reviewOf(decision);
+    return review === "approved" || review === "review_required" ? review : undefined;
+}
+
 // What `gh pr view` or `gh pr list --json` told about a pull request, to store; `url` names it
 // when the answer does not. A list without the merge fields leaves checks, review and merge out.
 export function prReadOf(pr: Partial<GhPr>, url: string, full = true): RefRead | null {
@@ -209,7 +229,7 @@ export function prReadOf(pr: Partial<GhPr>, url: string, full = true): RefRead |
     return {
         ...read,
         checks: checksOf((pr.statusCheckRollup ?? []).map((c) => checkOf(c).state)),
-        review: reviewOf(pr.reviewDecision),
+        review: plainReviewOf(pr.reviewDecision),
         merge:
             state === "merged" || state === "closed"
                 ? null
@@ -303,14 +323,20 @@ export async function listItems(
 }
 
 export function issueReadOf(
-    issue: { number?: number; title?: string; url?: string; state?: string },
+    issue: {
+        number?: number;
+        title?: string;
+        url?: string;
+        state?: string;
+        stateReason?: string | null;
+    },
     url: string,
 ): RefRead | null {
     // `gh issue view` also shows a pull request by its number: that one is not an issue.
     if (refOfUrl(issue.url ?? url)?.kind === "pr") return null;
     const named = refOfUrl(issue.url ?? url) ?? refOfUrl(url);
-    const state = stateOf(String(issue.state ?? ""), false);
-    if (!named || !state || state === "merged") return null;
+    const state = issueStateOf(String(issue.state ?? ""), issue.stateReason);
+    if (!named || !state) return null;
     return {
         github: named.github,
         kind: "issue",
@@ -329,7 +355,7 @@ export async function detailOf(
     number: number,
     store?: Store,
 ) {
-    const fields = `${kind === "prs" ? PR_FIELDS : ITEM_FIELDS},body,state`;
+    const fields = `${kind === "prs" ? PR_FIELDS : `${ITEM_FIELDS},stateReason`},body,state`;
     const args = [kind === "prs" ? "pr" : "issue", "view", String(number), "--repo", github];
     const item = await ghJson<GhPr>(cfg, [
         ...args,
