@@ -202,7 +202,8 @@ export function registerWorkflowTools(
         "olimp_list_workflow_runs",
         {
             description:
-                "List recent workflow runs: status, current node, branch, pull request, error.",
+                "List recent workflow runs: status, current node, branch, pull request, error, " +
+                "and in refs.pr the last known state of the pull request on GitHub.",
         },
         () => call("GET", "/api/workflow-runs"),
     );
@@ -211,7 +212,8 @@ export function registerWorkflowTools(
         {
             description:
                 "Show one workflow run with the state of every step it reached: status, start, " +
-                "end, log tail and error.",
+                "end, log tail and error, and in refs.pr the last known state of its pull request " +
+                "on GitHub.",
             inputSchema: { id },
         },
         ({ id }) => call("GET", `/api/workflow-runs/${id}`),

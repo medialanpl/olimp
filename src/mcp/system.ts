@@ -228,8 +228,9 @@ export function registerSystemTools(
         {
             description:
                 "Listen to OLIMP's live events for a while and return them in order: changes of " +
-                "tasks (type task) and workflow runs (type run), and agent events of running " +
-                "steps (type agent). Ends after the given seconds or events.",
+                "tasks (type task) and workflow runs (type run), agent events of running steps " +
+                "(type agent), and new states of the pull requests and issues of tasks and runs " +
+                "on GitHub (type reference). Ends after the given seconds or events.",
             inputSchema: {
                 seconds: z
                     .number()

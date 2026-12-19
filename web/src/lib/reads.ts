@@ -26,6 +26,7 @@ type ThreadStep = Pick<
     | "createdAt"
     | "costUsd"
     | "prUrl"
+    | "refs"
 >;
 
 // One entry per thread, as one task: the first task's identity (its id is what pins and archives),
@@ -60,6 +61,11 @@ export function threadsOf<T extends ThreadStep>(tasks: T[]): (T & { last: string
             ),
             // A step still running or failed has no PR of its own, the thread's stays.
             prUrl: steps.findLast((task) => task.prUrl)?.prUrl ?? null,
+            // The newest pull request's state, and the issue the thread came from.
+            refs: {
+                pr: steps.findLast((task) => task.refs.pr)?.refs.pr ?? null,
+                issue: first.refs.issue,
+            },
             last: last.id,
         };
     });

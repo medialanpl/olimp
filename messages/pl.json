@@ -369,6 +369,48 @@
         "olimp": "Ten adres to sam OLIMP, którego podgląd nie pokazuje."
     },
     "web": {
+        "ref": {
+            "notChecked": "Nie sprawdzono",
+            "neverChecked": "Jeszcze nie sprawdzono: OLIMP odczyta stan w ciągu minuty",
+            "checked": "Sprawdzono {when}",
+            "kind": {
+                "pr": "Pull request #{number}",
+                "issue": "Issue #{number}"
+            },
+            "state": {
+                "pr": {
+                    "open": "Otwarty",
+                    "draft": "Szkic",
+                    "merged": "Scalony",
+                    "closed": "Zamknięty"
+                },
+                "issue": {
+                    "open": "Otwarte",
+                    "draft": "Otwarte",
+                    "merged": "Zamknięte",
+                    "closed": "Zamknięte"
+                }
+            },
+            "checks": {
+                "passing": "Checki przechodzą",
+                "failing": "Checki nie przechodzą",
+                "pending": "Checki w toku",
+                "none": "Bez checków"
+            },
+            "review": {
+                "approved": "Zatwierdzony",
+                "changes_requested": "Prośba o zmiany",
+                "review_required": "Wymaga review",
+                "none": "Bez review"
+            },
+            "merge": {
+                "clean": "Gotowy do scalenia",
+                "conflicting": "Konflikt z gałęzią bazową",
+                "blocked": "Scalanie zablokowane",
+                "behind": "Za gałęzią bazową",
+                "unknown": "Możliwość scalenia nieznana"
+            }
+        },
         "nav": {
             "tasks": "Zadania",
             "workflows": "Workflowy",
@@ -630,11 +672,6 @@
                 "replyHint": "Kontynuuj: co agent ma zrobić dalej?",
                 "busy": "Agent pracuje; odpowiesz, gdy skończy.",
                 "pr": "PR #{number}",
-                "prState": {
-                    "open": "Otwarty",
-                    "merged": "Scalony",
-                    "closed": "Zamknięty"
-                },
                 "newPr": {
                     "mergedTitle": "Pull request #{number} został scalony",
                     "closedTitle": "Pull request #{number} został zamknięty",

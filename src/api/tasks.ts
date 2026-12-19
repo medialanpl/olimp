@@ -7,7 +7,6 @@ import { branchCommits, branchFile, branchFiles, commitChanges } from "../change
 import { repoDir } from "../clones.ts";
 import type { Config } from "../config.ts";
 import { IN_FLIGHT_MAX, SUBTASKS_MAX } from "../dispatch.ts";
-import { pullState } from "../github.ts";
 import { FileBody, HttpError, readJson, text } from "../http.ts";
 import {
     ATTACHMENTS_MAX,
@@ -19,6 +18,8 @@ import {
     VARIANTS_MAX,
 } from "../limits.ts";
 import { run } from "../proc.ts";
+import { readPull } from "../references.ts";
+import { refOfUrl } from "../refs.ts";
 import { projectAgent } from "../settings.ts";
 import type { Dispatch, Repo, Store, Task, User } from "../store.ts";
 import { closeOwnerTerminals } from "../terminals.ts";
@@ -343,7 +344,7 @@ export async function tasksRoute(
             const url =
                 branchPr(first, thread) ?? thread.findLast((step) => step.prUrl)?.prUrl ?? null;
             if (!url) throw new HttpError(404, "task.noPullRequest", { task: id });
-            return [200, { task: id, url, ...(await pullState(cfg, url)) }];
+            return [200, await threadPull(store, cfg, id, url)];
         }
         if (action === "subtasks" && method === "GET") return [200, await store.subtasks(id)];
         if (action === "cancel" && method === "POST") {
@@ -411,4 +412,21 @@ export async function tasksRoute(
         }
     }
     return undefined;
+}
+
+// The pull request read from GitHub now and stored, as a reference; when GitHub cannot tell, the
+// last state read (`stale`), unless there is none.
+async function threadPull(store: Store, cfg: Config, task: string, url: string) {
+    const named = refOfUrl(url);
+    const stored = () =>
+        named?.kind === "pr" ? store.reference(named.github, named.number) : undefined;
+    try {
+        const { state, mergedAt } = await readPull(store, cfg, url);
+        const ref = (await stored()) ?? { state, mergedAt };
+        return { ...ref, task, url, stale: false };
+    } catch (error) {
+        const ref = await stored();
+        if (!ref) throw error;
+        return { ...ref, task, url, stale: true };
+    }
 }

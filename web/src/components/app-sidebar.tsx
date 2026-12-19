@@ -44,6 +44,7 @@ import { EmptyState } from "@/components/empty-state";
 import { LanguageSelect } from "@/components/language-select";
 import { OlimpLogo } from "@/components/logo";
 import { PlanUsageMeter } from "@/components/plan-usage";
+import { RefChip, RefSummary } from "@/components/ref-chip";
 import { SearchMenu } from "@/components/search";
 import { STATUS_DOT } from "@/components/status-badge";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -104,7 +105,7 @@ import {
 } from "@/lib/queries";
 import { prNumber, threadsOf } from "@/lib/reads";
 import { keysOf, triggered, useKeyMap } from "@/lib/shortcuts";
-import type { Repo, Task } from "@/lib/types";
+import type { Reference, Repo, Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import symbol from "../../../docs/brand/olimp-symbol.svg";
 import symbolReversed from "../../../docs/brand/olimp-symbol-reversed.svg";
@@ -199,18 +200,33 @@ function RecentTask({ task, pinned, close }: { task: Task; pinned: boolean; clos
                                 <PinIcon className="size-3! shrink-0 fill-current opacity-70" />
                             )}
                             <span className="truncate">{task.title}</span>
-                            {task.prUrl && (
-                                <span className="ml-auto flex shrink-0 items-center gap-0.5 font-mono text-[0.7rem] text-info">
-                                    <GitPullRequestIcon aria-hidden="true" className="size-3" />
-                                    <span className="sr-only">{t("fields.pr")}</span>
-                                    {prNumber(task.prUrl) && `#${prNumber(task.prUrl)}`}
-                                </span>
+                            {(task.refs.pr ?? task.refs.issue) ? (
+                                <RefChip
+                                    plain
+                                    reference={(task.refs.pr ?? task.refs.issue) as Reference}
+                                    className="ml-auto h-4 px-1 text-[0.7rem]"
+                                />
+                            ) : (
+                                task.prUrl && (
+                                    <span className="ml-auto flex shrink-0 items-center gap-0.5 font-mono text-[0.7rem] text-info">
+                                        <GitPullRequestIcon aria-hidden="true" className="size-3" />
+                                        <span className="sr-only">{t("fields.pr")}</span>
+                                        {prNumber(task.prUrl) && `#${prNumber(task.prUrl)}`}
+                                    </span>
+                                )
                             )}
                         </Link>
                     </SidebarMenuButton>
                 </TooltipTrigger>
                 <TooltipContent side="right" className="max-w-80">
-                    {task.title}
+                    <p className="wrap-anywhere">{task.title}</p>
+                    {(task.refs.pr ?? task.refs.issue) && (
+                        <div className="mt-1 border-t border-current/20 pt-1">
+                            <RefSummary
+                                reference={(task.refs.pr ?? task.refs.issue) as Reference}
+                            />
+                        </div>
+                    )}
                 </TooltipContent>
             </Tooltip>
             <span className="absolute top-1/2 right-1 flex -translate-y-1/2">

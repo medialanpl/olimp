@@ -203,6 +203,50 @@ export interface Dispatch {
 // the branch it has, or the checkout switched to a new branch from the base.
 export type Workspace = "worktree" | "checkout" | "branch";
 
+export type RefKind = "pr" | "issue";
+export type RefState = "open" | "draft" | "merged" | "closed";
+export type RefChecks = "passing" | "failing" | "pending" | "none";
+export type RefReview = "approved" | "changes_requested" | "review_required" | "none";
+export type RefMerge = "clean" | "conflicting" | "blocked" | "behind" | "unknown";
+
+// What one read of GitHub told about a pull request or an issue. An issue has no checks, review
+// or merge (null); a read that did not ask for them (a list of open pull requests) leaves them
+// undefined, and the stored ones stay.
+export interface RefRead {
+    github: string;
+    kind: RefKind;
+    number: number;
+    url: string;
+    state: RefState;
+    title: string;
+    checks?: RefChecks | null;
+    review?: RefReview | null;
+    merge?: RefMerge | null;
+    mergedAt?: string | null;
+}
+
+// The last known state of a pull request or an issue OLIMP knows of. `state` and `checkedAt` are
+// null until a read succeeded once; a failed read leaves the last state and its time.
+export interface Reference {
+    github: string;
+    kind: RefKind;
+    number: number;
+    url: string;
+    state: RefState | null;
+    title: string | null;
+    checks: RefChecks | null;
+    review: RefReview | null;
+    merge: RefMerge | null;
+    mergedAt: string | null;
+    checkedAt: string | null;
+}
+
+// A job's pull request (the one it opened, or the one a review task reviews) and its issue.
+export interface JobRefs {
+    pr: Reference | null;
+    issue: Reference | null;
+}
+
 export interface Task extends TaskTemplate, TaskExtras, Authored, Usage {
     id: string;
     workspace: Workspace;
@@ -248,6 +292,8 @@ export interface Task extends TaskTemplate, TaskExtras, Authored, Usage {
     // The effort level the step ran at, the one asked for or the agent's default; null is the
     // CLI's own, an agent without levels, or a task from before migration 27.
     usedEffort: string | null;
+    // The last known state of its pull request and issue on GitHub.
+    refs: JobRefs;
     createdAt: string;
     updatedAt: string;
 }
@@ -443,6 +489,8 @@ export interface WorkflowRun extends Authored, Usage {
     branch: string | null;
     prUrl: string | null;
     error: string | null;
+    // The last known state of its pull request on GitHub; a run has no issue.
+    refs: JobRefs;
     createdAt: string;
     updatedAt: string;
 }

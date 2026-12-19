@@ -4,7 +4,6 @@ import {
     ArchiveIcon,
     ArchiveRestoreIcon,
     ArrowDownUpIcon,
-    ArrowUpRightIcon,
     BellIcon,
     BotIcon,
     ChevronDownIcon,
@@ -29,6 +28,7 @@ import { useAuthorName } from "@/components/author";
 import { EmptyState } from "@/components/empty-state";
 import { FacetedFilter } from "@/components/faceted-filter";
 import { ErrorState, Loading, PageHeader } from "@/components/page";
+import { JobRefChips } from "@/components/ref-chip";
 import { TableSkeleton } from "@/components/skeletons";
 import { StatusBadge } from "@/components/status-badge";
 import { ColumnHead, useTableLabels } from "@/components/table-labels";
@@ -361,20 +361,14 @@ const COLUMNS: DataTableColumnDef<Row>[] = [
     },
     {
         id: "ref",
-        accessorFn: (r) => r.prUrl ?? (r.issue ? `#${r.issue}` : ""),
+        accessorFn: (r) =>
+            r.refs.pr ? `#${r.refs.pr.number}` : r.refs.issue ? `#${r.refs.issue.number}` : "",
         header: ({ column }) => <Head column={column} name="ref" />,
         cell: ({ row }) =>
-            row.original.prUrl ? (
-                <a href={row.original.prUrl} target="_blank" rel="noreferrer">
-                    <Badge variant="info" className="tabular-nums">
-                        #{row.original.prUrl.split("/").pop()}
-                        <ArrowUpRightIcon />
-                    </Badge>
-                </a>
-            ) : row.original.issue ? (
-                <Badge variant="outline" className="tabular-nums">
-                    #{row.original.issue}
-                </Badge>
+            row.original.refs.pr || row.original.refs.issue || row.original.prUrl ? (
+                <div className="flex flex-wrap gap-1">
+                    <JobRefChips refs={row.original.refs} prUrl={row.original.prUrl} />
+                </div>
             ) : (
                 <span className="text-muted-foreground">–</span>
             ),

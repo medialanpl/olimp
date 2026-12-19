@@ -28,10 +28,16 @@ export type {
     Child,
     CostGroup,
     CostRow,
+    JobRefs,
     MemoryPage,
     MemorySection,
     Note,
     Reads,
+    RefChecks,
+    Reference,
+    RefMerge,
+    RefReview,
+    RefState,
     Role,
     RunState,
     RunStatus,
@@ -63,19 +69,16 @@ export type {
     TerminalSession,
 } from "../../../src/terminals.ts";
 
-import type { PullState } from "../../../src/github.ts";
+import type { Reference } from "../../../src/db/database.ts";
 import type { Integration } from "../../../src/integrations.ts";
 
 // As the API lists them: with the references nothing fills.
 export type IntegrationView = Integration & { missing: string[] };
 
-// GET /api/tasks/:id/pull-request: the thread's newest pull request as GitHub has it now.
-export interface ThreadPr {
-    task: string;
-    url: string;
-    state: PullState;
-    mergedAt: string | null;
-}
+// GET /api/tasks/:id/pull-request: the thread's newest pull request as GitHub has it now, or as it
+// was last read (`stale`) when GitHub could not answer.
+export type ThreadPr = Partial<Reference> &
+    Pick<Reference, "state" | "mergedAt"> & { task: string; url: string; stale: boolean };
 export type { ConfigView, GitState, WorktreeView } from "../../../src/api/project-settings.ts";
 export type { ModelOption } from "../../../src/models.ts";
 export type { PlanUsage, UsageWindow } from "../../../src/plan-usage.ts";

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { unread as unreadRef } from "../src/refs.ts";
 import { needsYou, threadsOf, unreadOf } from "../web/src/lib/reads.ts";
 
 test("a thread is one task: the first's id and title, the newest step's state, the whole cost, its PR", () => {
@@ -24,6 +25,10 @@ test("a thread is one task: the first's id and title, the newest step's state, t
         createdAt: `2026-11-02T10:0${minute}:00Z`,
         costUsd,
         prUrl,
+        refs: {
+            pr: prUrl ? unreadRef("o/r", "pr", Number(prUrl.split("/").pop())) : null,
+            issue: null,
+        },
         status,
     });
     const threads = threadsOf([
@@ -42,6 +47,7 @@ test("a thread is one task: the first's id and title, the newest step's state, t
         t.last,
         t.createdAt,
         t.prUrl,
+        t.refs.pr?.number ?? null,
     ]);
     assert.deepEqual(view, [
         [
@@ -52,9 +58,10 @@ test("a thread is one task: the first's id and title, the newest step's state, t
             "a3",
             "2026-11-02T10:00:00Z",
             "https://github.com/o/r/pull/5",
+            5,
         ],
-        ["b", "title b", "running", null, "b", "2026-11-02T10:01:00Z", null],
-        ["c2", "title c2", "queued", 1, "c3", "2026-11-02T10:06:00Z", null],
+        ["b", "title b", "running", null, "b", "2026-11-02T10:01:00Z", null, null],
+        ["c2", "title c2", "queued", 1, "c3", "2026-11-02T10:06:00Z", null, null],
     ]);
 });
 

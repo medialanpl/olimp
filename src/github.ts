@@ -1,7 +1,8 @@
 import type { Config } from "./config.ts";
 import { HttpError } from "./http.ts";
 import { must, run } from "./proc.ts";
-import type { Repo, Store } from "./store.ts";
+import { refOfUrl, refUrl } from "./refs.ts";
+import type { RefChecks, RefMerge, RefRead, RefReview, RefState, Repo, Store } from "./store.ts";
 
 export const PR_TYPES = ["fix", "feat", "docs", "refactor", "test", "chore", "perf"] as const;
 export type PrType = (typeof PR_TYPES)[number];
@@ -67,6 +68,8 @@ interface GhItem {
 interface GhPr extends GhItem {
     body?: string;
     state: string;
+    mergedAt?: string | null;
+    mergeable?: string | null;
     mergeStateStatus?: string | null;
     reviewDecision?: string | null;
     headRefOid: string;
@@ -77,7 +80,8 @@ interface GhPr extends GhItem {
 const ITEM_FIELDS = "number,title,url,author,createdAt,labels,comments";
 const PR_FIELDS = `${ITEM_FIELDS},isDraft,additions,deletions,headRefName`;
 const MERGE_FIELDS =
-    "state,isDraft,mergeStateStatus,reviewDecision,headRefOid,baseRefName,statusCheckRollup";
+    "state,isDraft,mergeStateStatus,reviewDecision,headRefOid,baseRefName,statusCheckRollup," +
+    "mergeable,mergedAt";
 
 const itemOf = (i: GhItem) => ({
     number: i.number,
@@ -143,7 +147,78 @@ export function mergeView(pr: GhPr, methods: MergeMethod[]) {
 }
 export type MergeView = ReturnType<typeof mergeView>;
 
-async function ghJson<T>(cfg: Config, args: string[]): Promise<T> {
+// The checks of a pull request in one word: any failing fails, any still running is pending.
+export function checksOf(states: string[]): RefChecks {
+    if (!states.length) return "none";
+    if (states.includes("failing")) return "failing";
+    if (states.includes("pending")) return "pending";
+    return "passing";
+}
+
+// GitHub's rollup of a commit's checks (GraphQL StatusState).
+export function rollupOf(state: string | null | undefined): RefChecks {
+    const value = (state ?? "").toUpperCase();
+    if (!value) return "none";
+    if (value === "SUCCESS") return "passing";
+    if (value === "FAILURE" || value === "ERROR") return "failing";
+    return "pending";
+}
+
+export function reviewOf(decision: string | null | undefined): RefReview {
+    const value = (decision ?? "").toLowerCase();
+    return value === "approved" || value === "changes_requested" || value === "review_required"
+        ? value
+        : "none";
+}
+
+// Whether the pull request can merge, from mergeStateStatus and mergeable: `unstable` and
+// `has_hooks` merge, as `clean` does; a draft tells only whether it conflicts.
+export function mergeOf(status: string | null | undefined, mergeable?: string | null): RefMerge {
+    const value = (status ?? "").toLowerCase();
+    if (value === "dirty" || (mergeable ?? "").toUpperCase() === "CONFLICTING")
+        return "conflicting";
+    if (value === "behind") return "behind";
+    if (value === "blocked") return "blocked";
+    if (["clean", "has_hooks", "unstable"].includes(value)) return "clean";
+    if ((mergeable ?? "").toUpperCase() === "MERGEABLE") return "clean";
+    return "unknown";
+}
+
+export function stateOf(state: string, draft: boolean | undefined): RefState | null {
+    const value = state.toLowerCase();
+    if (value === "open") return draft ? "draft" : "open";
+    return value === "merged" || value === "closed" ? value : null;
+}
+
+// What `gh pr view` or `gh pr list --json` told about a pull request, to store; `url` names it
+// when the answer does not. A list without the merge fields leaves checks, review and merge out.
+export function prReadOf(pr: Partial<GhPr>, url: string, full = true): RefRead | null {
+    const named = refOfUrl(pr.url ?? url) ?? refOfUrl(url);
+    const state = stateOf(String(pr.state ?? ""), pr.isDraft);
+    if (!named || !state) return null;
+    const read: RefRead = {
+        github: named.github,
+        kind: "pr",
+        number: pr.number ?? named.number,
+        // Always github.com's own form: the panel links to it.
+        url: refUrl(named.github, "pr", pr.number ?? named.number),
+        state,
+        title: pr.title ?? "",
+    };
+    if (!full) return read;
+    return {
+        ...read,
+        checks: checksOf((pr.statusCheckRollup ?? []).map((c) => checkOf(c).state)),
+        review: reviewOf(pr.reviewDecision),
+        merge:
+            state === "merged" || state === "closed"
+                ? null
+                : mergeOf(pr.mergeStateStatus, pr.mergeable),
+        mergedAt: pr.mergedAt || null,
+    };
+}
+
+export async function ghJson<T>(cfg: Config, args: string[]): Promise<T> {
     const done = await run(cfg.gh, args, { timeoutMs: 60_000 });
     if (done.code !== 0) {
         const reason =
@@ -161,24 +236,28 @@ async function ghJson<T>(cfg: Config, args: string[]): Promise<T> {
 export const PULL_STATES = ["open", "merged", "closed"] as const;
 export type PullState = (typeof PULL_STATES)[number];
 
-// A pull request's state on GitHub now, by its address.
+// A pull request's state on GitHub now, by its address, and what to store of it.
 export async function pullState(
     cfg: Config,
     url: string,
-): Promise<{ state: PullState; mergedAt: string | null }> {
-    const pr = await ghJson<{ state?: unknown; mergedAt?: unknown }>(cfg, [
+): Promise<{ state: PullState; mergedAt: string | null; read: RefRead | null }> {
+    const pr = await ghJson<Partial<GhPr>>(cfg, [
         "pr",
         "view",
         url,
         "--json",
-        "state,mergedAt",
+        `number,title,url,${MERGE_FIELDS}`,
     ]);
     const state = String(pr?.state).toLowerCase() as PullState;
     if (!PULL_STATES.includes(state))
         throw new HttpError(502, "github.unavailable", {
             reason: `gh pr view ${url}: unexpected state ${String(pr?.state)}`,
         });
-    return { state, mergedAt: typeof pr.mergedAt === "string" && pr.mergedAt ? pr.mergedAt : null };
+    return {
+        state,
+        mergedAt: typeof pr.mergedAt === "string" && pr.mergedAt ? pr.mergedAt : null,
+        read: prReadOf(pr, url),
+    };
 }
 
 // The repository's merge methods, squash first, as GitHub's own button orders them.
@@ -192,7 +271,13 @@ async function mergeMethods(cfg: Config, github: string): Promise<MergeMethod[]>
     return METHODS.filter((m) => allowed[m] === true);
 }
 
-export async function listItems(cfg: Config, github: string, kind: "issues" | "prs") {
+// The open issues or pull requests of a repository; with `store`, their state is stored too.
+export async function listItems(
+    cfg: Config,
+    github: string,
+    kind: "issues" | "prs",
+    store?: Store,
+) {
     const items = await ghJson<GhItem[]>(cfg, [
         kind === "prs" ? "pr" : "issue",
         "list",
@@ -205,14 +290,44 @@ export async function listItems(cfg: Config, github: string, kind: "issues" | "p
         "--json",
         kind === "prs" ? PR_FIELDS : ITEM_FIELDS,
     ]);
+    await store?.saveReferences(
+        items.flatMap((item) => {
+            const read =
+                kind === "prs"
+                    ? prReadOf({ ...item, state: "OPEN" }, item.url, false)
+                    : issueReadOf({ ...item, state: "OPEN" }, item.url);
+            return read ? [read] : [];
+        }),
+    );
     return items.map(itemOf);
 }
 
+export function issueReadOf(
+    issue: { number?: number; title?: string; url?: string; state?: string },
+    url: string,
+): RefRead | null {
+    // `gh issue view` also shows a pull request by its number: that one is not an issue.
+    if (refOfUrl(issue.url ?? url)?.kind === "pr") return null;
+    const named = refOfUrl(issue.url ?? url) ?? refOfUrl(url);
+    const state = stateOf(String(issue.state ?? ""), false);
+    if (!named || !state || state === "merged") return null;
+    return {
+        github: named.github,
+        kind: "issue",
+        number: issue.number ?? named.number,
+        url: refUrl(named.github, "issue", issue.number ?? named.number),
+        state,
+        title: issue.title ?? "",
+    };
+}
+
+// One issue or pull request; with `store`, its state is stored too.
 export async function detailOf(
     cfg: Config,
     github: string,
     kind: "issues" | "prs",
     number: number,
+    store?: Store,
 ) {
     const fields = `${kind === "prs" ? PR_FIELDS : ITEM_FIELDS},body,state`;
     const args = [kind === "prs" ? "pr" : "issue", "view", String(number), "--repo", github];
@@ -221,6 +336,9 @@ export async function detailOf(
         "--json",
         kind === "prs" ? `${fields},${MERGE_FIELDS}` : fields,
     ]);
+    const url = refUrl(github, kind === "prs" ? "pr" : "issue", number);
+    const read = kind === "prs" ? prReadOf(item, url) : issueReadOf(item, url);
+    if (store && read) await store.saveReferences([read]);
     return {
         ...itemOf(item),
         body: item.body ?? "",
@@ -347,8 +465,14 @@ export async function autoMerge(store: Store, cfg: Config): Promise<string[]> {
                 "--limit",
                 "50",
                 "--json",
-                `number,url,${MERGE_FIELDS},headRefName`,
+                `number,title,url,${MERGE_FIELDS},headRefName`,
             ]);
+            await store.saveReferences(
+                prs.flatMap((pr) => {
+                    const read = prReadOf(pr, pr.url);
+                    return read ? [read] : [];
+                }),
+            );
             let methods: MergeMethod[] | undefined;
             for (const pr of prs) {
                 if (!pr.headRefName?.startsWith("olimp/")) {
@@ -364,6 +488,8 @@ export async function autoMerge(store: Store, cfg: Config): Promise<string[]> {
                 const method = methods[0];
                 if (!method) break;
                 await mergePr(cfg, repo.github, pr.number, method, pr.headRefOid);
+                const read = prReadOf(pr, pr.url);
+                if (read) await store.saveReferences([{ ...read, state: "merged", merge: null }]);
                 console.log(`auto-merge ${repo.id}#${pr.number} by ${method} (label ${label})`);
                 merged.push(pr.url);
             }

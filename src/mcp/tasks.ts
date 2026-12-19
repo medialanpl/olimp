@@ -175,13 +175,21 @@ export function registerTaskTools(
     );
     server.registerTool(
         "olimp_list_tasks",
-        { description: "List recent OLIMP tasks with their status and pull request." },
+        {
+            description:
+                "List recent OLIMP tasks with their status and pull request. Each has refs.pr and " +
+                "refs.issue: the last known state of its pull request and issue on GitHub " +
+                "(state open, draft, merged or closed; for a pull request checks, review and " +
+                "merge; checkedAt; state null until OLIMP read it once).",
+        },
         () => call("GET", "/api/tasks"),
     );
     server.registerTool(
         "olimp_get_task",
         {
-            description: "Show one OLIMP task: status, branch, pull request, error and agent log.",
+            description:
+                "Show one OLIMP task: status, branch, pull request, error and agent log, and in " +
+                "refs the last known state of its pull request and issue on GitHub.",
             inputSchema: { id },
         },
         ({ id }) => call("GET", `/api/tasks/${id}`),
@@ -293,8 +301,12 @@ export function registerTaskTools(
         "olimp_get_task_pull_request",
         {
             description:
-                "Show the newest pull request of a task's thread as GitHub has it now: its url, " +
-                "state (open, merged or closed) and mergedAt. While it is open a continuation " +
+                "Read the newest pull request of a task's thread from GitHub now and store it: url, " +
+                "number, title, state (open, draft, merged or closed), mergedAt, checks (passing, " +
+                "failing, pending or none), review (approved, changes_requested, review_required " +
+                "or none), merge (clean, conflicting, blocked, behind or unknown; null once " +
+                "merged or closed) and checkedAt. When GitHub cannot answer it gives the last " +
+                "state read with stale true. While it is open (or a draft) a continuation " +
                 "pushes to it; once merged or closed the next continuation works on a new branch " +
                 "from the default branch and opens a new pull request.",
             inputSchema: { id: id.describe("Any task of the thread") },

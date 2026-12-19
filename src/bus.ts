@@ -1,9 +1,11 @@
-import type { AgentEvent, JobKind, RunSummary, Store, Task } from "./store.ts";
+import type { AgentEvent, JobKind, Reference, RunSummary, Store, Task } from "./store.ts";
 
 export type BusEvent =
     | { type: "task"; task: Omit<Task, "log"> }
     | { type: "run"; run: RunSummary }
     | { type: "agent"; event: AgentEvent }
+    // A pull request or issue of a task or run changed on GitHub; the jobs that name it carry it.
+    | { type: "reference"; reference: Reference }
     // Only which terminal changed: its output is read through the API, by those who may.
     | { type: "terminal"; owner: string; id: string };
 
@@ -35,8 +37,8 @@ export class EventBus {
 
 const summaryOf = ({ log: _, ...task }: Task): Omit<Task, "log"> => task;
 
-// The store with every change of a task, a run or an agent event published on the bus once it is
-// stored. Nothing is read back while no one listens.
+// The store with every change of a task, a run, an agent event or the state of a pull request or
+// issue published on the bus once it is stored. Nothing is read back while no one listens.
 export function publishing(store: Store, bus: EventBus): Store {
     const task = async (id: string) => {
         const found = await store.task(id);
@@ -67,6 +69,10 @@ export function publishing(store: Store, bus: EventBus): Store {
         startJob: ([kind, id], result) => result && job(kind as JobKind, id as string),
         cancelQueued: ([kind, id], result) => result && job(kind as JobKind, id as string),
         addAgentEvent: (_, result) => bus.publish({ type: "agent", event: result as AgentEvent }),
+        saveReferences: (_, result) => {
+            for (const reference of result as Reference[])
+                bus.publish({ type: "reference", reference });
+        },
     };
     return new Proxy(store, {
         get(target, property, receiver) {

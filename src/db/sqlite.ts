@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { RepoAgents } from "../agents.ts";
 import type { Integration, ServerSpec } from "../integrations.ts";
 import type { RepoSettings, StoredSecret } from "../project.ts";
+import { NO_REFS, REF_FRESH_MS, refKey, refOfUrl, unread } from "../refs.ts";
 import type { Webhook } from "../webhooks.ts";
 import type {
     AgentEvent,
@@ -18,6 +19,7 @@ import type {
     EventSource,
     Job,
     JobKind,
+    JobRefs,
     MemoryPage,
     MemoryPageInput,
     MemorySection,
@@ -25,6 +27,8 @@ import type {
     Note,
     NoteSource,
     Reads,
+    Reference,
+    RefRead,
     Repo,
     RunPatch,
     RunPick,
@@ -58,6 +62,7 @@ import {
     memorySql,
     NO_SKIP,
     newId,
+    num,
     OLDEST_UNWOVEN,
     queuedJobs,
     type Row,
@@ -75,6 +80,7 @@ import {
     toModelCosts,
     toNote,
     toReads,
+    toRef,
     toRepo,
     toRun,
     toSession,
@@ -717,7 +723,7 @@ export class SqliteDatabase {
 
     private readTask(id: string): Task | undefined {
         const row = this.db.prepare("SELECT * FROM tasks WHERE id = ?").get(id) as Row | undefined;
-        return row && toTask(row);
+        return row && this.withRefs([toTask(row)])[0];
     }
 
     async task(id: string): Promise<Task | undefined> {
@@ -728,7 +734,7 @@ export class SqliteDatabase {
         const rows = this.db
             .prepare("SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?")
             .all(limit) as Row[];
-        return rows.map(toTask);
+        return this.withRefs(rows.map(toTask));
     }
 
     // The first task of a thread and its continuations, oldest first.
@@ -736,7 +742,7 @@ export class SqliteDatabase {
         const rows = this.db
             .prepare("SELECT * FROM tasks WHERE id = ? OR thread = ? ORDER BY created_at, id")
             .all(thread, thread) as Row[];
-        return rows.map(toTask);
+        return this.withRefs(rows.map(toTask));
     }
 
     // The variants of one prompt, A first.
@@ -744,7 +750,7 @@ export class SqliteDatabase {
         const rows = this.db
             .prepare("SELECT * FROM tasks WHERE variant_group = ? ORDER BY variant")
             .all(group) as Row[];
-        return rows.map(toTask);
+        return this.withRefs(rows.map(toTask));
     }
 
     // A dispatched task's subtasks, oldest first.
@@ -754,7 +760,7 @@ export class SqliteDatabase {
                 "SELECT * FROM tasks WHERE parent = ? AND thread IS NULL ORDER BY created_at, id",
             )
             .all(parent) as Row[];
-        return rows.map(toTask);
+        return this.withRefs(rows.map(toTask));
     }
 
     // True for exactly one caller: the one that queues the merge step.
@@ -1161,7 +1167,7 @@ export class SqliteDatabase {
 
     private readRun(id: string): WorkflowRun | undefined {
         const row = this.db.prepare("SELECT * FROM workflow_runs WHERE id = ?").get(id);
-        return row ? toRun(row as Row) : undefined;
+        return row ? this.withRefs([toRun(row as Row)])[0] : undefined;
     }
 
     async run(id: string): Promise<WorkflowRun | undefined> {
@@ -1175,14 +1181,14 @@ export class SqliteDatabase {
                 "SELECT * FROM workflow_runs WHERE id = ? OR thread = ? ORDER BY created_at, id",
             )
             .all(thread, thread) as Row[];
-        return rows.map(toRun);
+        return this.withRefs(rows.map(toRun));
     }
 
     async runs(limit = 100): Promise<RunSummary[]> {
         const rows = this.db
             .prepare("SELECT * FROM workflow_runs ORDER BY created_at DESC LIMIT ?")
             .all(limit) as Row[];
-        return rows.map(toSummary);
+        return this.withRefs(rows.map(toSummary));
     }
 
     async updateRun(id: string, patch: RunPatch): Promise<void> {
@@ -1217,7 +1223,7 @@ export class SqliteDatabase {
         const rows = this.db
             .prepare("SELECT * FROM workflow_runs WHERE status = 'waiting' ORDER BY created_at")
             .all() as Row[];
-        return rows.map(toRun);
+        return this.withRefs(rows.map(toRun));
     }
 
     // The folders (thread, else id) of the runs that have not ended: queued, running or waiting.
@@ -1234,6 +1240,161 @@ export class SqliteDatabase {
         this.db
             .prepare(`UPDATE workflow_runs SET ${sql}, updated_at = ? WHERE id = ?`)
             .run(...values, new Date().toISOString(), id);
+    }
+
+    // The pull request and issue of each job, with their last known state: one read of the
+    // projects and one of github_refs for the whole list.
+    private withRefs<
+        T extends { repo: string; prUrl: string | null; refs: JobRefs } & Partial<
+            Pick<Task, "issue" | "reviewPr">
+        >,
+    >(jobs: T[]): T[] {
+        if (!jobs.length) return jobs;
+        const githubs = new Map(
+            (
+                this.db
+                    .prepare(
+                        "SELECT id, github FROM repos WHERE id IN (SELECT value FROM json_each(?))",
+                    )
+                    .all(JSON.stringify([...new Set(jobs.map((job) => job.repo))])) as Row[]
+            ).map((r) => [r.id as string, (r.github ?? null) as string | null]),
+        );
+        const wanted = jobs.map((job) => this.refsOf(job, githubs.get(job.repo) ?? null));
+        const keys = wanted.flatMap((refs) =>
+            [refs.pr, refs.issue].flatMap((ref) => (ref ? [refKey(ref.github, ref.number)] : [])),
+        );
+        if (!keys.length) return jobs;
+        const stored = new Map(
+            (
+                this.db
+                    .prepare(
+                        "SELECT * FROM github_refs WHERE ref IN (SELECT value FROM json_each(?))",
+                    )
+                    .all(JSON.stringify([...new Set(keys)])) as Row[]
+            ).map((r) => [r.ref as string, toRef(r)]),
+        );
+        const known = (ref: Reference | null) =>
+            ref ? (stored.get(refKey(ref.github, ref.number)) ?? ref) : null;
+        return jobs.map((job, i) => {
+            const refs = wanted[i] as JobRefs;
+            return refs.pr || refs.issue
+                ? { ...job, refs: { pr: known(refs.pr), issue: known(refs.issue) } }
+                : job;
+        });
+    }
+
+    // The pull request a job opened, else the one a review task reviews, and a task's issue.
+    private refsOf(
+        job: { prUrl: string | null; issue?: number | null; reviewPr?: number | null },
+        github: string | null,
+    ): JobRefs {
+        const opened = refOfUrl(job.prUrl);
+        const pr =
+            opened?.kind === "pr"
+                ? unread(opened.github, "pr", opened.number)
+                : github && job.reviewPr
+                  ? unread(github, "pr", job.reviewPr)
+                  : null;
+        const issue = github && job.issue ? unread(github, "issue", job.issue) : null;
+        return { pr, issue };
+    }
+
+    // The references of the tasks not archived and of the runs, with their last known state,
+    // each once.
+    async trackedReferences(): Promise<Reference[]> {
+        // Only the columns that name a reference: the rows' logs and definitions are large.
+        const tasks = this.db
+            .prepare(
+                "SELECT repo, pr_url, issue, review_pr FROM tasks WHERE archived_at IS NULL AND " +
+                    "(pr_url IS NOT NULL OR issue IS NOT NULL OR review_pr IS NOT NULL)",
+            )
+            .all() as Row[];
+        const runs = this.db
+            .prepare("SELECT repo, pr_url FROM workflow_runs WHERE pr_url IS NOT NULL")
+            .all() as Row[];
+        const jobs = this.withRefs(
+            [...tasks, ...runs].map((r) => ({
+                repo: r.repo as string,
+                prUrl: (r.pr_url ?? null) as string | null,
+                issue: num(r.issue),
+                reviewPr: num(r.review_pr),
+                refs: NO_REFS,
+            })),
+        );
+        const found = new Map<string, Reference>();
+        for (const job of jobs)
+            for (const ref of [job.refs.pr, job.refs.issue])
+                if (ref) found.set(refKey(ref.github, ref.number), ref);
+        return [...found.values()];
+    }
+
+    async reference(github: string, number: number): Promise<Reference | undefined> {
+        const row = this.db
+            .prepare("SELECT * FROM github_refs WHERE ref = ?")
+            .get(refKey(github, number)) as Row | undefined;
+        return row && toRef(row);
+    }
+
+    // Stores what reads of GitHub told, all at `at`, and returns the references whose state
+    // changed (or that were not known before), and once in every REF_FRESH_MS the others too,
+    // so the time a view says it was checked does not fall far behind. A field the read left
+    // undefined keeps its value.
+    async saveReferences(reads: RefRead[], at = new Date().toISOString()): Promise<Reference[]> {
+        if (!reads.length) return [];
+        return this.transaction(() => {
+            const changed: Reference[] = [];
+            const get = this.db.prepare("SELECT * FROM github_refs WHERE ref = ?");
+            const put = this.db.prepare(
+                "INSERT INTO github_refs (ref, github, kind, number, url, state, title, checks, " +
+                    "review, merge_state, merged_at, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+                    "ON CONFLICT (ref) DO UPDATE SET github = excluded.github, kind = excluded.kind, " +
+                    "url = excluded.url, state = excluded.state, title = excluded.title, " +
+                    "checks = excluded.checks, review = excluded.review, " +
+                    "merge_state = excluded.merge_state, merged_at = excluded.merged_at, " +
+                    "checked_at = excluded.checked_at",
+            );
+            for (const read of reads) {
+                const key = refKey(read.github, read.number);
+                const row = get.get(key) as Row | undefined;
+                const before = row ? toRef(row) : null;
+                const keep = <K extends "checks" | "review" | "merge" | "mergedAt">(field: K) =>
+                    read[field] === undefined ? (before?.[field] ?? null) : (read[field] ?? null);
+                const next: Reference = {
+                    github: read.github,
+                    kind: read.kind,
+                    number: read.number,
+                    url: read.url,
+                    state: read.state,
+                    title: read.title,
+                    checks: read.kind === "issue" ? null : keep("checks"),
+                    review: read.kind === "issue" ? null : keep("review"),
+                    merge: read.kind === "issue" ? null : keep("merge"),
+                    mergedAt: read.kind === "issue" ? null : keep("mergedAt"),
+                    checkedAt: at,
+                };
+                put.run(
+                    key,
+                    next.github,
+                    next.kind,
+                    next.number,
+                    next.url,
+                    next.state as string,
+                    next.title as string,
+                    next.checks,
+                    next.review,
+                    next.merge,
+                    next.mergedAt,
+                    at,
+                );
+                const fields = ["kind", "state", "title", "checks", "review", "merge"] as const;
+                // Once in each window of REF_FRESH_MS, wherever the reads fall in it.
+                const window = (iso: string) => Math.floor(Date.parse(iso) / REF_FRESH_MS);
+                const stale = !before?.checkedAt || window(at) !== window(before.checkedAt);
+                if (!before || stale || fields.some((field) => before[field] !== next[field]))
+                    changed.push(next);
+            }
+            return changed;
+        });
     }
 
     async addAgentEvent(source: EventSource, event: AgentEventInput): Promise<AgentEvent> {
