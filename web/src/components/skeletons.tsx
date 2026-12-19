@@ -184,9 +184,14 @@ export function CompareSkeleton() {
 }
 
 // A task's terminal: its tab strip over the shell; the panel's chunk shows it before xterm loads.
-export function TerminalSkeleton() {
+export function TerminalSkeleton({ className }: { className?: string }) {
     return (
-        <Loading className="flex h-[calc(100dvh-13rem)] min-h-[24rem] flex-col overflow-hidden rounded-xl border bg-card">
+        <Loading
+            className={cn(
+                "flex h-[calc(100dvh-13rem)] min-h-[24rem] flex-col overflow-hidden rounded-xl border bg-card",
+                className,
+            )}
+        >
             <div className="flex items-center gap-2 border-b px-3 py-1.5">
                 <Skeleton className="size-4" />
                 <Skeleton className="h-6 w-28 rounded-md" />

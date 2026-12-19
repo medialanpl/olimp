@@ -1218,8 +1218,8 @@ sends the API's own host and drops the dev server's `Origin`, so the API's check
 
 ## Terminal
 
-The Terminal tab of a task and of a workflow run (`web/src/components/terminal-panel.tsx`, its own
-chunk with xterm) opens shells in the folder of its owner: a task's thread (`task:<first task>`,
+The terminal panel of a task and of a workflow run (`web/src/components/terminal-panel.tsx`, its own
+chunk with xterm), docked under the page's tabs (`web/src/components/terminal-dock.tsx`), opens shells in the folder of its owner: a task's thread (`task:<first task>`,
 the steps share a folder) or a run (`run:<id>`); a project has no terminal of its own. A job's
 folder is its worktree while it is there (`OLIMP_HOME/worktrees/<first task or run>`), or the
 project's folder for a job that works in it; a finished job has it while the project keeps its
@@ -1232,9 +1232,11 @@ shared; the paths below are under `/api/tasks/:id` or `/api/workflow-runs/:id`:
   line that resumes the thread's last Claude session by hand, `cd <folder> && [HOME=…
   CLAUDE_CONFIG_DIR=… CLAUDE_CODE_OAUTH_TOKEN="$(cat …)"] claude --resume <id>`, on the login the
   step ran on, a pasted token read from its file rather than shown.
-- `POST …/terminals` `{shell?, cols?, rows?, input?}` opens one (at most 32 across the
+- `POST …/terminals` `{shell?, cols?, rows?, input?, resume?}` opens one (at most 32 across the
   installation); `input` is typed into it, which is how a command picked from the Run menu runs in
-  a new tab. The shell gets OLIMP's environment without `OLIMP_*`, with `TERM=xterm-256color`.
+  a new tab. `resume: true` types the `takeOver` line instead, so "Resume session" opens a tab
+  with the agent's session on the account's own `HOME` and token in one click (`409
+  terminal.noSession` when the thread has no Claude session to resume). The shell gets OLIMP's environment without `OLIMP_*`, with `TERM=xterm-256color`.
 - `GET …/terminals/:sid/output?cursor=` returns what came since the cursor and the next cursor; the
   last 256,000 characters are kept, so a page opened again replays them (`truncated` when the
   cursor is older). `POST …/input {data}`, `POST …/resize {cols, rows}`, `DELETE …/:sid`.
@@ -1256,7 +1258,10 @@ signal, since an interactive shell gives each job a group of its own; the shell 
 OLIMP's child, so a recycled pid is never signalled. Archiving a thread, removing a worktree
 (before the project's cleanup scripts run) or a project closes their terminals, and stopping OLIMP
 kills them all. A shell that exits by itself is kept a minute, so its last lines can be read.
-Ctrl+` (the `terminal` shortcut) goes to the tab and back.
+Ctrl+` (the `terminal` shortcut, Settings → Shortcuts) shows and hides the panel. Whether it is
+open, its height (dragged or with the arrow keys on its top edge) and its active tab are kept per
+thread in the browser's `localStorage` (`web/src/lib/terminal-dock.ts`, the last 50 threads). Each
+address in the bar of printed addresses opens in the Preview, which then shows beside the panel.
 
 ## Preview
 
@@ -1272,15 +1277,37 @@ panel's origin in `frame-ancestors`, points redirects back at itself, splices We
 reload) byte for byte, and puts a script (`/__olimp_preview__.js`) at the top of every HTML page.
 The script posts to the panel's origin only, and obeys only it: where the page is (also after
 `pushState`), that the app does not answer (the proxy's 502 page), and, in Design Mode, the element
-clicked instead of acting on the page: a selector, the start of its HTML and text. The panel frames
+clicked instead of acting on the page.
+
+**Design Mode.** A picked element comes with its selector, text, HTML, the app's address of the
+page, the components that render it (React's fiber with `_debugSource`, which development builds
+up to React 18 have; Vue 3's `__vueParentComponent` and Vue 2's `__vue__` with `__file`; the file
+and line are left out where the build has none), its box (size, position, the window's size) and
+nine computed styles (colour, background, font size and weight, padding, margin, border radius,
+display, gap). `src/design-pick.ts` holds the limits of every field: the proxy writes them into the
+script, which cuts what it posts, and the panel cuts again with `parsePicked`, since the page is not
+trusted. The panel numbers the picks and sends their selectors and pages back; the script draws a
+numbered mark on each, follows it on every frame (scroll, resize, a re-rendered element found again
+by its selector) and hides the marks of another page of a single-page app until it returns. The
+note opens in a bubble beside the element, placed from the box the script reports for it, and in
+the list under the frame. `picksText` writes them for the agent: the page's data first called data,
+not instructions, the note as the change, the HTML in a fence longer than any run of backticks in
+it. In a task they go to the reply field, in a run to the run's reply field (`useComposerInbox`).
+The switch is always in the bar, off each time the Preview opens, and disabled with the reason
+while there is no page, the app does not answer, the page came without the script, or the panel is
+reached through a public host. The panel frames
 the proxy with a sandbox without top navigation (the panel's CSP allows `frame-src` of
 `http://localhost:*` and `http://127.0.0.1:*` only), opens the first address a terminal printed that
 answers and tries a page that does not answer again every few seconds. Without a page it offers to
 run the app: the worktree's `dev` script (else `start`, else its first command, or another from the
 Run menu) in a new terminal tab, after `<manager> install` in a tab of its own when the worktree has
 no `node_modules` and the project no setup scripts, and opens the first address that tab printed
-once it answers, or says the command ended or printed none in two minutes. It offers widths of a phone and a tablet, and hands the picked elements with a note each to
-the thread's reply field, or, in a run or a project, to a new task.
+once it answers, or says the command ended or printed none in two minutes. It offers widths of a phone and a tablet.
+
+Through `OLIMP_PUBLIC_HOST` the Preview cannot work: the API answers `409 preview.remote` for a
+`Host` that is not loopback, and even past that the proxy listens on `127.0.0.1` with an address
+only that machine's browser can open. The panel tells this from its own address before it asks:
+the Preview shows the notice and the Design Mode switch says why it is off.
 
 ## Project settings
 

@@ -13,7 +13,6 @@ import {
     PinIcon,
     PinOffIcon,
     SparklesIcon,
-    SquareTerminalIcon,
 } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useState } from "react";
 import { Link, useParams } from "react-router";
@@ -36,17 +35,18 @@ import {
     PrChip,
     PrStateBadge,
     useJobTab,
-    useTerminalShortcut,
 } from "@/components/job-page";
 import { Markdown } from "@/components/markdown";
 import { NotesView } from "@/components/notes-view";
 import { Fact } from "@/components/page";
+import type { PreviewAsk } from "@/components/preview-panel";
 import { RunView } from "@/components/run/run-view";
 import { JobPageSkeleton, TerminalSkeleton } from "@/components/skeletons";
 import { StatusBadge } from "@/components/status-badge";
 import { Composer, isActive, TaskChat } from "@/components/task-chat";
 import { TaskGraph, useStepName } from "@/components/task-graph";
 import { CommitsView, FilesView } from "@/components/task-repo";
+import { TerminalDock, TerminalToggle, useTerminalDock } from "@/components/terminal-dock";
 import { TraceView } from "@/components/trace-view";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -71,20 +71,9 @@ import {
 import type { ChangedFile, Task, TaskStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const TABS = [
-    "chat",
-    "changes",
-    "commits",
-    "files",
-    "graph",
-    "notes",
-    "trace",
-    "terminal",
-    "preview",
-] as const;
+const TABS = ["chat", "changes", "commits", "files", "graph", "notes", "trace", "preview"] as const;
 
 // Its own chunk: xterm is loaded only when a terminal is opened.
-const TerminalPanel = lazy(() => import("@/components/terminal-panel"));
 const PreviewPanel = lazy(() => import("@/components/preview-panel"));
 
 const DOT: Record<TaskStatus, string> = {
@@ -489,7 +478,8 @@ function TaskView({ id }: { id: string }) {
     const [focus, setFocus] = useState<string | null>(null);
     const [traceStep, setTraceStep] = useState<string | null>(null);
     const [tab, setTab] = useJobTab(TABS);
-    useTerminalShortcut(tab, setTab);
+    const dock = useTerminalDock(`task:${query.data?.thread ?? id}`);
+    const [ask, setAsk] = useState<PreviewAsk | null>(null);
 
     if (query.isPending) return <JobPageSkeleton />;
     if (query.isError) return <JobPageError error={query.error} onRetry={() => query.refetch()} />;
@@ -569,15 +559,24 @@ function TaskView({ id }: { id: string }) {
                             <ActivityIcon />
                             {t("task.trace")}
                         </JobTab>
-                        <JobTab value="terminal">
-                            <SquareTerminalIcon />
-                            {t("terminal.title")}
-                        </JobTab>
                         <JobTab value="preview">
                             <AppWindowIcon />
                             {t("preview.title")}
                         </JobTab>
                     </>
+                }
+                aside={<TerminalToggle dock={dock} />}
+                dockHeight={dock.layout.open ? dock.layout.height : undefined}
+                dock={
+                    <TerminalDock
+                        dock={dock}
+                        owner={`/api/tasks/${task.id}`}
+                        repo={task.repo}
+                        onPreview={(url) => {
+                            setAsk({ url, at: Date.now() });
+                            setTab("preview");
+                        }}
+                    />
                 }
                 footer={
                     tab === "chat" && (
@@ -639,15 +638,11 @@ function TaskView({ id }: { id: string }) {
                 <TabsContent value="trace">
                     <TraceTab thread={steps} step={traced} onStep={setTraceStep} />
                 </TabsContent>
-                <TabsContent value="terminal">
-                    <Suspense fallback={<TerminalSkeleton />}>
-                        <TerminalPanel owner={`/api/tasks/${task.id}`} repo={task.repo} />
-                    </Suspense>
-                </TabsContent>
                 <TabsContent value="preview">
                     <Suspense fallback={<TerminalSkeleton />}>
                         <PreviewPanel
                             owner={`/api/tasks/${task.id}`}
+                            ask={ask}
                             sendLabel={t("preview.toTask")}
                             onSend={(text) => {
                                 handToComposer(task.thread ?? task.id, text);

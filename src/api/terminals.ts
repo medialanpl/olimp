@@ -110,6 +110,12 @@ export async function terminalsRoute(
             if (body.shell !== undefined && typeof body.shell !== "string")
                 throw new HttpError(400, "terminal.unknownShell", { shell: String(body.shell) });
             const input = body.input === undefined ? "" : inputOf(body.input);
+            // The agent's session resumed in a tab of its own, on the login it ran on.
+            const resume =
+                body.resume === true
+                    ? thread && (await takeOver(store, cfg, repo, thread, folder))
+                    : null;
+            if (body.resume === true && !resume) throw new HttpError(409, "terminal.noSession");
             const opened = await openTerminal({
                 owner,
                 repo: repo.id,
@@ -124,8 +130,10 @@ export async function terminalsRoute(
                 if (opened.error === "tooMany") throw new HttpError(409, "terminal.tooMany");
                 throw new HttpError(400, "terminal.unknownShell", { shell: String(body.shell) });
             }
-            // A command picked from the Run menu is typed into the new shell.
-            if (input) writeTerminal(opened.session.id, input);
+            // A command picked from the Run menu, or the session's resume, is typed into the new
+            // shell.
+            if (resume) writeTerminal(opened.session.id, `${resume}\r`);
+            else if (input) writeTerminal(opened.session.id, input);
             return [201, opened.session];
         }
         throw new HttpError(404, "request.notFound");

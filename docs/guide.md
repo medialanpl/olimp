@@ -146,8 +146,8 @@ schema of a branch reaches the service's data only with the merge and `olimp dep
 The panel is served by the same process and port as the API: open `http://127.0.0.1:4850`. It
 shows the tasks (filtered by status and repository, updated live from `GET /api/events`), a task in
 tabs (the conversation with its whole thread and a form to continue it, the branch's changes with
-the diff, the agent's trace, the notes it saved, a terminal in its folder and a preview of the app
-it serves) with cancel, retry and continue, a form for a new
+the diff, the agent's trace, the notes it saved and a preview of the app it serves, with a
+terminal panel in its folder docked under them) with cancel, retry and continue, a form for a new
 task, workflow runs as tasks of the same list and page (their graph with the steps, changes,
 trace and the gate or question they wait at),
 the workflows and their graph editor, a GitHub project's open issues and pull requests (labels in
@@ -158,6 +158,16 @@ memory (see [Repository memory](#repository-memory)), each project's skills (its
 yours, with a preview, the default skill and a new task with a skill), the repositories
 (register, create on GitHub, and each project's own settings) and the cost report. It follows the system's light or dark theme (or the one you choose), speaks English and
 Polish, and works on a phone.
+
+The terminal panel opens and closes with Ctrl+` (⌘` on a Mac; change it in Settings →
+Shortcuts) or the Terminal button beside the tabs, and keeps its height, its active tab and whether
+it is open for each task. "Resume session" opens a tab with the agent's last Claude session on the
+account it ran on, and each address a terminal printed opens in the Preview. An empty Preview offers
+to run the project's `dev` script (else `start`) in a terminal and opens the first address it
+prints. Design mode, in the Preview's bar, turns a click on the page into a pick: the element gets a
+numbered mark and a note beside it, and the picks go to the reply of the task or the run with the
+page, the components and source lines a development build exposes, the element's size and main
+styles, and its HTML. It works with the panel opened on OLIMP's machine only.
 
 The general settings: appearance, browser notifications when a job finishes while the
 tab is in the background, the keyboard shortcuts, resources (the machine's CPU, memory and load
@@ -253,7 +263,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/task-groups/:group`, `POST …/pick` `{task}` | the variants of one prompt; keep one once all finished: the others are archived, their pull requests closed and branches deleted |
 | `GET`, `PUT /api/prompt-templates` `{templates}` | the composer's prompt templates; `null` while the panel's built-in ones apply |
 | `GET /api/tasks/:id` | status, branch, pull request, error, the agent's answer (`log`), `skill`, `integrations`, `automation`, `issue`, `reviewPr` and `reviewSha` (the pull request a review task reviews and the head it was queued for), `thread`, `retryOf`, `author`, the lines its commit adds and deletes (`linesAdded`, `linesDeleted`), the agent's session a continuation resumes (`sessionId`), and usage: `turns`, `costUsd`, `inputTokens`, `outputTokens`, `durationMs`; `task.notFound` if there is none |
-| `GET`, `POST /api/{tasks,workflow-runs}/:id/terminals`, `…/terminals/:sid/output?cursor=`, `POST …/input`, `POST …/resize`, `DELETE …/:sid`, `GET …/terminals/urls`, `GET …/terminals/commands` | the shells of a task's thread or a workflow run in its folder, REST only (see [Terminal](architecture.md#terminal)) |
+| `GET`, `POST /api/{tasks,workflow-runs}/:id/terminals`, `…/terminals/:sid/output?cursor=`, `POST …/input`, `POST …/resize`, `DELETE …/:sid`, `GET …/terminals/urls`, `GET …/terminals/commands` | the shells of a task's thread or a workflow run in its folder (`POST …/terminals {resume: true}` opens one with the agent's session resumed), REST only (see [Terminal](architecture.md#terminal)) |
 | `GET /api/tasks/:id/trace` | `{task, events}`: the agent's events in order (see [Trace, costs and live events](#trace-costs-and-live-events)) |
 | `GET /api/tasks/:id/changes` | `{task, branch, base, head, files, diff, …}`: what the task's branch changes against the default branch (see [Changes](#changes)) |
 | `GET /api/tasks/:id/commits` | `{task, branch, base, head, commits, truncated}`: the commits the task's branch adds, newest first (see [Changes](#changes)) |

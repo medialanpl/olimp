@@ -6,11 +6,10 @@ import {
     MessageSquareIcon,
     NotebookPenIcon,
     PencilIcon,
-    SquareTerminalIcon,
     WorkflowIcon,
 } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 import { ChangesView } from "@/components/changes-view";
 import { FolderView, PreviewProvider } from "@/components/job-files";
@@ -24,25 +23,25 @@ import {
     MetaLink,
     PrChip,
     useJobTab,
-    useTerminalShortcut,
 } from "@/components/job-page";
 import { NotesView } from "@/components/notes-view";
+import type { PreviewAsk } from "@/components/preview-panel";
 import { RunGraph } from "@/components/run/graph";
 import { ResumeCard, RunChat, RunComposer } from "@/components/run/run-chat";
 import { StepList } from "@/components/run/steps";
 import { WaitCard } from "@/components/run/wait-card";
 import { JobPageSkeleton, TerminalSkeleton } from "@/components/skeletons";
+import { TerminalDock, TerminalToggle, useTerminalDock } from "@/components/terminal-dock";
 import { TraceView } from "@/components/trace-view";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { TabsContent } from "@/components/ui/tabs";
+import { handToComposer } from "@/lib/drafts";
 import { shortId, useFormat } from "@/lib/format";
-import { newTaskWith } from "@/lib/nav";
 import { useChanges, useReadOnOpen, useRun, useRunThread } from "@/lib/queries";
 
-const TABS = ["chat", "flow", "changes", "files", "trace", "notes", "terminal", "preview"] as const;
+const TABS = ["chat", "flow", "changes", "files", "trace", "notes", "preview"] as const;
 
-const TerminalPanel = lazy(() => import("@/components/terminal-panel"));
 const PreviewPanel = lazy(() => import("@/components/preview-panel"));
 
 export function RunView({ id }: { id: string }) {
@@ -54,8 +53,8 @@ export function RunView({ id }: { id: string }) {
     const changes = useChanges("run", id, !!query.data);
     const thread = useRunThread(query.data ? (query.data.thread ?? query.data.id) : "");
     const [tab, setTab] = useJobTab(TABS);
-    useTerminalShortcut(tab, setTab);
-    const navigate = useNavigate();
+    const dock = useTerminalDock(`run:${query.data?.thread ?? id}`);
+    const [ask, setAsk] = useState<PreviewAsk | null>(null);
 
     if (query.isPending) return <JobPageSkeleton />;
     if (query.isError) return <JobPageError error={query.error} onRetry={() => query.refetch()} />;
@@ -143,15 +142,24 @@ export function RunView({ id }: { id: string }) {
                             <NotebookPenIcon />
                             {t("task.notes")}
                         </JobTab>
-                        <JobTab value="terminal">
-                            <SquareTerminalIcon />
-                            {t("terminal.title")}
-                        </JobTab>
                         <JobTab value="preview">
                             <AppWindowIcon />
                             {t("preview.title")}
                         </JobTab>
                     </>
+                }
+                aside={<TerminalToggle dock={dock} />}
+                dockHeight={dock.layout.open ? dock.layout.height : undefined}
+                dock={
+                    <TerminalDock
+                        dock={dock}
+                        owner={`/api/workflow-runs/${run.id}`}
+                        repo={run.repo}
+                        onPreview={(url) => {
+                            setAsk({ url, at: Date.now() });
+                            setTab("preview");
+                        }}
+                    />
                 }
                 footer={tab === "chat" && <RunComposer last={runs.at(-1) ?? run} />}
             >
@@ -197,17 +205,16 @@ export function RunView({ id }: { id: string }) {
                 <TabsContent value="notes">
                     <NotesView repo={run.repo} match={(note) => note.run === run.id} />
                 </TabsContent>
-                <TabsContent value="terminal">
-                    <Suspense fallback={<TerminalSkeleton />}>
-                        <TerminalPanel owner={`/api/workflow-runs/${run.id}`} repo={run.repo} />
-                    </Suspense>
-                </TabsContent>
                 <TabsContent value="preview">
                     <Suspense fallback={<TerminalSkeleton />}>
                         <PreviewPanel
                             owner={`/api/workflow-runs/${run.id}`}
-                            sendLabel={t("preview.toNewTask")}
-                            onSend={(text) => navigate(newTaskWith(run.repo, text))}
+                            ask={ask}
+                            sendLabel={t("preview.toTask")}
+                            onSend={(text) => {
+                                handToComposer(run.thread ?? run.id, text);
+                                setTab("chat");
+                            }}
                         />
                     </Suspense>
                 </TabsContent>

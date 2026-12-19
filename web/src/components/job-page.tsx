@@ -10,7 +10,7 @@ import {
     SettingsIcon,
     SquareIcon,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { ErrorState, FormError, UNDERLINE_TAB, UNDERLINE_TABS } from "@/components/page";
@@ -31,8 +31,8 @@ import { api } from "@/lib/api";
 import { useFormat } from "@/lib/format";
 import { type JobKind, jobKey, jobPath, useMarkRead, useReads } from "@/lib/queries";
 import { FINISHED, prNumber } from "@/lib/reads";
-import { triggered } from "@/lib/shortcuts";
 import type { PullState, RunStatus, Usage } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 type Job = {
     id: string;
@@ -63,29 +63,14 @@ export function useJobTab<T extends string>(
     return [tab, setTab];
 }
 
-// The terminal shortcut goes to the Terminal tab and back to the tab it was opened from.
-export function useTerminalShortcut(tab: string, setTab: (next: string) => void) {
-    const before = useRef(tab);
-    useEffect(() => {
-        const onKey = (e: KeyboardEvent) => {
-            if (!triggered(e, "terminal")) return;
-            e.preventDefault();
-            if (tab === "terminal") setTab(before.current);
-            else {
-                before.current = tab;
-                setTab("terminal");
-            }
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [tab, setTab]);
-}
-
 export function JobPage({
     tab,
     onTab,
     header,
     tabs,
+    aside,
+    dock,
+    dockHeight,
     footer,
     children,
 }: {
@@ -93,16 +78,36 @@ export function JobPage({
     onTab: (tab: string) => void;
     header: ReactNode;
     tabs: ReactNode;
+    // Beside the tabs, e.g. the terminal's toggle.
+    aside?: ReactNode;
+    // Docked under the tab's content, e.g. the terminal panel, and its height when open.
+    dock?: ReactNode;
+    dockHeight?: number;
     footer?: ReactNode;
     children: ReactNode;
 }) {
     return (
-        <Tabs value={tab} onValueChange={onTab} className="min-h-0 flex-1 gap-0">
+        <Tabs
+            value={tab}
+            onValueChange={onTab}
+            className="min-h-0 flex-1 gap-0"
+            style={
+                dockHeight ? ({ "--terminal-dock": `${dockHeight}px` } as CSSProperties) : undefined
+            }
+        >
             <div className="shrink-0 space-y-3 border-b px-4 pt-3 md:px-6">
                 {header}
-                <TabsList className={UNDERLINE_TABS}>{tabs}</TabsList>
+                <div className="flex items-end gap-2">
+                    <TabsList
+                        className={cn(UNDERLINE_TABS, "scroll-fade-x min-w-0 overflow-x-auto")}
+                    >
+                        {tabs}
+                    </TabsList>
+                    {aside}
+                </div>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-6">{children}</div>
+            {dock}
             {footer}
         </Tabs>
     );
