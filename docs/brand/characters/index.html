@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OLIMP manager characters</title>
+<style>
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; color: #1C1F26; background: #F4F1EA; }
+  h1 { font-size: 18px; margin: 24px; }
+  section { padding: 16px 24px 24px; }
+  section.dark { background: #1C1F26; color: #F4F1EA; }
+  h2 { font-size: 14px; margin: 0 0 12px; font-weight: 600; }
+  ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; list-style: none; margin: 0; padding: 0; }
+  li { display: grid; gap: 8px; align-content: start; }
+  .sizes { display: flex; align-items: end; gap: 10px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 2px; border-radius: 999px; border: 1px solid currentColor; font-size: 12px; width: fit-content; }
+  small { opacity: 0.7; }
+</style>
+</head>
+<body>
+<h1>OLIMP manager characters: 96, 32 and 20 px</h1>
+<section class="light"><h2>Light (Paper)</h2><ul></ul></section>
+<section class="dark"><h2>Dark (Graphite)</h2><ul></ul></section>
+<script>
+  const CHARACTERS = [
+    ["zeus", "Zeus", "Coordinator (default)", "thunderbolt"],
+    ["hephaestus", "Hephaestus", "Builder", "hammer and anvil"],
+    ["athena", "Athena", "Planner", "owl"],
+    ["apollo", "Apollo", "Analyst", "sun"],
+    ["ares", "Ares", "Guardian", "shield and helmet"],
+    ["hermes", "Hermes", "Dispatcher", "winged hat and caduceus"],
+    ["themis", "Themis", "Reviewer", "scales"],
+    ["chronos", "Chronos", "Automator", "hourglass"],
+    ["artemis", "Artemis", "Scout", "bow and moon"],
+  ];
+  const img = (id, size) => `<img src="${id}.svg" width="${size}" height="${size}" alt="">`;
+  for (const list of document.querySelectorAll("ul"))
+    list.innerHTML = CHARACTERS.map(([id, name, role, attribute]) => `
+      <li>
+        <div class="sizes">${img(id, 96)}${img(id, 32)}${img(id, 20)}</div>
+        <span class="chip">${img(id, 20)}${name}</span>
+        <span><strong>${name}</strong><br><small>${role}, ${attribute}</small></span>
+      </li>`).join("");
+</script>
+</body>
+</html>

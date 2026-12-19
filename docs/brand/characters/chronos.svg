@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <title>Chronos</title>
+  <clipPath id="tile"><rect width="96" height="96" rx="22"/></clipPath>
+  <rect width="96" height="96" rx="22" fill="#292E39"/>
+  <g clip-path="url(#tile)">
+    <path fill="#4A5266" d="M24 40A18 18 0 0 1 60 40V64H24Z"/>
+    <path fill="#F4F1EA" d="M36 48H48V66H36Z"/>
+    <path fill="#626B80" d="M8 96V84C8 73 17 67 28 65L36 62H48L56 65C67 67 76 73 76 84V96Z"/>
+    <path fill="#4A5266" d="M20 67L32 63L60 96H42Z"/>
+    <path fill="#F4F1EA" d="M29 35A13 13 0 0 1 55 35V43C55 51 49 56 42 56C35 56 29 51 29 43Z"/>
+    <path fill="#C9C1B0" d="M29 41C32 45 36 46 42 46C48 46 52 45 55 41V52C55 64 49 74 42 80C35 74 29 64 29 52Z"/>
+    <path fill="#4A5266" d="M24 40A18 18 0 0 1 60 40V44H55V36C52 30 32 30 29 36V44H24Z"/>
+    <path fill="#F4F1EA" d="M65 34H83C83 44 77 50 76 54C77 58 83 64 83 74H65C65 64 71 58 72 54C71 50 65 44 65 34Z"/>
+    <g fill="#B87A20">
+      <rect x="61" y="29" width="26" height="5" rx="2"/>
+      <rect x="61" y="74" width="26" height="5" rx="2"/>
+      <path d="M68 39H80C79 44 76 47 74 49C72 47 69 44 68 39Z"/>
+      <path d="M67 74C68 66 72 63 74 61C76 63 80 66 81 74Z"/>
+    </g>
+  </g>
+</svg>
