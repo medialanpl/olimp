@@ -27,6 +27,7 @@ import type {
     Reads,
     Repo,
     RunPatch,
+    RunPick,
     RunState,
     RunSummary,
     RunTemplate,
@@ -87,6 +88,9 @@ import {
     UNWOVEN_NOTES,
     userSets,
 } from "./rows.ts";
+
+// A run nobody picked an agent, model or level for.
+const NO_PICK: RunPick = { agent: null, model: null, effort: null };
 
 const AUTOMATION_COLUMNS =
     "id, name, cron, repo, title, body, agent, skill, enabled, last_run_at, last_slot, created_at";
@@ -674,10 +678,10 @@ export class SqliteDatabase {
         const inserted = this.db
             .prepare(
                 "INSERT INTO tasks (id, repo, title, body, agent, skill, integrations, automation, " +
-                    "issue, review_pr, review_sha, author, thread, retry_of, model, attachments, variant_group, variant, dispatch, parent, " +
+                    "issue, review_pr, review_sha, author, thread, retry_of, model, effort, attachments, variant_group, variant, dispatch, parent, " +
                     "parent_run, workspace, branch_name, " +
                     "status, created_at, updated_at) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?) " +
                     "ON CONFLICT DO NOTHING",
             )
             .run(
@@ -696,6 +700,7 @@ export class SqliteDatabase {
                 input.thread ?? null,
                 input.retryOf ?? null,
                 input.model ?? null,
+                input.effort ?? null,
                 JSON.stringify(input.attachments ?? []),
                 input.variantGroup ?? null,
                 input.variant ?? null,
@@ -913,8 +918,8 @@ export class SqliteDatabase {
         this.db
             .prepare(
                 "INSERT INTO automations (id, name, cron, workflow, repo, title, body, agent, " +
-                    "skill, integrations, run_if, enabled, created_at, author, builtin) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "model, effort, skill, integrations, run_if, enabled, created_at, author, builtin) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .run(
                 id,
@@ -925,6 +930,8 @@ export class SqliteDatabase {
                 input.title,
                 input.body,
                 input.agent,
+                input.model ?? null,
+                input.effort ?? null,
                 input.skill,
                 input.integrations && JSON.stringify(input.integrations),
                 input.condition ?? null,
@@ -954,7 +961,8 @@ export class SqliteDatabase {
         this.db
             .prepare(
                 "UPDATE automations SET name = ?, cron = ?, workflow = ?, repo = ?, title = ?, " +
-                    "body = ?, agent = ?, skill = ?, integrations = ?, run_if = ?, enabled = ? " +
+                    "body = ?, agent = ?, model = ?, effort = ?, skill = ?, integrations = ?, " +
+                    "run_if = ?, enabled = ? " +
                     "WHERE id = ?",
             )
             .run(
@@ -965,6 +973,8 @@ export class SqliteDatabase {
                 input.title,
                 input.body,
                 input.agent,
+                input.model ?? null,
+                input.effort ?? null,
                 input.skill,
                 input.integrations && JSON.stringify(input.integrations),
                 input.condition ?? null,
@@ -1016,6 +1026,8 @@ export class SqliteDatabase {
             title: a.title as string,
             body: a.body ?? "",
             agent: a.agent ?? "claude",
+            model: a.model,
+            effort: a.effort,
             skill: a.skill,
             integrations: a.integrations ?? [],
             automation: a.id,
@@ -1093,8 +1105,18 @@ export class SqliteDatabase {
         input: string | null = null,
         parentRun: string | null = null,
         thread: string | null = null,
+        pick: RunPick = NO_PICK,
     ): Promise<WorkflowRun> {
-        return this.insertRun(workflow, automation, author, retryOf, input, parentRun, thread);
+        return this.insertRun(
+            workflow,
+            automation,
+            author,
+            retryOf,
+            input,
+            parentRun,
+            thread,
+            pick,
+        );
     }
 
     private insertRun(
@@ -1105,14 +1127,16 @@ export class SqliteDatabase {
         input: string | null = null,
         parentRun: string | null = null,
         thread: string | null = null,
+        pick: RunPick = NO_PICK,
     ): WorkflowRun {
         const id = newId();
         const now = creationTime();
         this.db
             .prepare(
                 "INSERT INTO workflow_runs (id, workflow, name, repo, definition, automation, " +
-                    "author, retry_of, input, parent_run, thread, status, created_at, updated_at) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
+                    "author, retry_of, input, parent_run, thread, agent, model, effort, status, " +
+                    "created_at, updated_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
             )
             .run(
                 id,
@@ -1126,6 +1150,9 @@ export class SqliteDatabase {
                 input,
                 parentRun,
                 thread,
+                pick.agent,
+                pick.model,
+                pick.effort,
                 now,
                 now,
             );

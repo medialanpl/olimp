@@ -286,7 +286,13 @@
         "invalidToken": "token: wklej całą linię wypisaną przez `claude setup-token`, zaczynającą się od sk-ant-, a nie token OLIMP-a."
     },
     "agents": {
-        "invalid": "agent: oczekiwano jednego z {agents}; models i logins: mapa agenta na identyfikator modelu lub nazwę loginu."
+        "invalid": "agent: oczekiwano jednego z {agents}; models, efforts i logins: mapa agenta na identyfikator modelu, poziom wysiłku (tylko Claude i Codex) lub nazwę loginu."
+    },
+    "effort": {
+        "invalid": "effort: oczekiwano poziomu wysiłku, np. low, medium lub high.",
+        "unsupported": "effort: {agent} nie przyjmuje poziomu wysiłku.",
+        "noLevels": "effort: model {model} nie ma poziomów wysiłku, więc nie można ustawić {effort}.",
+        "unknown": "effort: model {model} nie przyjmuje poziomu {effort}; przyjmuje {levels}."
     },
     "instructions": {
         "invalid": "instructions: oczekiwano tekstu do {max} znaków."
@@ -1162,7 +1168,6 @@
             "cronHint": "Pięć pól: minuta, godzina, dzień miesiąca, miesiąc, dzień tygodnia.",
             "invalidCron": "To nie jest poprawne wyrażenie cron.",
             "whatToRun": "Co uruchomić",
-            "projectAgent": "Agent projektu ({agent})",
             "clearSkill": "Usuń skill albo workflow",
             "runsWorkflow": "Każde uruchomienie startuje workflow {workflow} z pustym zleceniem, jak przycisk Uruchom bez treści. Kroki agentów biorą ustawienia z workflowu.",
             "promptTemplates": "Szablony promptów",
@@ -1271,7 +1276,7 @@
             "agentTitle": "Agent",
             "agentHint": "Agent nowych zadań, automatyzacji i zadań z issue, które go nie wskazują. Zadanie nadal może wybrać innego.",
             "byDefault": "Domyślny ({value})",
-            "modelsTitle": "Modele",
+            "modelsTitle": "Model i wysiłek",
             "modelsHint": "Model, z którym każdy agent pracuje tutaj, gdy zadanie żadnego nie wybrało.",
             "loginsTitle": "Loginy",
             "loginsHint": "Na którym loginie pracuje tutaj każdy agent, po nazwie: drugi login dodany w Kontach agentów. Przy kontach każdy autor pracuje na własnym loginie o tej nazwie.",
@@ -1280,7 +1285,7 @@
             "adminOnly": "Tę sekcję widzi i zmienia tylko admin instalacji.",
             "agentColumn": "Agent",
             "runsOnTitle": "Modele i loginy",
-            "runsOnHint": "Z czym każdy agent pracuje tutaj, gdy zadanie niczego nie wybierze: model i login.",
+            "runsOnHint": "Z czym każdy agent pracuje tutaj, gdy zadanie niczego nie wybierze: model, poziom wysiłku i login.",
             "promptTitle": "Prompt systemowy",
             "promptHint": "Czyta go każdy krok agenta w nowych zadaniach i runach tego projektu, po instrukcjach globalnych; przy konflikcie wygrywa ten.",
             "promptPlaceholder": "Zasady tego projektu: konwencje, ton, co sprawdzić przed końcem…",
@@ -1724,8 +1729,9 @@
             "defaultsHint": "Używane przez każdy projekt bez własnego wyboru, więc ustawiasz to tu raz. Projekty, które coś wybrały, zachowują swój wybór.",
             "defaultsAdminOnly": "Używane przez każdy projekt bez własnego wyboru. Zmienić to może tylko admin.",
             "defaultAgent": "Domyślny agent",
-            "defaultModels": "Modele, gdy projekt żadnego nie wybrał",
+            "defaultModels": "Modele i poziomy wysiłku, gdy projekt żadnych nie wybrał",
             "modelOf": "Model agenta {agent}",
+            "effortOf": "Poziom wysiłku agenta {agent}",
             "autoModel": "Auto (domyślny)",
             "agentLogins": "Konta",
             "accountsDiscovered": "Jedno, wykryte",
@@ -1920,7 +1926,7 @@
                 "repo": "Projekt",
                 "agent": "Agent",
                 "author": "Autor",
-                "model": "Agent i model"
+                "model": "Agent, model i wysiłek"
             },
             "emptyTitle": "Brak kosztów",
             "defaultModel": "Model domyślny"
@@ -2130,7 +2136,6 @@
             "searchSkills": "Znajdź skill albo workflow",
             "noSkills": "Nic nie pasuje.",
             "attach": "Dodaj pliki (wklejony zrzut ekranu też)",
-            "model": "Model",
             "auto": "Auto",
             "autoHint": "Model projektu, potem domyślny",
             "variants": "Warianty",
@@ -2192,12 +2197,18 @@
             "removeWorkflow": "Usuń workflow {workflow}",
             "dispatch_agent": "Agent podzadań",
             "dispatch_model": "Model podzadań",
+            "dispatch_effort": "Wysiłek podzadań",
             "dispatch_budget": "Limit na podzadanie",
             "dispatch_unlimited": "Bez limitu",
             "dispatch_parent": "Jak rodzic",
             "dispatch_noBudget": "Brak (USD)",
             "dispatchNote": "OLIMP pilnuje liczby podzadań i tego, ile idzie naraz; budżet mówi agentowi tylko, jak duże mają być podzadania.",
             "modelsError": "Nie udało się pobrać listy modeli; czy API jest aktualne?",
+            "modelAndEffort": "Model i wysiłek",
+            "searchModels": "Szukaj modelu",
+            "backToModels": "Wróć do modeli",
+            "effort": "Wysiłek",
+            "effortDefaultHint": "Poziom projektu, potem domyślny",
             "worktree": "Worktree",
             "newBranch": "Nowa gałąź",
             "inCheckout": "W checkoutcie",
@@ -2316,8 +2327,8 @@
                 "noSkill": "Bez skilla",
                 "agent": "Agent",
                 "projectAgent": "Agent projektu ({agent})",
-                "runnerHint": "Agent to program, który wykonuje krok, a model to wariant, na którym ten agent pracuje. Bez wyboru krok bierze oba z ustawień projektu.",
-                "model": "Model",
+                "runnerHint": "Agent to program, który wykonuje krok, a model i jego poziom wysiłku to to, na czym ten agent pracuje. Bez wyboru krok bierze je z przebiegu, potem z ustawień projektu.",
+                "model": "Model i wysiłek",
                 "defaultModel": "Domyślny",
                 "integrations": "Integracje MCP",
                 "review": "Recenzent",
@@ -2567,6 +2578,16 @@
             "picked": "Wybrane",
             "hint": "Kliknij opcję, żeby wysłać ją jako kolejne polecenie.",
             "answerHint": "Kliknij opcję, żeby odpowiedzieć na pytanie, na którym czeka przebieg."
+        },
+        "effort": {
+            "default": "Domyślny",
+            "none": "Brak",
+            "minimal": "Minimalny",
+            "low": "Niski",
+            "medium": "Średni",
+            "high": "Wysoki",
+            "xhigh": "Bardzo wysoki",
+            "max": "Maksymalny"
         },
         "characters": {
             "zeus": {

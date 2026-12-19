@@ -1,4 +1,4 @@
-import { type AgentName, isAgent } from "./agents.ts";
+import { type AgentName, isAgent, isEffort, takesEffort } from "./agents.ts";
 import { EMAIL } from "./auth.ts";
 import type { MessageKey, Params } from "./i18n.ts";
 import { parseNames } from "./integrations.ts";
@@ -110,6 +110,12 @@ function reader(id: string, raw: Raw) {
             const value = raw[name];
             if (!present(name)) return undefined;
             return isAgent(value) ? value : fail(name);
+        },
+        // A level for the node's agent; a node without one runs on the project's, known at run time.
+        effort(name: string, agent: AgentName | undefined): string | undefined {
+            const value = raw[name];
+            if (!present(name) || value === "") return undefined;
+            return isEffort(value) && (!agent || takesEffort(agent)) ? value : fail(name);
         },
         oneOf<T extends string>(name: string, values: readonly T[], fallback: T): T {
             const value = raw[name];
@@ -236,13 +242,15 @@ function parseNode(raw: unknown): GraphNode {
                 if (!isObject(session) || typeof session.continue !== "string")
                     return r.fail("session");
             }
+            const agent = r.agent("agent");
             return compact({
                 ...base,
                 type: "agent",
                 prompt: r.text("prompt", TASK_BODY_MAX, { empty: true }) ?? "",
                 skill: r.text("skill", REF_MAX),
-                agent: r.agent("agent"),
+                agent,
                 model: r.text("model", MODEL_MAX),
+                effort: r.effort("effort", agent),
                 integrations: integrations.length ? integrations : undefined,
                 allowedTools: r.list("allowedTools", REF_MAX),
                 bashAllowlist: r.list("bashAllowlist", COMMAND_MAX),
@@ -292,6 +300,7 @@ function parseNode(raw: unknown): GraphNode {
                 prompt: r.text("prompt", TASK_BODY_MAX, { required: true }) as string,
                 agent: r.agent("agent"),
                 model: r.text("model", MODEL_MAX),
+                effort: r.effort("effort", r.agent("agent")),
                 budgetUsd: r.number("budgetUsd", BUDGET_MAX),
             });
         case "fork":

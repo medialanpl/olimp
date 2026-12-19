@@ -8,7 +8,7 @@ import {
     TASK_BODY_MAX,
     TITLE_MAX,
 } from "../limits.ts";
-import { agent, type Call, id, integrations, repo, skill } from "./shared.ts";
+import { agent, type Call, effort, id, integrations, model, repo, skill } from "./shared.ts";
 
 const cron = z
     .string()
@@ -49,8 +49,8 @@ export function registerAutomationTools(server: McpServer, call: Call): void {
         .string()
         .max(REF_MAX)
         .describe(
-            "Workflow id to run instead of a task template (repo, title, body, agent, skill, " +
-                "integrations)",
+            "Workflow id to run instead of a task template (repo, title, body, agent, model, " +
+                "effort, skill, integrations)",
         );
     server.registerTool(
         "olimp_create_automation",
@@ -66,6 +66,8 @@ export function registerAutomationTools(server: McpServer, call: Call): void {
                 title: z.string().min(1).max(TITLE_MAX).optional(),
                 body: z.string().max(TASK_BODY_MAX).optional(),
                 agent: agent.optional(),
+                model: model.optional(),
+                effort: effort.optional(),
                 skill: skill.optional(),
                 integrations: integrations.optional(),
                 condition: condition.optional(),
@@ -90,6 +92,11 @@ export function registerAutomationTools(server: McpServer, call: Call): void {
                 title: z.string().min(1).max(TITLE_MAX).optional(),
                 body: z.string().max(TASK_BODY_MAX).optional(),
                 agent: agent.optional(),
+                model: model.nullable().optional(),
+                effort: effort
+                    .nullable()
+                    .optional()
+                    .describe("Kept while agent and model stay; null is the agent's default"),
                 skill: skill.nullable().optional(),
                 integrations: integrations.optional(),
                 condition: condition.nullable().optional(),

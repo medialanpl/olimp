@@ -1,6 +1,6 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { type AgentDefaults, isAgent, isModel, perAgent } from "./agents.ts";
+import { type AgentDefaults, effortsOf, isAgent, isModel, perAgent } from "./agents.ts";
 import { type Config, expandHome } from "./config.ts";
 import { MIN_FREE_MAX_MB, PARALLEL_MAX, TIMEOUT_MAX_MIN } from "./limits.ts";
 import { mailReady } from "./mail.ts";
@@ -145,14 +145,21 @@ export const globalInstructions = async (store: Store): Promise<string> =>
 
 export async function agentDefaults(store: Store): Promise<AgentDefaults> {
     const saved = (await store.settings()).agentDefaults;
-    return (saved && agentDefaultsOf(JSON.parse(saved))) || { agent: "claude", models: {} };
+    return (
+        (saved && agentDefaultsOf(JSON.parse(saved))) || {
+            agent: "claude",
+            models: {},
+            efforts: {},
+        }
+    );
 }
 
 export function agentDefaultsOf(value: unknown): AgentDefaults | null {
     if (typeof value !== "object" || value === null) return null;
     const body = value as Record<string, unknown>;
     const models = perAgent(body.models, isModel);
-    return isAgent(body.agent) && models ? { agent: body.agent, models } : null;
+    const efforts = effortsOf(body.efforts);
+    return isAgent(body.agent) && models && efforts ? { agent: body.agent, models, efforts } : null;
 }
 
 // The agent of a new task, automation or issue task that names none.

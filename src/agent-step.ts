@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -9,6 +9,7 @@ import {
     agentRunner,
     noAgents,
     type Servers,
+    takesEffort,
 } from "./agents.ts";
 import type { Config } from "./config.ts";
 import { missingVariables, specOf, variablesOf } from "./integrations.ts";
@@ -20,6 +21,7 @@ import {
     revokeStepToken,
     workflowsRequest,
 } from "./memory.ts";
+import { modelEfforts } from "./models.ts";
 import { type Streamed, shellQuote, stream } from "./proc.ts";
 import { projectEnv } from "./project.ts";
 import type { Pull } from "./reviews.ts";
@@ -63,6 +65,8 @@ interface AgentStep {
     // A review of this pull request, read from GitHub when the step starts.
     review?: Pull | null;
     model?: string | null;
+    // The step's own effort level; null takes the project's, then the installation's.
+    effort?: string | null;
     // Files attached to the task, kept in OLIMP_HOME, never in the worktree.
     attachments?: string[];
     // MCP servers OLIMP itself adds, such as a dispatched task's own.
@@ -85,6 +89,8 @@ interface AgentResult {
     sessionId?: string | null;
     // As the CLI reported it, else the one asked for; null is the agent's own default.
     model: string | null;
+    // The level it was asked to run at; null is the CLI's own.
+    effort: string | null;
 }
 
 // The issue must not close the block it is quoted in.
@@ -383,13 +389,16 @@ export async function runAgent(
                       .join("\n\n")
                 : "",
         );
+        const defaults = await agentDefaults(store);
         const model =
-            step.model ??
-            chosen.models[step.agent] ??
-            (await agentDefaults(store)).models[step.agent] ??
-            null;
+            step.model ?? chosen.models[step.agent] ?? defaults.models[step.agent] ?? null;
+        const effort = await effortFor(cfg, user.home ?? homedir(), step, model, [
+            chosen.efforts[step.agent],
+            defaults.efforts[step.agent],
+        ]);
         const call = runner.call(text, tree, servers, env, commands, {
             model,
+            effort,
             dirs: attached ? [attached] : [],
             resume: step.resume ?? null,
             // The agent opens its skill's SKILL.md with Read, which a step's own tool list may leave out.
@@ -494,14 +503,40 @@ export async function runAgent(
             usage,
             sessionId: reader.sessionId,
             model: reader.model ?? model,
+            effort,
         };
     } catch (error) {
-        return { ok: false, output: "", error: message(error), usage: emptyUsage(), model: null };
+        return {
+            ok: false,
+            output: "",
+            error: message(error),
+            usage: emptyUsage(),
+            model: null,
+            effort: null,
+        };
     } finally {
         await events.flush();
         if (memoryToken) revokeStepToken(memoryToken);
         rmSync(join(tree, OLIMP_DIR), { recursive: true, force: true });
     }
+}
+
+// The step's own level, else the project's, then the installation's, for an agent that takes one.
+// The API checked a level for the model it was asked with, but a step may get it from its run or
+// its dispatched parent and run on another model, and the defaults pair with a model a task may
+// replace: a level the CLI's catalog says the step's model does not take is left out.
+export async function effortFor(
+    cfg: Config,
+    home: string,
+    step: Pick<AgentStep, "agent" | "effort">,
+    model: string | null,
+    inherited: (string | undefined)[],
+): Promise<string | null> {
+    if (!takesEffort(step.agent)) return null;
+    const effort = step.effort || inherited.find(Boolean) || null;
+    if (!effort) return null;
+    const levels = await modelEfforts(cfg, home, step.agent, model);
+    return levels && !levels.includes(effort) ? null : effort;
 }
 
 export async function projectAgent(store: Store, repo: string): Promise<AgentName> {
@@ -526,9 +561,14 @@ export async function askAgent(
     const env = await projectEnv(store, cfg, repoId);
     const dir = mkdtempSync(join(tmpdir(), "olimp-ask-"));
     try {
+        const defaults = await agentDefaults(store);
+        const model = project?.agents.models[agent] ?? defaults.models[agent] ?? null;
         const call = runner.call(prompt, dir, {}, env, [], {
-            model:
-                project?.agents.models[agent] ?? (await agentDefaults(store)).models[agent] ?? null,
+            model,
+            effort: await effortFor(cfg, user.home ?? homedir(), { agent }, model, [
+                project?.agents.efforts[agent],
+                defaults.efforts[agent],
+            ]),
             dirs: [],
         });
         const reader = new TraceReader(agent, () => {});

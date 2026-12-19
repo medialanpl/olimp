@@ -10,7 +10,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { useTranslations } from "use-intl";
 import { AgentMark } from "@/components/agent-mark";
-import { ModelSelect } from "@/components/agent-select";
+import { EffortSelect, ModelSelect } from "@/components/agent-select";
 import { ErrorState, FormError, Loading, UNDERLINE_TAB, UNDERLINE_TABS } from "@/components/page";
 import { times } from "@/components/skeletons";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -34,6 +34,7 @@ import {
 type Login = AgentInfo["logins"][number];
 type Models = AgentDefaults["models"];
 
+// One agent's value in a map by agent; null removes it.
 export function withAgentValue(models: Models, agent: AgentName, model: string | null): Models {
     const { [agent]: _, ...rest } = models;
     return model ? { ...rest, [agent]: model } : rest;
@@ -87,17 +88,38 @@ function Defaults({ agents, defaults }: { agents: AgentInfo[]; defaults: AgentDe
                                         </span>
                                     )}
                                 </dt>
-                                <dd>
+                                <dd className="flex gap-2 max-sm:flex-col">
                                     <ModelSelect
                                         agent={agent}
                                         value={defaults.models[agent] ?? null}
                                         disabled={readOnly || save.isPending}
                                         onChange={(model) =>
+                                            // A new model goes back to its default level.
                                             set({
                                                 models: withAgentValue(
                                                     defaults.models,
                                                     agent,
                                                     model,
+                                                ),
+                                                efforts: withAgentValue(
+                                                    defaults.efforts,
+                                                    agent,
+                                                    null,
+                                                ),
+                                            })
+                                        }
+                                    />
+                                    <EffortSelect
+                                        agent={agent}
+                                        model={defaults.models[agent] ?? null}
+                                        value={defaults.efforts[agent] ?? null}
+                                        disabled={readOnly || save.isPending}
+                                        onChange={(effort) =>
+                                            set({
+                                                efforts: withAgentValue(
+                                                    defaults.efforts,
+                                                    agent,
+                                                    effort,
                                                 ),
                                             })
                                         }

@@ -151,6 +151,7 @@ export async function queueMerge(store: Store, parentId: string): Promise<Task |
         body: mergeBody(subtasks),
         agent: parent.agent,
         model: parent.model,
+        effort: parent.effort,
         skill: parent.skill,
         integrations: parent.integrations,
         thread: parent.thread ?? parent.id,

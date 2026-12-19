@@ -11,8 +11,9 @@ import {
     WORKFLOW_DESCRIPTION_MAX,
 } from "../limits.ts";
 import { archivedFolder } from "../outputs.ts";
+import { projectAgent } from "../settings.ts";
 import { listSkills } from "../skills.ts";
-import type { Store, User, WorkflowInput } from "../store.ts";
+import type { RunPick, Store, User, WorkflowInput } from "../store.ts";
 import { buildWorkflow } from "../workflow-builder.ts";
 import {
     answerRun,
@@ -24,15 +25,48 @@ import { type Definition, parseDefinition } from "../workflows.ts";
 import { folderImage, runFolder, runWorkFolder } from "../worktrees.ts";
 import {
     type Answer,
+    agentOf,
     cancel,
     changesOf,
+    effortOf,
     filePath,
     inputError,
     known,
+    modelOf,
     pinnerOf,
     registered,
     resolved,
 } from "./shared.ts";
+
+// What a run is started or continued on: an agent, its model and level, each null for the
+// project's. A continuation keeps what the thread's last run had for what it leaves out, but a new
+// agent drops the model, and a new agent or model the level.
+async function runPickOf(
+    store: Store,
+    cfg: Config,
+    home: string,
+    body: Record<string, unknown>,
+    repo: string,
+    base: RunPick = { agent: null, model: null, effort: null },
+): Promise<RunPick> {
+    const project = await store.repo(repo);
+    const agent =
+        body.agent === undefined ? base.agent : body.agent === null ? null : agentOf(body.agent);
+    const model =
+        body.model !== undefined ? modelOf(body.model) : agent === base.agent ? base.model : null;
+    if (body.effort === undefined)
+        return {
+            agent,
+            model,
+            effort: agent === base.agent && model === base.model ? base.effort : null,
+        };
+    const runsOn = agent ?? (project ? await projectAgent(store, project) : "claude");
+    return {
+        agent,
+        model,
+        effort: await effortOf(store, cfg, home, body.effort, runsOn, model, project),
+    };
+}
 
 const agentNodes = (definition: Definition) => definition.nodes.filter((n) => n.type === "agent");
 
@@ -74,6 +108,20 @@ async function workflowInput(
     if (!base || body.definition !== undefined || repo !== base.repo) {
         for (const node of agentNodes(definition))
             await known(store, repo, node.integrations ?? []);
+        // A level is checked against the model when the node names its agent; a node without one
+        // runs on the run's or the project's agent, which only the run knows.
+        const project = await store.repo(repo);
+        for (const node of definition.nodes)
+            if ((node.type === "agent" || node.type === "dispatch") && node.effort && node.agent)
+                await effortOf(
+                    store,
+                    cfg,
+                    home,
+                    node.effort,
+                    node.agent,
+                    node.model ?? null,
+                    project,
+                );
         // A sub-workflow node runs another workflow, of this repository or of another one, in its
         // own repository; never the one it is in.
         for (const node of definition.nodes) {
@@ -131,7 +179,20 @@ export async function workflowsRoute(
             // A run's own name tells it apart from the workflow's other runs in lists and alerts.
             const title = text(body.title ?? "", "title", NAME_MAX, false);
             const template = title ? { ...workflow, name: title } : workflow;
-            return [201, await store.createRun(template, null, author, null, input || null)];
+            const pick = await runPickOf(store, cfg, home, body, workflow.repo);
+            return [
+                201,
+                await store.createRun(
+                    template,
+                    null,
+                    author,
+                    null,
+                    input || null,
+                    null,
+                    null,
+                    pick,
+                ),
+            ];
         }
         if (!flow[2] && method === "GET") return [200, workflow];
         if (!flow[2] && method === "PATCH") {
@@ -229,14 +290,21 @@ export async function workflowsRoute(
             const copy = { ...found, id: found.workflow };
             return [
                 201,
-                await store.createRun(copy, null, author, id, found.input, null, found.thread),
+                await store.createRun(copy, null, author, id, found.input, null, found.thread, {
+                    agent: found.agent,
+                    model: found.model,
+                    effort: found.effort,
+                }),
             ];
         }
         if (action === "thread" && method === "GET")
             return [200, await store.threadRuns(found.thread ?? found.id)];
         if (action === "continue" && method === "POST") {
-            const input = text((await readJson(req)).input, "input", TASK_BODY_MAX);
-            return [201, await continueThread(store, cfg, found, input, author)];
+            const body = await readJson(req);
+            const input = text(body.input, "input", TASK_BODY_MAX);
+            const last = (await store.threadRuns(found.thread ?? found.id)).at(-1) ?? found;
+            const pick = await runPickOf(store, cfg, home, body, found.repo, last);
+            return [201, await continueThread(store, cfg, found, input, author, pick)];
         }
         if (action === "resume" && method === "POST") {
             if (!(await resumeFailedRun(store, found, cfg)))

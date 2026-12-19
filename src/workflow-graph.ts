@@ -108,6 +108,8 @@ export interface AgentNode extends Base {
     // None: the project's agent.
     agent?: AgentName;
     model?: string;
+    // The effort level; none is the run's, then the project's.
+    effort?: string;
     // MCP integrations of the workflow's repository.
     integrations?: string[];
     allowedTools?: string[];
@@ -145,6 +147,7 @@ export interface DispatchNode extends Base {
     prompt: string;
     agent?: AgentName;
     model?: string;
+    effort?: string;
     budgetUsd?: number;
 }
 export interface ForkNode extends Base {
