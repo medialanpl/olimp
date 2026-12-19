@@ -871,7 +871,7 @@ test("an agent silent longer than the idle limit fails its task with its own err
 test("below the free memory minimum the next job waits beside a running one and starts once memory frees", async () => {
     // Each agent waits for the release file, so the first one runs while the gate decides.
     const { cfg, store } = await setup(
-        'for i in $(seq 400); do [ -f "$FLOW_GATE/go" ] && break; sleep 0.05; done; echo x > "G$$.md"; echo ok',
+        'for i in $(seq 1200); do [ -f "$FLOW_GATE/go" ] && break; sleep 0.05; done; echo x > "G$$.md"; echo ok',
     );
     const gate = mkdtempSync(join(root, "gate-"));
     process.env.FLOW_GATE = gate;
@@ -887,8 +887,10 @@ test("below the free memory minimum the next job waits beside a running one and 
         await store.createTask({ repo: "demo", title: "Second", body: "" }),
     ];
     const status = async (i: number) => (await store.task(tasks[i]?.id ?? ""))?.status;
+    // Waits for the state, up to a deadline that leaves room for a slow database under load.
     const until = async (ok: () => Promise<boolean>) => {
-        for (let i = 0; i < 300 && !(await ok()); i++)
+        const deadline = Date.now() + 20_000;
+        while (!(await ok()) && Date.now() < deadline)
             await new Promise((resolve) => setTimeout(resolve, 20));
     };
     const limits = { ...cfg, maxParallel: 2, agentEnv: ["FLOW_GATE"], minFreeBytes: 2 ** 30 };

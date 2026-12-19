@@ -47,6 +47,15 @@ export type Row = Record<string, string | null>;
 
 export const newId = () => randomBytes(6).toString("hex");
 
+// The created_at of a task or a run. The queue takes the oldest first by it, and two jobs added in
+// the same millisecond (a dispatch's subtasks, a test) came out in any order on MySQL: each one
+// gets a millisecond after the previous one's, so the queue keeps the order they were added in.
+let lastCreated = 0;
+export function creationTime(): string {
+    lastCreated = Math.max(Date.now(), lastCreated + 1);
+    return new Date(lastCreated).toISOString();
+}
+
 export const NO_SKIP = { ids: [] as string[], repos: [] as string[] };
 
 const notIn = (column: string, values: string[]) =>
