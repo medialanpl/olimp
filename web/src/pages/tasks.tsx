@@ -64,7 +64,7 @@ import {
     useRuns,
     useTasks,
 } from "@/lib/queries";
-import { FINISHED, needsYou, threadsOf, unreadOf } from "@/lib/reads";
+import { FINISHED, needsYou, refText, threadsOf, unreadOf } from "@/lib/reads";
 import type { Reference, RunStatus, RunSummary, TaskSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -366,8 +366,7 @@ const COLUMNS: DataTableColumnDef<Row>[] = [
     },
     {
         id: "ref",
-        accessorFn: (r) =>
-            r.refs.pr ? `#${r.refs.pr.number}` : r.refs.issue ? `#${r.refs.issue.number}` : "",
+        accessorFn: refText,
         header: ({ column }) => <Head column={column} name="ref" />,
         cell: ({ row }) =>
             row.original.refs.pr || row.original.refs.issue || row.original.prUrl ? (

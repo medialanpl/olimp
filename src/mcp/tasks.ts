@@ -303,7 +303,7 @@ export function registerTaskTools(
         {
             description:
                 "Read the newest pull request of a task's thread from GitHub now and store it: url, " +
-                "number, title, state (open, draft, merged or closed), mergedAt, checks (passing, " +
+                "number, title, state (open, draft, merged or closed), mergedAt, closedAt, checks (passing, " +
                 "failing, pending or none), review (approved, changes_requested, review_required " +
                 "or none), merge (clean, conflicting, blocked, behind or unknown; null once " +
                 "merged or closed) and checkedAt. When GitHub cannot answer it gives the last " +

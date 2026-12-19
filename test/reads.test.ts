@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { unread as unreadRef } from "../src/refs.ts";
-import { needsYou, threadsOf, unreadOf } from "../web/src/lib/reads.ts";
+import { needsYou, refText, threadsOf, unreadOf } from "../web/src/lib/reads.ts";
 
 test("a thread is one task: the first's id and title, the newest step's state, the whole cost, its PR", () => {
     const task = (
@@ -111,4 +111,21 @@ test("a job needs you when it is unread or waits for an answer", () => {
     assert.ok(needsYou({ status: "waiting", unread: false }));
     assert.ok(!needsYou({ status: "done", unread: false }));
     assert.ok(!needsYou({ status: "running", unread: false }));
+});
+
+test("a search finds a job by its pull request's number or address, also one not on github.com", () => {
+    const pr = unreadRef("o/r", "pr", 7);
+    const issue = unreadRef("o/r", "issue", 3);
+    const text = refText({
+        prUrl: pr.url,
+        refs: { pr, issue },
+        earlierPrs: [unreadRef("o/r", "pr", 5)],
+    });
+    for (const word of ["#7", "#3", "#5", "https://github.com/o/r/pull/7", "o/r/issues/3"])
+        assert.ok(text.includes(word), word);
+    assert.ok(text.startsWith("#7"));
+    // An address with no chip is still found.
+    const other = "https://git.example.com/o/r/pulls/12";
+    assert.equal(refText({ prUrl: other, refs: { pr: null, issue: null } }), other);
+    assert.equal(refText({ prUrl: null, refs: { pr: null, issue: null } }), "");
 });

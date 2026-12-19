@@ -1,7 +1,7 @@
 import type { Config } from "./config.ts";
 import { HttpError } from "./http.ts";
 import { must, run } from "./proc.ts";
-import { refOfUrl, refUrl } from "./refs.ts";
+import { refKey, refOfUrl, refUrl } from "./refs.ts";
 import type { RefChecks, RefMerge, RefRead, RefReview, RefState, Repo, Store } from "./store.ts";
 
 export const PR_TYPES = ["fix", "feat", "docs", "refactor", "test", "chore", "perf"] as const;
@@ -71,6 +71,7 @@ interface GhPr extends GhItem {
     // An issue's: why it was closed (COMPLETED, NOT_PLANNED, REOPENED).
     stateReason?: string | null;
     mergedAt?: string | null;
+    closedAt?: string | null;
     mergeable?: string | null;
     mergeStateStatus?: string | null;
     reviewDecision?: string | null;
@@ -83,7 +84,9 @@ const ITEM_FIELDS = "number,title,url,author,createdAt,labels,comments";
 const PR_FIELDS = `${ITEM_FIELDS},isDraft,additions,deletions,headRefName`;
 const MERGE_FIELDS =
     "state,isDraft,mergeStateStatus,reviewDecision,headRefOid,baseRefName,statusCheckRollup," +
-    "mergeable,mergedAt";
+    "mergeable,mergedAt,closedAt";
+// What decides where a continuation pushes: nothing that may fail to read on its own.
+const STATE_FIELDS = "number,title,url,state,isDraft,mergedAt,closedAt";
 
 const itemOf = (i: GhItem) => ({
     number: i.number,
@@ -235,6 +238,7 @@ export function prReadOf(pr: Partial<GhPr>, url: string, full = true): RefRead |
                 ? null
                 : mergeOf(pr.mergeStateStatus, pr.mergeable),
         mergedAt: pr.mergedAt || null,
+        closedAt: state === "closed" ? pr.closedAt || null : null,
     };
 }
 
@@ -256,11 +260,33 @@ export async function ghJson<T>(cfg: Config, args: string[]): Promise<T> {
 export const PULL_STATES = ["open", "merged", "closed"] as const;
 export type PullState = (typeof PULL_STATES)[number];
 
-// A pull request's state on GitHub now, by its address, and what to store of it.
+// A pull request's state on GitHub now, by its address, from the light fields alone, and what to
+// store of it (no checks, merge state or review: the stored ones stay).
 export async function pullState(
     cfg: Config,
     url: string,
 ): Promise<{ state: PullState; mergedAt: string | null; read: RefRead | null }> {
+    const pr = await ghJson<Partial<GhPr>>(cfg, ["pr", "view", url, "--json", STATE_FIELDS]);
+    const state = String(pr?.state).toLowerCase() as PullState;
+    if (!PULL_STATES.includes(state))
+        throw new HttpError(502, "github.unavailable", {
+            reason: `gh pr view ${url}: unexpected state ${String(pr?.state)}`,
+        });
+    const mergedAt = typeof pr.mergedAt === "string" && pr.mergedAt ? pr.mergedAt : null;
+    const read = prReadOf(pr, url, false);
+    return {
+        state,
+        mergedAt,
+        read: read && {
+            ...read,
+            mergedAt,
+            closedAt: state === "closed" ? pr.closedAt || null : null,
+        },
+    };
+}
+
+// Everything a pull request's chip shows, read now, to store.
+export async function pullRead(cfg: Config, url: string): Promise<RefRead | null> {
     const pr = await ghJson<Partial<GhPr>>(cfg, [
         "pr",
         "view",
@@ -268,16 +294,7 @@ export async function pullState(
         "--json",
         `number,title,url,${MERGE_FIELDS}`,
     ]);
-    const state = String(pr?.state).toLowerCase() as PullState;
-    if (!PULL_STATES.includes(state))
-        throw new HttpError(502, "github.unavailable", {
-            reason: `gh pr view ${url}: unexpected state ${String(pr?.state)}`,
-        });
-    return {
-        state,
-        mergedAt: typeof pr.mergedAt === "string" && pr.mergedAt ? pr.mergedAt : null,
-        read: prReadOf(pr, url),
-    };
+    return prReadOf(pr, url);
 }
 
 // The repository's merge methods, squash first, as GitHub's own button orders them.
@@ -291,7 +308,33 @@ async function mergeMethods(cfg: Config, github: string): Promise<MergeMethod[]>
     return METHODS.filter((m) => allowed[m] === true);
 }
 
-// The open issues or pull requests of a repository; with `store`, their state is stored too.
+// Stores what a read of GitHub saw only of the pull requests and issues OLIMP's tasks and runs
+// name: the Git page lists any of a repository's, which would only grow the table and send a
+// `reference` event no view needs.
+// `tracked` lets a caller that saves several times read the jobs' references once.
+async function saveTracked(
+    store: Store,
+    reads: RefRead[],
+    tracked?: () => Promise<Set<string>>,
+): Promise<void> {
+    if (!reads.length) return;
+    const keys = await (tracked ?? trackedKeys(store))();
+    await store.saveReferences(reads.filter((read) => keys.has(refKey(read.github, read.number))));
+}
+
+// The keys of the references OLIMP's jobs name, read once when first asked for.
+function trackedKeys(store: Store): () => Promise<Set<string>> {
+    let keys: Promise<Set<string>> | undefined;
+    return () => {
+        keys ??= store
+            .trackedReferences()
+            .then((refs) => new Set(refs.map((ref) => refKey(ref.github, ref.number))));
+        return keys;
+    };
+}
+
+// The open issues or pull requests of a repository; with `store`, the state of those OLIMP's jobs
+// name is stored too.
 export async function listItems(
     cfg: Config,
     github: string,
@@ -310,15 +353,17 @@ export async function listItems(
         "--json",
         kind === "prs" ? PR_FIELDS : ITEM_FIELDS,
     ]);
-    await store?.saveReferences(
-        items.flatMap((item) => {
-            const read =
-                kind === "prs"
-                    ? prReadOf({ ...item, state: "OPEN" }, item.url, false)
-                    : issueReadOf({ ...item, state: "OPEN" }, item.url);
-            return read ? [read] : [];
-        }),
-    );
+    if (store)
+        await saveTracked(
+            store,
+            items.flatMap((item) => {
+                const read =
+                    kind === "prs"
+                        ? prReadOf({ ...item, state: "OPEN" }, item.url, false)
+                        : issueReadOf({ ...item, state: "OPEN" }, item.url);
+                return read ? [read] : [];
+            }),
+        );
     return items.map(itemOf);
 }
 
@@ -347,7 +392,7 @@ export function issueReadOf(
     };
 }
 
-// One issue or pull request; with `store`, its state is stored too.
+// One issue or pull request; with `store`, its state is stored too when OLIMP's jobs name it.
 export async function detailOf(
     cfg: Config,
     github: string,
@@ -364,7 +409,7 @@ export async function detailOf(
     ]);
     const url = refUrl(github, kind === "prs" ? "pr" : "issue", number);
     const read = kind === "prs" ? prReadOf(item, url) : issueReadOf(item, url);
-    if (store && read) await store.saveReferences([read]);
+    if (store && read) await saveTracked(store, [read]);
     return {
         ...itemOf(item),
         body: item.body ?? "",
@@ -475,6 +520,7 @@ export const AUTO_MERGE_POLL_MS = 2 * 60_000;
 export async function autoMerge(store: Store, cfg: Config): Promise<string[]> {
     const merged: string[] = [];
     let known: Set<string> | undefined;
+    const tracked = trackedKeys(store);
     for (const repo of await store.repos()) {
         const label = repo.settings.autoMergeLabel;
         if (!label || !repo.github) continue;
@@ -493,11 +539,13 @@ export async function autoMerge(store: Store, cfg: Config): Promise<string[]> {
                 "--json",
                 `number,title,url,${MERGE_FIELDS},headRefName`,
             ]);
-            await store.saveReferences(
+            await saveTracked(
+                store,
                 prs.flatMap((pr) => {
                     const read = prReadOf(pr, pr.url);
                     return read ? [read] : [];
                 }),
+                tracked,
             );
             let methods: MergeMethod[] | undefined;
             for (const pr of prs) {
@@ -514,8 +562,11 @@ export async function autoMerge(store: Store, cfg: Config): Promise<string[]> {
                 const method = methods[0];
                 if (!method) break;
                 await mergePr(cfg, repo.github, pr.number, method, pr.headRefOid);
-                const read = prReadOf(pr, pr.url);
-                if (read) await store.saveReferences([{ ...read, state: "merged", merge: null }]);
+                // GitHub's own time of the merge, read back; without it the merge is stored with
+                // no time, which the background read fills in (a merge is settled only with it).
+                const after = await pullState(cfg, pr.url).catch(() => null);
+                const read = after?.state === "merged" ? after.read : prReadOf(pr, pr.url, false);
+                if (read) await saveTracked(store, [{ ...read, state: "merged" }], tracked);
                 console.log(`auto-merge ${repo.id}#${pr.number} by ${method} (label ${label})`);
                 merged.push(pr.url);
             }

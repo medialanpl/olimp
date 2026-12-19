@@ -3,6 +3,7 @@ import {
     issueStateOf,
     mergeOf,
     type PullState,
+    pullRead,
     pullState,
     reviewOf,
     rollupOf,
@@ -31,7 +32,7 @@ export class RepoUnavailable extends Error {}
 // query: a team asked counts through `totalCount` only.
 const WHO = "... on User { login } ... on Bot { login }";
 const PR_GQL =
-    "number title url state isDraft mergeable mergeStateStatus reviewDecision mergedAt " +
+    "number title url state isDraft mergeable mergeStateStatus reviewDecision mergedAt closedAt " +
     "commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } " +
     "parents(first: 1) { totalCount nodes { committedDate } } } } } " +
     "reviews(last: 1, states: CHANGES_REQUESTED) { nodes { submittedAt author { login } } } " +
@@ -71,6 +72,7 @@ interface GqlNode {
     mergeStateStatus?: string | null;
     reviewDecision?: string | null;
     mergedAt?: string | null;
+    closedAt?: string | null;
     commits?: {
         nodes?: ({
             commit?: {
@@ -222,6 +224,7 @@ export function parseRefs(
                 review: reviewOfSignals(signalsOf(node)),
                 merge: open ? mergeOf(node.mergeStateStatus, node.mergeable) : null,
                 mergedAt: node.mergedAt ?? null,
+                closedAt: state === "closed" ? (node.closedAt ?? null) : null,
             },
         ];
     });
@@ -343,13 +346,25 @@ export function startReferences(store: Store, cfg: Config): () => void {
     };
 }
 
-// A pull request's state read now, as `pullState` gives it, and stored.
+// A pull request's state read now, as `pullState` gives it, and stored. What a caller decides
+// on comes from the light read alone; an open one is read again in full (checks, merge state,
+// review) to store, and when that fails the light read is stored. With `wait: false` the full
+// read is not waited for: a continuation needs only the state to start.
 export async function readPull(
     store: Store,
     cfg: Config,
     url: string,
+    { wait = true }: { wait?: boolean } = {},
 ): Promise<{ state: PullState; mergedAt: string | null }> {
     const { read, ...pull } = await pullState(cfg, url);
-    if (read) await store.saveReferences([read]);
+    if (pull.state !== "open") {
+        if (read) await store.saveReferences([read]);
+        return pull;
+    }
+    const stored = pullRead(cfg, url)
+        .catch(() => null)
+        .then((full) => ((full ?? read) ? store.saveReferences([(full ?? read) as RefRead]) : []));
+    if (wait) await stored;
+    else stored.catch((error) => console.error(`pull request ${url}: ${error}`));
     return pull;
 }

@@ -535,9 +535,24 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
             "CREATE TABLE manager_tasks (manager TEXT NOT NULL, task TEXT NOT NULL, " +
             "started INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (manager, task));",
     },
-    // The tool calls of the turn a manager's answer ends, which the panel folds above the answer.
+    // The messages a manager's running turn took, so a restart puts OLIMP's events back in the
+    // queue; JSON list of ids, null between turns.
     {
         version: 31,
+        sql: "ALTER TABLE managers ADD COLUMN turn_messages TEXT;",
+    },
+    // What an open pull request last asked of a person (ready, failing, conflict, none), so a
+    // pass through an unknown merge state or pending checks does not make it a new state, and
+    // when GitHub says a pull request was closed (null until read again: no time is made up).
+    {
+        version: 32,
+        sql:
+            "ALTER TABLE github_refs ADD COLUMN asks TEXT;\n" +
+            "ALTER TABLE github_refs ADD COLUMN closed_at TEXT;",
+    },
+    // The tool calls of the turn a manager's answer ends, which the panel folds above the answer.
+    {
+        version: 33,
         sql: "ALTER TABLE manager_messages ADD COLUMN tools TEXT;",
     },
 ];

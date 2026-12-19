@@ -1,5 +1,6 @@
 import type { AgentName } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
+import { askOf } from "./refs.ts";
 import type {
     AgentEvent,
     JobKind,
@@ -104,20 +105,18 @@ export const NOW_KEY = new RegExp(
     String.raw`^(?:(?:answer|done|failed|work):[0-9a-f]{12}|pr:[\w.-]+/[\w.-]+#\d{1,9}):${SINCE}$`,
 );
 
-// The state a pull request asks a person about; null when it waits for no one.
+// The state a pull request asks a person about; null when it waits for no one. Its item's `since`
+// is the stored `changedAt`, which moves only when this answer does (see `askOf`).
 export function prAttention(ref: Reference | null): NowPr | null {
-    if (ref?.state !== "open") return null;
-    if (ref.merge === "conflicting") return "conflict";
-    if (ref.checks === "failing") return "failing";
-    if (ref.merge === "clean" && ref.checks !== "pending" && ref.review !== "changes_requested")
-        return "ready";
-    return null;
+    const ask = ref ? askOf(ref) : null;
+    return ask === "none" ? null : ask;
 }
 
-// When a pull request ended, merged or closed; null while it is open or not read.
+// When a pull request ended, merged or closed, by GitHub's own time of it; null while it is open,
+// not read, or the time is not known (a pull request closed before OLIMP read the time).
 export function prEnded(ref: Reference | null): { how: "merged" | "closed"; at: string } | null {
-    if (ref?.state === "merged") return { how: "merged", at: ref.mergedAt ?? ref.changedAt ?? "" };
-    if (ref?.state === "closed") return { how: "closed", at: ref.changedAt ?? "" };
+    if (ref?.state === "merged" && ref.mergedAt) return { how: "merged", at: ref.mergedAt };
+    if (ref?.state === "closed" && ref.closedAt) return { how: "closed", at: ref.closedAt };
     return null;
 }
 

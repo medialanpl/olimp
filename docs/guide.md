@@ -273,7 +273,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/tasks/:id/commits/:sha` | one of those commits with its `files` and `diff`; `task.commitNotFound` for any other commit |
 | `GET /api/tasks/:id/files` | `{task, branch, head, files, truncated}`: every path at the head of the task's branch; with `?path=` one file: `{path, size, binary, content, truncated, image}` (`task.fileNotFound`, `task.badPath`) |
 | `GET /api/tasks/:id/thread` | the task's whole thread, oldest first: its first task and every continuation |
-| `GET /api/tasks/:id/pull-request` | the newest pull request of the task's thread read from GitHub now and stored: `url`, `github`, `number`, `title`, `state` (`open`, `draft`, `merged`, `closed`, `missing`), `mergedAt`, `checks`, `review`, `merge`, `checkedAt` and `stale` (true when GitHub could not answer and this is the last state read; with none, `github.unavailable`) |
+| `GET /api/tasks/:id/pull-request` | the newest pull request of the task's thread read from GitHub now and stored: `url`, `github`, `number`, `title`, `state` (`open`, `draft`, `merged`, `closed`, `missing`), `mergedAt`, `closedAt`, `checks`, `review`, `merge`, `checkedAt` and `stale` (true when GitHub could not answer and this is the last state read; with none, `github.unavailable`) |
 | `POST /api/tasks/:id/cancel` | cancel a queued or running task; replies once it is `cancelled` (`task.notCancellable` when it has finished) |
 | `POST /api/tasks/:id/retry` | queue a finished task again as a new one with the same template, `retryOf` the first, on your behalf (`task.notFinished` while queued or running) |
 | `POST /api/tasks/:id/continue` `{body, title?, model?, effort?, attachments?}` | queue the next task of the task's thread, on the thread's branch and pull request, on your behalf; it keeps the thread's agent, model and level, and a new `model` without `effort` goes back to the agent's default level |
@@ -1071,8 +1071,11 @@ OLIMP keeps the last known state of every pull request and issue its tasks and r
 pull request a task or run opened, the one a review task reviews, and the issue a task came from.
 Every task and run in the API (lists and one) carries it in `refs`: `refs.pr` and `refs.issue`
 (always null for a run), each `{github, kind, number, url, state, title, checks, review, merge,
-mergedAt, checkedAt, changedAt}` or null when the job has none (`changedAt`: since when its state,
-checks, review and merge are as they are):
+mergedAt, closedAt, checkedAt, changedAt}` or null when the job has none (`closedAt`: when a pull
+request was closed without merging, as GitHub tells; `changedAt`: since when it is as the Now page
+sees it, for a pull request since when it asks the same of you, ready to merge, failing checks, a
+conflict or nothing, through unknown merge states and running checks; for an issue since its
+state):
 
 - `state`: `open`, `draft`, `merged` or `closed`; an issue is `open`, `closed` (done) or
   `not_planned` (closed as not planned). `missing` when GitHub has no such number in the
@@ -1087,7 +1090,8 @@ checks, review and merge are as they are):
 - `merge`: `clean`, `conflicting`, `blocked`, `behind` or `unknown`; null once merged or closed.
 
 About every 60 seconds OLIMP reads them again for the tasks not archived and the runs, one
-`gh api graphql` call per repository. A merged pull request is final and never read again, a
+`gh api graphql` call per repository. A merged pull request is final and never read again once
+its merge time is known, a
 closed, not planned or missing one every 10 minutes (it may be opened again), and a repository with
 nothing open is not asked at all. When GitHub's rate limit is reached the pause doubles, up to 30
 minutes; a repository that is deleted, renamed or out of the login's reach waits longer after each
@@ -1096,7 +1100,8 @@ was read: a state once known never turns back into unknown, and the chip's toolt
 GitHub last answered. A pull request OLIMP opens is read at once. Every other read of GitHub stores
 what it saw too: the task page
 (`GET /api/tasks/:id/pull-request`), a continuation checking its thread's pull request, auto-merge
-and the project's Git page. A change of state is published on `GET /api/events` as
+and the project's Git page, which stores only the pull requests and issues of OLIMP's tasks and runs.
+A change of state is published on `GET /api/events` as
 `event: reference`, and the panel updates its lists and pages without reloading. In the panel the
 pull request and issue of a task show as a chip: its number, the state by icon and colour, a dot
 for the checks (green, red, pulsing while they run) and a sign for the review or a conflict, the
@@ -1130,7 +1135,7 @@ archived task leaves the page.
 Every item has a key: its kind, what it is and the moment its state began, e.g.
 `pr:acme/demo#7:<since>`, so the same thing in a new state is a new item: a new red check after a
 fix, a continuation that fails again, a run's next question. Each card has ✕ (dismiss) and a menu:
-Open, Snooze (an hour, until tomorrow at 9:00, a week, in your time zone), Copy link, and for a
+Open, Snooze (an hour, until tomorrow at 9:00, a week: 9:00 seven days on, in your time zone), Copy link, and for a
 task Archive, for a job at work Stop. Every action shows a toast with Undo for 5 seconds (hovering
 holds it); Stop is sent only once the toast goes, so Undo never has to stop a stop. On a phone a
 card slides left to show Snooze and Dismiss. Dismissals and snoozes are yours (the installation's
@@ -1167,7 +1172,9 @@ curl 'localhost:4850/api/managers/<id>/messages'          # → {messages, cards
   `DELETE /api/managers/:id` read (with `tasks`, the ones it started or follows), change and delete
   it. Only `claude` runs a manager for now (`manager.agentUnsupported`): it is the agent OLIMP can
   hold to its tools and whose session it resumes. A new name, goal or instructions start a new
-  session, which reads them. Approving a merge card takes an admin, as merging does in the panel.
+  session, which reads them. Only an admin merges: a manager whose owner is not one is told not
+  to propose merges, and its proposal is refused (`403 manager.mergeNeedsAdmin`); approving a
+  merge card takes an admin too.
   Deleting an account deletes its managers; one made before accounts rests once they exist, and
   only an admin sees it, to delete it.
 - `GET /api/managers/:id/messages` (`before`, a message's `seq`, and `limit`, 50 by default, page
@@ -1178,10 +1185,11 @@ curl 'localhost:4850/api/managers/<id>/messages'          # → {messages, cards
   one turn runs at a time, and the next takes every message that waited. `POST …/stop` stops the
   turn at work (the waiting messages still get theirs); `POST …/check` makes it look now. When a
   turn fails, the chat gets a `failed` notice with the CLI's error: write again; what OLIMP told
-  the manager about its cards is told again in its next turn.
+  the manager about its cards is told again in its next turn, after a stop or a restart too.
 - A look reads the Now page of each project as you see it. When no item waits for you that the
   manager has not seen, the model is not called at all; a look you asked for always calls it. A
-  manager with nothing worth your attention answers `OLIMP:QUIET`, and nothing is added to the chat.
+  manager with nothing worth your attention answers `OLIMP:QUIET` alone, and nothing is added to
+  the chat; an answer with more than the marker is posted without it.
   Failed looks space the next ones out (up to 16 times the cadence), and the chat hears of it at
   the third in a row.
 - Cards: a merge pinned to the head commit the manager looked at and a method (`squash` by

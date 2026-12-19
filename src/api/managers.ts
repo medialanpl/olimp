@@ -37,6 +37,7 @@ import {
     MANAGER_AGENTS,
     managerTokenHash,
     newManagerToken,
+    ownerMerges,
     removeManagerFiles,
     stopManager,
     turnRunning,
@@ -477,7 +478,7 @@ export async function managerAgentRoute(
         return [200, own];
     }
     if (path === "/api/manager/proposals" && method === "POST")
-        return proposal(store, cfg, manager, await readJson(req), may);
+        return proposal(store, cfg, manager, await readJson(req), may, owner);
     if (path === "/api/manager/questions" && method === "POST") {
         const body = await readJson(req);
         const question = text(body.question, "question", MANAGER_QUESTION_MAX);
@@ -515,9 +516,12 @@ async function proposal(
     manager: Manager,
     body: Record<string, unknown>,
     may: (repo: string) => void,
+    owner: User | null,
 ): Promise<Answer> {
     const reason = text(body.reason, "reason", MANAGER_REASON_MAX);
     if (body.kind === "merge") {
+        // Its owner could not approve the card: only an admin merges.
+        if (!ownerMerges(owner)) throw new HttpError(403, "manager.mergeNeedsAdmin");
         if (typeof body.repo !== "string")
             throw new HttpError(400, "repo.notRegistered", { repo: "" });
         may(body.repo);

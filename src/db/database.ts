@@ -226,6 +226,8 @@ export interface RefRead {
     review?: RefReview | null;
     merge?: RefMerge | null;
     mergedAt?: string | null;
+    // When a pull request was closed without merging; only for a closed one.
+    closedAt?: string | null;
 }
 
 // The last known state of a pull request or an issue OLIMP knows of. `state` and `checkedAt` are
@@ -241,8 +243,12 @@ export interface Reference {
     review: RefReview | null;
     merge: RefMerge | null;
     mergedAt: string | null;
+    // When a pull request was closed without merging, as GitHub tells; null for any other state
+    // and until a read told it.
+    closedAt: string | null;
     checkedAt: string | null;
-    // Since when its state, checks, review and merge state are as they are; null until read once.
+    // Since when it is as the Now page sees it: for a pull request, what it asks of a person
+    // (`askOf` in src/refs.ts); for an issue, its state. Null until read once.
     changedAt: string | null;
 }
 

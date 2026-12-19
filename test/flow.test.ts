@@ -614,6 +614,39 @@ esac`,
     }
 });
 
+test("a continuation decides on the pull request's state alone: a full read that fails does not keep it on a merged branch", async () => {
+    const files = ghFiles(root);
+    const { cfg, store } = await setup("echo change >> CHANGED.md; echo edited");
+    const first = await store.createTask({ repo: "demo", title: "One", body: "" });
+    await runTask(store, cfg, first);
+    // GitHub answers the state, but not the checks, merge state or review.
+    const partial = script(
+        root,
+        `gh-partial-${n}`,
+        `case "$*" in "pr view "*statusCheckRollup*) echo "gh: checks not readable" >&2; exit 1 ;; esac\nexec "${gh}" "$@"`,
+    );
+    writeFileSync(files.prView, '{"state":"MERGED","mergedAt":"2026-12-10T10:00:00Z"}');
+    writeFileSync(files.prUrl, "https://github.com/acme/demo/pull/8");
+    try {
+        const next = await store.createTask({
+            repo: "demo",
+            title: "Two",
+            body: "",
+            thread: first.id,
+        });
+        await runTask(store, { ...cfg, gh: partial }, next);
+        const done = await store.task(next.id);
+        assert.equal(done?.status, "done", done?.error ?? "");
+        assert.equal(done?.branch, `olimp/${next.id}`);
+        assert.equal(done?.prUrl, "https://github.com/acme/demo/pull/8");
+        assert.doesNotMatch(done?.log ?? "", /OLIMP warning/);
+        assert.equal((await store.task(first.id))?.refs.pr?.mergedAt, "2026-12-10T10:00:00Z");
+    } finally {
+        rmSync(files.prView, { force: true });
+        rmSync(files.prUrl, { force: true });
+    }
+});
+
 test("a continuation that cannot read its pull request's state pushes to the thread's branch and warns in its log", async () => {
     const { cfg, store } = await setup("echo change >> CHANGED.md; echo edited");
     const first = await store.createTask({ repo: "demo", title: "One", body: "" });

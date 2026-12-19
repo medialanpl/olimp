@@ -357,6 +357,7 @@ export const toRef = (r: Row): Reference => ({
     review: (r.review ?? null) as RefReview | null,
     merge: (r.merge_state ?? null) as RefMerge | null,
     mergedAt: r.merged_at ?? null,
+    closedAt: r.closed_at ?? null,
     checkedAt: r.checked_at as string,
     changedAt: (r.changed_at ?? r.checked_at) as string,
 });

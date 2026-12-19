@@ -261,25 +261,30 @@ The task `error` and `log` fields are raw output too.
   `merge_state` and `merged_at`; `checked_at` is the last read that succeeded. No foreign key: a
   row is found from a task's `pr_url`, `review_pr` or `issue` (with its project's `github`) or a
   run's `pr_url`, and the store adds it to each task and run it reads as `refs`. `changed_at`
-  (migration 29) is when its state, checks, review or merge state last changed.
+  (migration 29) is since when it is as the Now page sees it: for a pull request since when
+  `asks` holds, for an issue since when its state does. `asks` (migration 32) is what an open
+  pull request last asked of a person (`askOf` in `src/refs.ts`: `ready`, `failing`,
+  `conflict`, `none`); `closed_at` (migration 32) is GitHub's time a pull request was closed
+  without merging, null for any other state and for one closed before OLIMP read it.
 - `now_marks` (migration 29): what an account dismissed or snoozed on a project's Now page:
   `user_id` (`""` without accounts), `item` (the item's key), `repo`, `until` (null for a
   dismissal, else when the snooze ends), `created_at`; the primary key is
   `(user_id, repo, item)`, so two projects on one GitHub repository keep their own marks of its
   pull requests, and an account keeps at most 500.
-- Managers (migration 30). `managers`: `id`, `name`, `character` (an id of
+- Managers (migration 30; 31 adds `turn_messages`). `managers`: `id`, `name`, `character` (an id of
   `web/src/lib/characters.ts`), `goal`, `instructions`, `projects` (JSON list of `{repo, access}`,
   `access` `write` or `read`), `cadence` (minutes), `agent`, `model`, `effort`, `author` (the
   owner), `token_hash` (unique, the SHA-256 of its token; the token itself is a file, see
   [Managers](#managers)), `session_id` (the session the next turn resumes), `seen_keys` (JSON list of
   the Now keys its last look saw), `failures` (failed looks in a row), `next_check_at`,
-  `checked_at`, `turn_kind` and `turn_started_at` (while a turn runs), `created_at`, `updated_at`.
+  `checked_at`, `turn_kind`, `turn_started_at` and `turn_messages` (JSON list of the messages the
+  turn took; all three only while a turn runs), `created_at`, `updated_at`.
   `manager_messages`: `seq` (integer primary key, the order), `id`, `manager`, `role` (`person`,
   `manager`, `answer`, `event`, `notice`), `text`, `notice` (`failed`, `stopped`, `interrupted`,
   `quiet`), `ref` (the question an answer answers, the card an event is about), `author`, `status`
   (`queued` until a turn takes it, then `taken`; null for what the manager and OLIMP write), the
   turn's `cost_usd`, `input_tokens`, `output_tokens` and `duration_ms` on an answer, `created_at`,
-  and `tools` (migration 31: a JSON list of the turn's tool calls on an answer, null otherwise).
+  and `tools` (migration 33: a JSON list of the turn's tool calls on an answer, null otherwise).
   `manager_cards`: `id`, `manager`, `kind` (`merge`, `automation`), `repo`, `target` (the pull
   request's `owner/name#n` in lower case or `automation:<id>`), `title`, `reason`, for a merge
   `number`, `url`, `sha` and `method`, for an automation `automation` and `version` (its settings'
@@ -1090,12 +1095,22 @@ minutes, until a cycle passes. The cycle reads only the columns that name a refe
 task's log. A pull request at an address that is not github.com has no reference; the panel keeps a
 plain link to it.
 
+A merged pull request is settled only with its `mergedAt`: one stored merged without it is read
+again for it. Whether it merges (`merge`) is stored only while a pull request is open.
+
 The other reads of GitHub store what they saw through the same `saveReferences`: `readPull` right
 after a task or run opens a pull request (so its chip has a state at once, not after the next
 cycle), for
 `GET /api/tasks/:id/pull-request` (which answers with the stored state, `stale: true`, when gh
-fails) and for a continuation checking its thread's pull request, `autoMerge` for the labelled pull
-requests it lists (and the one it merged), and the project's Git page (`listItems`, `detailOf`).
+fails) and for a continuation checking its thread's pull request. `readPull` decides on a light
+`gh pr view` (`pullState`: state, draft flag, `mergedAt`, `closedAt`), so a continuation knows a
+merged pull request also when GitHub does not give its checks or merge state; an open one is then
+read in full (`pullRead`) to store, the light read stored when that fails; a continuation does
+not wait for that. `autoMerge` stores the labelled pull requests it lists and the one it merged,
+read back for GitHub's time of the merge (without it the next cycle reads it), and the
+project's Git page (`listItems`, `detailOf`) what it read; both store only the pull requests and
+issues OLIMP's jobs name (`trackedReferences`), so the table does not grow with a repository's
+others and no `reference` event goes out for them.
 The `reference` event on the bus carries each change to the panel, whose `web/src/lib/events.ts`
 puts it into every cached task and run that names it, and to `olimp_watch_events`. The panel shows
 a reference with `RefChip` (`web/src/components/ref-chip.tsx`) in the task table, the dashboard,
@@ -1124,15 +1139,19 @@ trace line of what runs (`lastAgentEvents`) and the caller's marks still in forc
   `timedOut`) is a settled `answer` item for 7 days, unless the run was cancelled. The newest run
   of a run thread gives `pr`, `failed` and `done` items as a task thread does.
 - A `failed` or `done` item whose pull request ended (`prEnded`: merged at `mergedAt`, closed at
-  `changedAt`) at or after the item's `since` is settled; one that ended before (the step failed
-  after the merge) still needs a person.
+  `closedAt`, GitHub's own times) at or after the item's `since` is settled; one that ended
+  before (the step failed after the merge), or whose time is not known, still needs a person.
 
 The key is `<kind>:<id>:<since>`: the run and its wait's `since` for an answer, the newest step and
 its `updated_at` for `done` and `failed` (a continuation is a new step, a resumed run that fails
 again a new time), the pull request (`owner/name#number`) and its `changed_at` for `pr`, the job
-and its `created_at` for work. `saveReferences` moves `changed_at` only when the state, checks,
-review or merge state differ, never for a title or a read that changed nothing, so a key holds
-while its state does. `nowList` takes out what the caller dismissed (counted), puts the snoozed
+and its `created_at` for work. For a pull request `saveReferences` moves `changed_at` only when
+what it asks of a person changes (`askOf`: ready to merge, failing checks, a conflict, nothing).
+A pass through an unknown merge state, `behind` (another pull request merged into the base) or
+pending checks keeps the ask before it, stored in `asks`, and an approval of one already ready
+asks nothing new: a dismissed or snoozed item stays so through such a blink, and red checks that
+run again and fail again are the same question. A title or a read that changed nothing never
+moves it. `nowList` takes out what the caller dismissed (counted), puts the snoozed
 apart with their time, and sorts each section. The API accepts only keys of that form
 (`NOW_KEY`), as the MCP tools do.
 
@@ -1158,15 +1177,17 @@ question), all at once in one turn, then a look when it is due or was asked for.
 while a turn runs waits and `wakeManager` marks the loop to look again before it ends; the check
 and the end of the loop fall in one tick, so no wake is lost. `event` messages (what happened to a
 card) wake nothing and ride along with the next turn; a look takes only those, so a message the
-person sends meanwhile gets a chat turn of its own, and a turn that fails puts them back. Stop aborts the running turn's
+person sends meanwhile gets a chat turn of its own, and a turn that fails or is stopped puts them
+back. Stop aborts the running turn's
 `AbortController`, so its process group gets SIGTERM and SIGKILL as a job's does; the messages that
 waited still get their turn. A turn is cut after 30 minutes or the task timeout, whichever is less.
 Deleting a manager (or its account) ends its loop, waits up to 15 seconds for the turn to stop and
 then deletes its rows and its folder; `forgetManager` keeps it from being woken again, and
 nothing is written after. A manager made before accounts (no `author`) rests once accounts exist:
 it has no login to run on, and only an admin sees it, to delete it. A restart ends the turns that ran:
-`recoverManagers` adds an `interrupted` notice and puts the cards OLIMP was carrying out back to
-`pending` (an approval reads GitHub again).
+`recoverManagers` puts the `event` messages the turn had taken (`turn_messages`) back in the queue,
+adds an `interrupted` notice and puts the cards OLIMP was carrying out back to `pending` (an
+approval reads GitHub again). The person's messages stay taken: the notice tells them to write again.
 
 **The session.** A turn resumes the manager's session (`--resume`) when it has one. When the CLI
 says the session is gone (no conversation, or too long a prompt), or the agent cannot resume, the
@@ -1184,7 +1205,8 @@ called, only `seen_keys` and the time move: the cost brake. Otherwise the turn's
 100 items, one line each (key, section and kind, job, status, pull request, first line of an
 error, a waiting question, the trace's last line), `NEW` before the unseen ones, between
 `<<olimp-data-<random>` markers the text cannot close, and asks for `OLIMP:QUIET` alone when
-nothing deserves the person. A quiet answer posts nothing (a forced look leaves a `quiet` notice).
+nothing deserves the person. The marker's lines are cut from every answer, a chat turn's too, and
+only an answer with nothing left is quiet: it posts nothing (a forced look leaves a `quiet` notice).
 A failed look counts in `failures`, which multiplies the cadence by 2, 4, 8 and at most 16, and
 posts a `failed` notice at the third failure in a row (at once for a forced look).
 
