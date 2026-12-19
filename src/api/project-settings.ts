@@ -34,7 +34,7 @@ import {
     removeProjectWorktree,
     treeSize,
 } from "../worktrees.ts";
-import { type Answer, skillOf, withGit } from "./shared.ts";
+import { type Answer, checkEfforts, skillOf, withGit } from "./shared.ts";
 
 export type WorktreeView = KeptWorktree & {
     job: { kind: JobKind; title: string; status: RunStatus } | null;
@@ -81,7 +81,7 @@ export async function projectSettingsRoute(
     home: string,
 ): Promise<Answer | undefined> {
     const match = ROUTE.exec(path);
-    if (!match) return agentsAndCommands(store, cfg, req, path);
+    if (!match) return agentsAndCommands(store, cfg, req, path, home);
     const [, id = "", section, name, action] = match;
     const method = req.method;
     const repo = await store.repo(id);
@@ -194,6 +194,7 @@ async function agentsAndCommands(
     cfg: Config,
     req: IncomingMessage,
     path: string,
+    home: string,
 ): Promise<Answer | undefined> {
     const match = LISTS.exec(path);
     if (!match) return undefined;
@@ -203,6 +204,7 @@ async function agentsAndCommands(
     if (section === "agents" && !name && method === "PUT") {
         const agents = repoAgentsOf(await readJson(req));
         if (!agents) throw new HttpError(400, "agents.invalid", { agents: AGENTS.join(", ") });
+        await checkEfforts(store, cfg, home, agents);
         return [200, withGit(cfg, (await store.setRepoAgents(repo, agents)) as Repo)];
     }
     if (section === "commands" && !name) {

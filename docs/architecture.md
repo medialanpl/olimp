@@ -191,7 +191,8 @@ The task `error` and `log` fields are raw output too.
   8), `lines_added` and `lines_deleted` (what the task's own commit adds and deletes, counted
   before it is made; null in a folder without git and for tasks before migration 12), `session_id`
   (the agent's session after the task's step, which a continuation on Claude resumes; migration
-  20), timestamps.
+  20), `effort` (the level it asked for, null for the agent's default) and `used_effort` (the level
+  its step ran at; both migration 27), timestamps.
 - `task_pins`: primary key `user_id` and `task` (a foreign key to `tasks`), `created_at` (the pin
   order): an account's pinned tasks; `user_id` is `""` for the installation while there are no
   accounts (migration 8).
@@ -200,7 +201,8 @@ The task `error` and `log` fields are raw output too.
   unread. No foreign key, since `job` points at either table. Migration 12 marks everything
   finished before it as read for the installation and every account.
 - `automations`: `id`, `name`, `cron`, either the task template (`repo`, `title`, `body`,
-  `agent`, `skill`, `integrations`) or `workflow` (the other side null), `enabled`, `last_run_at` (last job
+  `agent`, `model` and `effort` (migration 27), `skill`, `integrations`) or `workflow` (the other
+  side null), `enabled`, `last_run_at` (last job
   queued, by schedule or by hand), `last_slot` (internal: the last scheduled minute claimed, as UTC
   ISO), `created_at`, `builtin` (`weave` or `lint` for a project's memory upkeep, else null; unique
   with `repo`).
@@ -209,13 +211,15 @@ The task `error` and `log` fields are raw output too.
   `created_at`, `updated_at`.
 - `workflow_runs`: `id`, `workflow` (kept after the workflow is deleted), copies of the workflow's
   `name`, `repo` and `definition` taken when queued, `automation` (or null), `retry_of`, `thread`
-  (the thread's first run for a continuation, migration 22, indexed with `created_at`), `status`
+  (the thread's first run for a continuation, migration 22, indexed with `created_at`), `agent`,
+  `model` and `effort` (what the user who started or continued it picked, null for the project's;
+  migration 27), `status`
   (`queued`, `running`, `waiting`, `done`, `failed`, `cancelled`), `parent_run` (the run whose
   sub-workflow node started it), `state` (JSON: node outputs, loop counters, sessions, transitions
   and what it waits for), `current_node` (null when done), `steps`
   (JSON: per node reached `node`, `type`, `status` (`running`, `done`, `failed`, `cancelled`),
-  `startedAt`, `finishedAt`, `log` (last 20 kB), `error`, and for an agent step its `agent` and
-  usage), `branch`, `pr_url`, `error`, usage (the sum of its agent steps), timestamps. The list
+  `startedAt`, `finishedAt`, `log` (last 20 kB), `error`, and for an agent step its `agent`,
+  `model`, `effort` and usage), `branch`, `pr_url`, `error`, usage (the sum of its agent steps), timestamps. The list
   endpoint leaves out `definition` and `steps`.
 - `agent_events`: `seq` (integer primary key, the order), the source (`task`, or `run` and `node`),
   `position` (order within the step), `kind` (`text`, `tool`, `result`, `error`), `summary` (at
@@ -634,11 +638,13 @@ by mistake is refused before a run (`login.invalidToken`).
 **Second logins and a project's agents.** A second login is a folder
 `logins/<agent>/<name>` in the account's directory (in `OLIMP_HOME` for the installation), listed
 from the disk rather than the database; `GET /api/agents` reports the caller's logins with whether
-each is logged in. A project's choice is `repos.agents` (JSON, migration 16): its agent, a model per
-agent and a login name per agent; the installation's defaults (agent and models) are the
-`agentDefaults` row of `settings`. The agent is settled when a task, automation or issue task is
-created (`projectAgent`); the model and the login when the step starts: `step.model`, then the
-project's, then the default, then the CLI's own. A named login makes `agentHome` check that author's
+each is logged in. A project's choice is `repos.agents` (JSON, migration 16): its agent, a model and
+an effort level per agent and a login name per agent; the installation's defaults (agent, models
+and levels) are the `agentDefaults` row of `settings`. The agent is settled when a task,
+automation or issue task is created (`projectAgent`); the model, the level and the login when the
+step starts: `step.model`, then the project's, then the default, then the CLI's own, and the same
+for `step.effort` (`effortFor` in `src/agent-step.ts`), which drops an inherited level the CLI's
+catalog says the model does not take. A named login makes `agentHome` check that author's
 (or the installation's) folder of that name and add `CLAUDE_CONFIG_DIR` or `CODEX_HOME` after
 `agentEnv`; a missing or logged-out one fails the step, never falling back to another login.
 Workflow agent steps keep `claude` when they name no agent.
@@ -955,7 +961,8 @@ counts jobs without a cost, `done` and `failed` how they ended. By `model` the s
 tasks and the runs' steps and groups the agent calls in `toModelCosts` (`src/db/rows.ts`), since
 the steps are JSON: a task's `used_model` (migration 25, else the model it asked for) and an
 agent step's `model`, which `runAgent` takes from the CLI's own report (`TraceReader.model`) or
-else from the model it passed.
+else from the model it passed, each with the level it ran at (`used_effort`, else the one it asked
+for; a step's `effort`), so a model at two levels is two rows.
 
 ## Event bus and live events
 
@@ -1106,7 +1113,19 @@ keeps `answeredBy`). The lists keep one entry per run.
 
 A task's `model` (migration 13, with `attachments`, `variant_group` and `variant`) reaches the
 agent's command line through `CallOptions`: `--model` for Claude, `-m` for Codex; null leaves the
-CLI's default. `src/uploads.ts` keeps staged files in `OLIMP_HOME/uploads/<id>` with a JSON side
+CLI's default. Its `effort` (migration 27) goes the same way, `--effort` for Claude and
+`-c model_reasoning_effort="…"` for Codex (`EFFORT_AGENTS`); the other runners take none.
+`src/models.ts` reads the levels from each CLI's catalog leniently (`effortLevels`: a malformed
+entry is skipped, never the model): Claude's `supportedEffortLevels` from `list_models`, whose
+`default` entry becomes the Auto entry (`value: ""`), and Codex's `supportedReasoningEfforts` from
+`model/list`, its `isDefault` model giving Auto's. The API checks a level against that catalog
+(`effortOf` in `src/api/shared.ts`) for the model the task will run on (its own, else the project's
+or the installation's), refusing it with `effort.*` codes; a model the catalog does not list takes
+any well-formed level. A workflow run's `agent`, `model` and `effort` (picked when it is started
+or continued) reach the agent steps through `pickOf` in `src/workflow-runner.ts`: a step without
+an agent runs on the run's, and a step on the run's agent takes its model and level unless it sets
+its own. The panel's chip (`web/src/components/model-chip.tsx`, the logic in
+`web/src/lib/model-choice.ts`) resets the level whenever the agent or model changes. `src/uploads.ts` keeps staged files in `OLIMP_HOME/uploads/<id>` with a JSON side
 file and prunes those older than a day on the next upload. Creating a task moves them to
 `OLIMP_HOME/attachments/<task>` under names made safe (`safeName`: no folders, no control
 characters) and unique within the task (`a.png`, `a-2.png`); the move happens right after the

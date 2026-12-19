@@ -156,6 +156,16 @@ export type Servers = Record<string, ServerSpec>;
 export const isModel = (value: unknown): value is string =>
     typeof value === "string" && /^[\w.:/[\]-]{1,64}$/.test(value);
 
+// The agents whose CLI takes an effort level: Claude's --effort and Codex's
+// model_reasoning_effort. The others have no such setting, so a level for them is refused.
+export const EFFORT_AGENTS: readonly AgentName[] = ["claude", "codex"];
+export const takesEffort = (agent: AgentName) => EFFORT_AGENTS.includes(agent);
+
+// A level as the CLIs name them (low, medium, high, xhigh, max); which ones a model takes is
+// in its catalog entry.
+export const isEffort = (value: unknown): value is string =>
+    typeof value === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(value);
+
 type PerAgent = Partial<Record<AgentName, string>>;
 
 // What a project chose; what it leaves out (null, or an agent missing from a map) comes from the
@@ -163,6 +173,8 @@ type PerAgent = Partial<Record<AgentName, string>>;
 export interface RepoAgents {
     agent: AgentName | null;
     models: PerAgent;
+    // The effort level per agent, only for agents that take one.
+    efforts: PerAgent;
     // The login each agent runs on, by name; the one in HOME when missing.
     logins: PerAgent;
 }
@@ -170,9 +182,10 @@ export interface RepoAgents {
 export interface AgentDefaults {
     agent: AgentName;
     models: PerAgent;
+    efforts: PerAgent;
 }
 
-export const noAgents = (): RepoAgents => ({ agent: null, models: {}, logins: {} });
+export const noAgents = (): RepoAgents => ({ agent: null, models: {}, efforts: {}, logins: {} });
 
 // A map of agent to model or login name, or null when it is not one; an empty value is left out.
 export function perAgent(value: unknown, valid: (v: string) => boolean): PerAgent | null {
@@ -188,16 +201,26 @@ export function perAgent(value: unknown, valid: (v: string) => boolean): PerAgen
     return map;
 }
 
+// Effort levels per agent; null when one is not a level or its agent takes none.
+export function effortsOf(value: unknown): PerAgent | null {
+    const efforts = perAgent(value, isEffort);
+    return efforts && Object.keys(efforts).every((agent) => takesEffort(agent as AgentName))
+        ? efforts
+        : null;
+}
+
 export function repoAgentsOf(value: unknown): RepoAgents | null {
     if (typeof value !== "object" || value === null) return null;
     const body = value as Record<string, unknown>;
     const agent = body.agent ?? null;
     const models = perAgent(body.models, isModel);
+    const efforts = effortsOf(body.efforts);
     const logins = perAgent(body.logins, (v) => LOGIN_NAME.test(v));
-    if ((agent !== null && !isAgent(agent)) || !models || !logins) return null;
+    if ((agent !== null && !isAgent(agent)) || !models || !efforts || !logins) return null;
     return {
         agent,
         models,
+        efforts,
         logins: Object.fromEntries(Object.entries(logins).filter(([, v]) => v !== DEFAULT_LOGIN)),
     };
 }
@@ -205,6 +228,8 @@ export function repoAgentsOf(value: unknown): RepoAgents | null {
 // What one call adds to the agent's defaults: a model, and folders outside the worktree it may read.
 export interface CallOptions {
     model: string | null;
+    // The effort level, for the agents that take one; null is the CLI's own.
+    effort?: string | null;
     dirs: string[];
     // A session of an earlier step to continue; only Claude takes one, the others start fresh.
     resume?: string | null;
@@ -386,6 +411,7 @@ export function agentRunner(cfg: Config, name: AgentName): AgentRunner {
                             ...(options?.tools ? ["--tools", options.tools.join(",")] : []),
                             ...(options?.resume ? ["--resume", options.resume] : []),
                             ...(options?.model ? ["--model", options.model] : []),
+                            ...(options?.effort ? ["--effort", options.effort] : []),
                             ...(options?.dirs ?? []).flatMap((dir) => ["--add-dir", dir]),
                         ],
                         env: {},
@@ -416,6 +442,10 @@ export function agentRunner(cfg: Config, name: AgentName): AgentRunner {
                             "-c",
                             `mcp_servers=${config.table}`,
                             ...(options?.model ? ["-m", options.model] : []),
+                            // A TOML string, as in ~/.codex/config.toml.
+                            ...(options?.effort
+                                ? ["-c", `model_reasoning_effort=${JSON.stringify(options.effort)}`]
+                                : []),
                             "--",
                             // `-` reads the prompt from stdin.
                             piped ? "-" : prompt,

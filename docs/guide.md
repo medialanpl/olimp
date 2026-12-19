@@ -256,7 +256,7 @@ curl -s localhost:4850/api/tasks
 | `PATCH`, `DELETE /api/repos/:id/webhooks/:webhook`, `POST …/:webhook/test` | change (`token: ""` removes the token), delete, send a test message (admin) |
 | `GET /api/repos/:id/agent-config`, `GET`, `PUT …/agent-config/:file` `{content}` | the agents' own config files of the project and of your HOME, with a project file's state in git and the agent's docs; read, write one (a project file: admin) |
 | `GET /api/repos/:id/worktrees`, `DELETE …/worktrees/:job`, `POST …/worktrees/reclaim` | the project's job worktrees on disk with their size; remove one of a job that is not working, or the finished ones beyond `keepWorktrees` (admin) |
-| `GET /api/tasks`, `POST /api/tasks` `{repo, title, body?, agent?, model?, skill?, integrations?, attachments?, variants?, dispatch?}` | list, queue a task (`agent`: `claude` by default or `codex`; `model`: an id the agent's CLI knows, none is its default; `attachments`: upload ids; `variants` 2 or 3 replies `{group, tasks}`; `worktree: false` with `newBranch?` and `branch?` works in the project's checkout; `dispatch`: `true` or `{maxSubtasks?, inFlight?, agent?, model?, budgetUsd?}`, see [Composer](#composer)) |
+| `GET /api/tasks`, `POST /api/tasks` `{repo, title, body?, agent?, model?, effort?, skill?, integrations?, attachments?, variants?, dispatch?}` | list, queue a task (`agent`: `claude` by default or `codex`; `model`: an id the agent's CLI knows, none is its default; `effort`: a level the model takes, see [Composer](#composer); `attachments`: upload ids; `variants` 2 or 3 replies `{group, tasks}`; `worktree: false` with `newBranch?` and `branch?` works in the project's checkout; `dispatch`: `true` or `{maxSubtasks?, inFlight?, agent?, model?, effort?, budgetUsd?}`, see [Composer](#composer)) |
 | `POST /api/uploads` `{name, data, mediaType?}` | stage a file to attach (base64, at most 5 MB, kept for a day): `{id, name, mediaType, bytes}` |
 | `GET /api/tasks/:id/attachments/:name` | a file attached to the task; raster images inline, anything else as a download |
 | `GET /api/tasks/:id/subtasks` | the subtasks a dispatched task's agent added, oldest first; its `dispatchMerge` names the step that merges them |
@@ -273,7 +273,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/tasks/:id/pull-request` | the newest pull request of the task's thread as GitHub has it now: `url`, `state` (`open`, `merged`, `closed`) and `mergedAt` |
 | `POST /api/tasks/:id/cancel` | cancel a queued or running task; replies once it is `cancelled` (`task.notCancellable` when it has finished) |
 | `POST /api/tasks/:id/retry` | queue a finished task again as a new one with the same template, `retryOf` the first, on your behalf (`task.notFinished` while queued or running) |
-| `POST /api/tasks/:id/continue` `{body, title?, model?, attachments?}` | queue the next task of the task's thread, on the thread's branch and pull request, on your behalf |
+| `POST /api/tasks/:id/continue` `{body, title?, model?, effort?, attachments?}` | queue the next task of the task's thread, on the thread's branch and pull request, on your behalf; it keeps the thread's agent, model and level, and a new `model` without `effort` goes back to the agent's default level |
 | `PUT /api/tasks/:id/archive`, `DELETE …/archive` | archive a finished task (out of the active lists, `archivedAt` set; `task.notFinished` while queued or running), restore it |
 | `GET /api/pins`, `PUT /api/tasks/:id/pin`, `DELETE …/pin` | your pinned task ids in the order you pinned them (the installation's while there are no accounts); pin, unpin, each replying with the list |
 | `GET /api/reads`, `PUT /api/tasks/:id/read`, `DELETE …/read`, the same under `/api/workflow-runs/:id/read` | the tasks and runs you have read, `{ tasks, runs }` (the installation's while there are no accounts; a finished one missing is unread); mark read, mark unread, each replying with the lists |
@@ -283,22 +283,22 @@ curl -s localhost:4850/api/tasks
 | `DELETE /api/skill-sources/:owner/:name` | unregister a skills repository and delete its clone |
 | `GET /api/skills?repo=` | skills of all sources: `id` (`owner/repo:name`), `name`, `description`, `source`; with `repo` the project's own skills first (`id` `./name`, `source` `.`) |
 | `GET /api/skill?ref=&repo=` | `{ref, content}`: a skill's `SKILL.md`; a `./name` skill needs its `repo` |
-| `GET /api/models` | the models a task can ask for, `{agent, value, label, description}`: Claude's as its CLI lists them for your login (cached an hour), Codex's from OLIMP's list |
+| `GET /api/models` | the models a task can ask for, `{agent, value, label, description, efforts}`, as the installed CLIs (Claude, Codex, OpenCode, Cursor) list them for your login (cached an hour); `efforts` are the levels the model takes (empty: none), and an entry with an empty `value` is Auto, the CLI's own default, listed with the levels that takes when the CLI says |
 | `GET /api/plan-usage` | how much of the subscription plan your login of the default agent has used (without accounts: the installation's): `{agent, plan, session, week, models}`, each window `{used, resetsAt}` with `used` in percent, `models` a model's own weekly window by `name`; null when the default agent is not `claude` or its login has no plan limits (an API key, a setup token). Read through the CLI's `get_usage` and kept a minute |
-| `GET /api/automations`, `POST /api/automations` `{name, cron, repo, title, body?, agent?, skill?, integrations?, condition?, enabled?}` or `{name, cron, workflow, condition?, enabled?}` | list, create; `condition` is a shell command that decides each scheduled start (see [Automations](#automations)), set or changed by an admin only (`auth.adminOnly`) |
+| `GET /api/automations`, `POST /api/automations` `{name, cron, repo, title, body?, agent?, model?, effort?, skill?, integrations?, condition?, enabled?}` or `{name, cron, workflow, condition?, enabled?}` | list, create; `condition` is a shell command that decides each scheduled start (see [Automations](#automations)), set or changed by an admin only (`auth.adminOnly`) |
 | `GET /api/automations/:id` | one automation; with `nextRunAt`, when the scheduler starts it next (null while it is off), as in the list |
-| `PATCH /api/automations/:id` `{…any of the above}` | change, e.g. `{"enabled": false}`; `"skill": null` removes the skill; `"condition": null` or `""` removes the condition (anyone may); `workflow` switches to a workflow, `"workflow": null` back to a template |
+| `PATCH /api/automations/:id` `{…any of the above}` | change, e.g. `{"enabled": false}`; `"skill": null` removes the skill; a new `agent` or `model` without `effort` drops the template's level; `"condition": null` or `""` removes the condition (anyone may); `workflow` switches to a workflow, `"workflow": null` back to a template |
 | `DELETE /api/automations/:id` | delete (its tasks and runs keep the `automation` id); a project's built-in memory upkeep (`builtin`: `weave` or `lint`) is refused with `automation.builtin`, as is renaming or moving it, but it can be turned off or rescheduled |
 | `POST /api/automations/:id/run` | queue its task or workflow run now |
 | `GET /api/workflows`, `POST /api/workflows` `{name, description?, repo, definition}` | list, create; `definition.workspace` `scratch` runs it in a scratch folder instead of a worktree (see [Scratch folder](#scratch-folder)), refused with `workflow.scratchRepoNode` while it has a `git.*`, `github.*`, `fork` or `dispatch` node, `workflow.scratchChanges` for an `if` on the changes, `workflow.invalidWorkspace` for another value |
 | `POST /api/workflows/build` `{repo, request}` | the project's agent plans a workflow from the request: `{name, description, definition}`, not saved; `workflow.buildFailed` when it could not |
 | `GET`, `PATCH`, `DELETE /api/workflows/:id` | read, change (any of the fields), delete (refused with `workflow.inUse` while an automation uses it) |
-| `POST /api/workflows/:id/run` `{input?, title?}` | queue a run now; `input` is the request every agent step reads after its own instructions, `title` names the run in lists and notifications instead of the workflow's name |
+| `POST /api/workflows/:id/run` `{input?, title?, agent?, model?, effort?}` | queue a run now; `input` is the request every agent step reads after its own instructions, `title` names the run in lists and notifications instead of the workflow's name; `agent`, `model` and `effort` are what its agent steps run on unless a step picks its own (see [Composer](#composer)) |
 | `GET /api/workflow-runs`, `GET /api/workflow-runs/:id` | recent runs; one run with its definition, the state of every step (an agent step also with its `agent` and usage) and the usage of all its steps; `run.notFound` if there is none |
 | `GET /api/workflow-runs/:id/trace`, `POST …/cancel`, `POST …/retry` | the events of every agent step with its `node`; cancel (a waiting run also cancels the subtasks it waits for); queue again with the definition it ran with |
 | `POST /api/workflow-runs/:id/resume` | a run whose last step failed is queued again in place and goes on from that step with the outputs, loop counters and sessions of the steps before it, in its kept worktree or one made again from its branch (files outside git are then gone); `run.notResumable` otherwise |
 | `GET /api/workflow-runs/:id/thread` | the run's whole thread, oldest first: the first run and every continuation |
-| `POST /api/workflow-runs/:id/continue` `{input}` | the next run of the thread: the workflow as it is now with `input` as its request, on the thread's branch and in its worktree, pushing to its pull request; every agent step reads the earlier runs' requests and last answers first; `run.threadBusy` while a run of the thread is queued, running or waiting; the thread keeps its workspace (worktree or [scratch folder](#scratch-folder)), so a scratch thread has no pull request and refuses a workflow that now needs the repository (`run.threadScratch`) or a continuation once its folder is gone (`run.threadGone`) |
+| `POST /api/workflow-runs/:id/continue` `{input, agent?, model?, effort?}` | the next run of the thread, on what the run it continues was started with unless `agent`, `model` or `effort` is given: the workflow as it is now with `input` as its request, on the thread's branch and in its worktree, pushing to its pull request; every agent step reads the earlier runs' requests and last answers first; `run.threadBusy` while a run of the thread is queued, running or waiting; the thread keeps its workspace (worktree or [scratch folder](#scratch-folder)), so a scratch thread has no pull request and refuses a workflow that now needs the repository (`run.threadScratch`) or a continuation once its folder is gone (`run.threadGone`) |
 | `POST /api/workflow-runs/:id/answer` `{answer, comment?}` | answer the gate (`approve` or `reject`) or question the run waits at; it is queued again; `run.notAsking` when it waits for none |
 | `GET /api/workflow-runs/:id/changes` | what the run's branch changes against the default branch, as for a task |
 | `GET /api/workflow-runs/:id/image?path=` | a raster image (PNG, JPEG, GIF or WebP, up to 10 MB) from the run's folder while the folder is there, also a file git ignores; `run.imageNotFound` otherwise, `task.badPath` for a path with `.` or `..` parts |
@@ -529,9 +529,9 @@ in the account's own directory. The agent runs with `CLAUDE_CONFIG_DIR` or `CODE
 it, and Connect shows the sign-in command and waits until the login is there. Log in to one with
 `OLIMP_TOKEN=olimp_… pnpm agent-login claude work` (without accounts:
 `CLAUDE_CONFIG_DIR=<folder> claude`). Each project picks, in its own Agents settings, the agent of
-new tasks, the model per agent and the login per agent by name; whatever it leaves on default takes
-the installation's defaults on the same page (admin only), and a task can still pick its own agent
-and model.
+new tasks, the model and the effort level per agent and the login per agent by name; whatever it
+leaves on default takes the installation's defaults on the same page (admin only), and a task can
+still pick its own agent, model and level.
 
 `git` and `gh` (clone, push, pull request, issues, `gh repo create`) always use the installation's
 `gh` login, because repositories are shared; a pull request names the account behind it
@@ -662,12 +662,12 @@ curl -s localhost:4850/api/workflow-runs/<run id>
 | `start` | | `next` |
 | `end` | `status` (`success`, `failed`) | |
 | `loop` | `max` (1 to 20) | `repeat` while visited at most `max` times, then `exhausted` |
-| `agent` | `prompt`, `skill?`, `agent?` (the project's by default), `model?`, `integrations?`, `allowedTools?`, `bashAllowlist?`, `verdicts?`, `session.continue?`, `review?` and `budgetUsd?` (fork branches) | `done`, `failed`, or one per verdict and `failed` |
+| `agent` | `prompt`, `skill?`, `agent?` (the run's, then the project's by default), `model?`, `effort?`, `integrations?`, `allowedTools?`, `bashAllowlist?`, `verdicts?`, `session.continue?`, `review?` and `budgetUsd?` (fork branches) | `done`, `failed`, or one per verdict and `failed` |
 | `check` | `command` (a shell command, with the project's secrets; its output is stored masked), `retryOn?` | `pass` (exit 0), `fail` |
 | `if` | `condition`: `diff-lines` or `diff-files` (`op`, `value`), `paths-changed` (`glob`), `output` (`ref` as `node.field`, `op`, `value`), `branch` (`equals` or `matches`) | `true`, `false` |
 | `gate.human` | `message`, `timeoutMs?` | `approve`, `reject` (`timeout`) |
 | `ask-user` | `question`, `options?` (up to 6: a label, or `{label, description?, recommended?}`, shown as cards, at most one recommended), `timeoutMs?` | `answered` (`timeout`) |
-| `dispatch` | `prompt`, `agent?`, `model?`, `budgetUsd?` | `done`, `failed` |
+| `dispatch` | `prompt`, `agent?`, `model?`, `effort?`, `budgetUsd?` | `done`, `failed` |
 | `fork` | `branches` (2 to 4), each port to an agent run as a subtask, all of them into one `join` | `1` … `4` |
 | `join` | `wait` (`all`, `any`) | `done`, `failed` |
 | `workflow` | `workflow` (another workflow of the repository), `prompt?`, `budgetUsd?` | `done`, `failed` |
@@ -1003,9 +1003,10 @@ The cost report groups by UTC `day`, `repo`, `agent` (`workflow` for a run, whos
 both agents), `author` (with the account's `name`) or `model`; each group counts its jobs, how many
 ended `done` and `failed`, and `unpriced`, the jobs without a cost. Jobs that never reached an
 agent are left out. By `model` a job is one agent call, a task or an agent step of a run, and a
-group is an `agent` with the model it ran on as `key`: the model the CLI reported (Claude, Cursor
-and pi say it), else the one it was asked to use, and `null` for the agent's own default. A task
-keeps it as `usedModel`, an agent step of a run as `model`.
+group is an `agent` with the model it ran on as `key` and the level as `effort`: the model the CLI
+reported (Claude, Cursor and pi say it), else the one it was asked to use, and `null` for the
+agent's own default; the level it was passed, `null` for none. A task keeps them as `usedModel` and
+`usedEffort`, an agent step of a run as `model` and `effort`.
 
 `GET /api/events` is a stream of [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html):
 `event: task` with the task (without `log`) after every change, `event: run` with the run summary,
@@ -1066,6 +1067,24 @@ day), and the task's `attachments` list the upload ids. OLIMP moves them to
 `OLIMP_HOME/attachments/<task>`, never into the repository, and the agent's prompt lists their
 paths; Claude also gets the folder with `--add-dir`. A retry copies its task's files.
 
+A task can also ask for an effort level (`effort`): Claude gets it as `--effort`, Codex as
+`-c model_reasoning_effort=…`; the other agents take none, and a level for them is refused with
+`effort.unsupported`. Which levels a model takes comes from its CLI's own list (`efforts` in
+`GET /api/models`; today `low`, `medium`, `high`, `xhigh` and `max` for Claude, fewer for older
+models, none for Haiku), and a level the model does not take is refused (`effort.unknown`,
+`effort.noLevels`) instead of being dropped. A model the CLI does not list, typed by hand, takes any
+well-formed level. Without one the task takes the project's level for its agent, then the
+installation's (Agents settings, beside the model); an inherited level the step's model does not
+take is left out. A workflow step (`effort` on an `agent` or `dispatch` node) wins over the run's
+(`effort` when the run is started or continued, for the steps on the run's agent), which wins over
+the project's and the installation's. The level a step ran at is kept as `usedEffort` (a run's step:
+`effort`) and shown in the task's header, the run's steps and the cost report.
+
+The panel picks both in one chip of every composer (a new task, a continuation of a task or a run,
+an automation, a workflow's agent step): Auto first, then the models grouped by agent with aliases
+before pinned versions, searchable by name and id when the list is long; a model with levels asks
+for one in a second step, "Default" first. Another agent or model goes back to the default level.
+
 `variants: 2` or `3` queues as many tasks of one prompt, each on its own branch and worktree: B is
 told to prefer a minimal change, C a thorough one. They share `variantGroup`;
 `POST /api/task-groups/:group/pick` keeps one once all have finished and archives the rest, closing
@@ -1078,8 +1097,8 @@ each on its own branch from the task's branch, without a pull request. When the 
 OLIMP queues one more step of the task's thread: it merges the finished subtasks' branches (a
 conflict is committed with its markers), and its agent resolves the conflicts and checks the whole;
 its push updates the thread's pull request. A task that fails or is cancelled cancels its queued
-subtasks. Subtasks run with the task's agent and model unless `agent` or `model` says otherwise
-(another agent without a model takes its CLI's default); `budgetUsd` only asks the agent to size
+subtasks. Subtasks run with the task's agent, model and level unless `agent`, `model` or `effort`
+says otherwise (another agent without a model takes its CLI's default and its own default level); `budgetUsd` only asks the agent to size
 each subtask to about that cost. The agent's server calls `/api/dispatch/subtasks` with a token OLIMP issues for that task
 only while it works and keeps only in memory; that path takes no account token and does nothing
 else.

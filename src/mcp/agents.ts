@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { AGENTS } from "../agents.ts";
 import { PATH_MAX } from "../limits.ts";
-import { type Call, loginName, model, perAgent } from "./shared.ts";
+import { type Call, effort, loginName, model, perAgent } from "./shared.ts";
 
 export function registerAgentTools(server: McpServer, call: Call): void {
     server.registerTool(
@@ -81,7 +81,8 @@ export function registerAgentTools(server: McpServer, call: Call): void {
         {
             description:
                 "Show what a project runs when it has chosen nothing itself: the agent of new " +
-                "tasks and the model per agent (a missing one is the CLI's own default).",
+                "tasks, the model per agent and the effort level per agent (a missing one is the " +
+                "CLI's own default).",
         },
         () => call("GET", "/api/agent-defaults"),
     );
@@ -89,9 +90,14 @@ export function registerAgentTools(server: McpServer, call: Call): void {
         "olimp_set_agent_defaults",
         {
             description:
-                "Set the agent and the models per agent projects use when they have chosen none " +
-                "(admin only). A project's own choice wins.",
-            inputSchema: { agent: z.enum(AGENTS), models: perAgent(model).optional() },
+                "Set the agent, the models per agent and the effort levels per agent (claude and " +
+                "codex) projects use when they have chosen none (admin only). A project's own " +
+                "choice wins.",
+            inputSchema: {
+                agent: z.enum(AGENTS),
+                models: perAgent(model).optional(),
+                efforts: perAgent(effort).optional(),
+            },
         },
         (body) => call("PUT", "/api/agent-defaults", body),
     );
@@ -102,7 +108,9 @@ export function registerAgentTools(server: McpServer, call: Call): void {
                 "List the models a task can ask for, only as the installed CLIs (Claude, Codex, " +
                 "OpenCode, Cursor) offer them to the installation's (or your) login, with label " +
                 "and description; an agent that is not installed or cannot answer lists none. A " +
-                "task's model picks its agent too.",
+                "task's model picks its agent too. efforts are the levels a model takes (an empty " +
+                "list: none); an entry with an empty value is Auto, the CLI's own default model, " +
+                "listed when the CLI says which levels that takes.",
             inputSchema: {},
         },
         () => call("GET", "/api/models"),

@@ -146,10 +146,16 @@ export function CostsPage() {
                                 </TableHeader>
                                 <TableBody>
                                     {costs.data.groups.map((row) => (
-                                        <TableRow key={`${row.agent ?? ""}:${row.key ?? ""}`}>
+                                        <TableRow
+                                            key={`${row.agent ?? ""}:${row.key ?? ""}:${row.effort ?? ""}`}
+                                        >
                                             <TableCell className="font-medium">
                                                 {row.agent ? (
-                                                    <ModelName agent={row.agent} model={row.key} />
+                                                    <ModelName
+                                                        agent={row.agent}
+                                                        model={row.key}
+                                                        effort={row.effort}
+                                                    />
                                                 ) : (
                                                     (row.name ?? row.key ?? author(null))
                                                 )}

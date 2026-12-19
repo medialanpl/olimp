@@ -286,7 +286,13 @@
         "invalidToken": "token: paste the whole line `claude setup-token` printed, starting with sk-ant-, not OLIMP's own token."
     },
     "agents": {
-        "invalid": "agent: expected one of {agents}; models and logins: a map from agent to a model id or a login name."
+        "invalid": "agent: expected one of {agents}; models, efforts and logins: a map from agent to a model id, an effort level (Claude and Codex only) or a login name."
+    },
+    "effort": {
+        "invalid": "effort: expected an effort level such as low, medium or high.",
+        "unsupported": "effort: {agent} takes no effort level.",
+        "noLevels": "effort: model {model} takes no effort level, so {effort} cannot be set.",
+        "unknown": "effort: model {model} does not take {effort}; it takes {levels}."
     },
     "instructions": {
         "invalid": "instructions: expected a text of up to {max} characters."
@@ -1189,7 +1195,6 @@
             "cronHint": "Five fields: minute, hour, day of month, month, day of week.",
             "invalidCron": "Not a valid cron expression.",
             "whatToRun": "What to run",
-            "projectAgent": "Project's agent ({agent})",
             "clearSkill": "Remove the skill or workflow",
             "runsWorkflow": "Each run starts the workflow {workflow} with an empty request, as Run does without one. Its agent steps take their settings from the workflow.",
             "promptTemplates": "Prompt templates",
@@ -1298,7 +1303,7 @@
             "agentTitle": "Agent",
             "agentHint": "The agent of new tasks, automations and issue tasks that name none. A task can still pick another.",
             "byDefault": "Default ({value})",
-            "modelsTitle": "Models",
+            "modelsTitle": "Model and effort",
             "modelsHint": "The model each agent runs with here when a task picks none.",
             "loginsTitle": "Logins",
             "loginsHint": "Which login each agent runs on here, by name: a second login added under Agent accounts. With accounts each author runs on their own login of that name.",
@@ -1307,7 +1312,7 @@
             "adminOnly": "Only an admin of this installation sees and changes this section.",
             "agentColumn": "Agent",
             "runsOnTitle": "Models and logins",
-            "runsOnHint": "What each agent runs with here when a task picks nothing: its model and the login it runs on.",
+            "runsOnHint": "What each agent runs with here when a task picks nothing: its model, its effort level and the login it runs on.",
             "promptTitle": "System prompt",
             "promptHint": "Read by every agent step of this project's new tasks and runs, after the global instructions; where they conflict, these win.",
             "promptPlaceholder": "Rules for this project: conventions, tone, what to check before finishing…",
@@ -1623,7 +1628,7 @@
         },
         "settings": {
             "appearance": "Appearance",
-            "appearanceHint": "The panel's theme and language, kept in this browser.",
+            "appearanceHint": "The panel's theme and language, kept in this browser, and a preview of the manager characters.",
             "accounts": "Accounts",
             "accountsHint": "Your account, and for an admin also everyone's: roles and invitations.",
             "skills": "Skills",
@@ -1751,8 +1756,9 @@
             "defaultsHint": "Used by every project without a choice of its own, so you set it here once. Projects that chose something keep it.",
             "defaultsAdminOnly": "Used by every project without a choice of its own. Only an admin can change it.",
             "defaultAgent": "Default agent",
-            "defaultModels": "Models when a project picks none",
+            "defaultModels": "Models and effort levels when a project picks none",
             "modelOf": "Model of {agent}",
+            "effortOf": "Effort level of {agent}",
             "autoModel": "Auto (default)",
             "agentLogins": "Accounts",
             "accountsDiscovered": "One, the discovered one",
@@ -1804,7 +1810,10 @@
             "tokenOr": "Or",
             "reconnect": "Connect again",
             "removeToken": "Remove token",
-            "viaToken": "Token pasted in the panel"
+            "viaToken": "Token pasted in the panel",
+            "characters": "Manager characters",
+            "charactersHint": "The looks a manager can take, picked when the manager is created. Each god stands for the manager's role.",
+            "default": "Default"
         },
         "git": {
             "changes": "Changes",
@@ -1944,7 +1953,7 @@
                 "repo": "Project",
                 "agent": "Agent",
                 "author": "Author",
-                "model": "Agent and model"
+                "model": "Agent, model and effort"
             },
             "emptyTitle": "No costs",
             "defaultModel": "Default model"
@@ -2154,7 +2163,6 @@
             "searchSkills": "Find a skill or workflow",
             "noSkills": "Nothing matches.",
             "attach": "Add files (a pasted screenshot works too)",
-            "model": "Model",
             "auto": "Auto",
             "autoHint": "The project's model, then the default",
             "variants": "Variants",
@@ -2216,12 +2224,18 @@
             "removeWorkflow": "Remove workflow {workflow}",
             "dispatch_agent": "Subtask runner",
             "dispatch_model": "Subtask model",
+            "dispatch_effort": "Subtask effort",
             "dispatch_budget": "Limit per subtask",
             "dispatch_unlimited": "Unlimited",
             "dispatch_parent": "Same as parent",
             "dispatch_noBudget": "None (USD)",
             "dispatchNote": "OLIMP enforces the number of subtasks and how many run at once; the budget only tells the agent how big to make each subtask.",
             "modelsError": "Could not load the models; is the API up to date?",
+            "modelAndEffort": "Model and effort",
+            "searchModels": "Search models",
+            "backToModels": "Back to the models",
+            "effort": "Effort",
+            "effortDefaultHint": "The project's level, then the default",
             "worktree": "Worktree",
             "newBranch": "New branch",
             "inCheckout": "In the checkout",
@@ -2340,8 +2354,8 @@
                 "noSkill": "No skill",
                 "agent": "Agent",
                 "projectAgent": "Project's agent ({agent})",
-                "runnerHint": "The agent is the program that runs the step, the model is what that agent works with. With nothing picked the step takes both from the project settings.",
-                "model": "Model",
+                "runnerHint": "The agent is the program that runs the step, the model and its effort level are what that agent works with. With nothing picked the step takes them from the run, then from the project settings.",
+                "model": "Model and effort",
                 "defaultModel": "Default",
                 "integrations": "MCP integrations",
                 "review": "Reviewer",
@@ -2591,6 +2605,54 @@
             "picked": "Picked",
             "hint": "Click an option to send it as the next request.",
             "answerHint": "Click an option to answer the question the run waits at."
+        },
+        "effort": {
+            "default": "Default",
+            "none": "None",
+            "minimal": "Minimal",
+            "low": "Low",
+            "medium": "Medium",
+            "high": "High",
+            "xhigh": "Extra high",
+            "max": "Max"
+        },
+        "characters": {
+            "zeus": {
+                "name": "Zeus",
+                "role": "Coordinator"
+            },
+            "hephaestus": {
+                "name": "Hephaestus",
+                "role": "Builder"
+            },
+            "athena": {
+                "name": "Athena",
+                "role": "Planner"
+            },
+            "apollo": {
+                "name": "Apollo",
+                "role": "Analyst"
+            },
+            "ares": {
+                "name": "Ares",
+                "role": "Guardian"
+            },
+            "hermes": {
+                "name": "Hermes",
+                "role": "Dispatcher"
+            },
+            "themis": {
+                "name": "Themis",
+                "role": "Reviewer"
+            },
+            "chronos": {
+                "name": "Chronos",
+                "role": "Automator"
+            },
+            "artemis": {
+                "name": "Artemis",
+                "role": "Scout"
+            }
         }
     }
 }

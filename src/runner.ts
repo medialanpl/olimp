@@ -323,6 +323,7 @@ export async function runTask(store: Store, cfg: Config, task: Task): Promise<vo
             ...agent.usage,
             sessionId: agent.sessionId ?? null,
             usedModel: agent.model,
+            usedEffort: agent.effort,
         });
         checkCancelled(job.signal);
         if (!agent.ok) throw new Error(agent.error ?? "agent failed");

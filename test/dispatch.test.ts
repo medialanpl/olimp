@@ -219,9 +219,15 @@ test("dispatch options are checked, and the merge step is queued once", async ()
         inFlight: 4,
         agent: null,
         model: null,
+        effort: null,
         budgetUsd: null,
     });
     assert.equal((await post({ dispatch: { budgetUsd: -1 } })).json.code, "task.invalidDispatch");
+    assert.equal((await post({ dispatch: { effort: "Max!" } })).json.code, "task.invalidDispatch");
+    assert.equal(
+        (await post({ dispatch: { agent: "cursor", effort: "high" } })).json.code,
+        "effort.unsupported",
+    );
     assert.equal((await post({ dispatch: { inFlight: 5 } })).json.code, "task.invalidDispatch");
     assert.equal(
         (await post({ dispatch: true, variants: 2 })).json.code,

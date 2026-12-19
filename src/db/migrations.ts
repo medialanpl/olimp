@@ -466,4 +466,17 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
         version: 26,
         sql: "ALTER TABLE automations ADD COLUMN run_if TEXT;",
     },
+    // Effort levels: what a task, an automation's template and a run asked for, and what a task
+    // ran at; an automation's model and a run's agent and model as picked when it was started.
+    {
+        version: 27,
+        sql:
+            "ALTER TABLE tasks ADD COLUMN effort TEXT;\n" +
+            "ALTER TABLE tasks ADD COLUMN used_effort TEXT;\n" +
+            "ALTER TABLE automations ADD COLUMN model TEXT;\n" +
+            "ALTER TABLE automations ADD COLUMN effort TEXT;\n" +
+            "ALTER TABLE workflow_runs ADD COLUMN agent TEXT;\n" +
+            "ALTER TABLE workflow_runs ADD COLUMN model TEXT;\n" +
+            "ALTER TABLE workflow_runs ADD COLUMN effort TEXT;",
+    },
 ];

@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { AgentMark, agentLabel } from "@/components/agent-mark";
+import { useEffortLabel } from "@/components/model-chip";
 import { Fact } from "@/components/page";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useFormat } from "@/lib/format";
@@ -46,16 +47,27 @@ export function InputTokens({ usage, children }: { usage: InputUsage; children?:
     );
 }
 
-// A row of the cost report by model; no model is the agent's own default.
-export function ModelName({ agent, model }: { agent: AgentName; model: string | null }) {
+// A row of the cost report by model and level; no model is the agent's own default, no level
+// the CLI's own.
+export function ModelName({
+    agent,
+    model,
+    effort,
+}: {
+    agent: AgentName;
+    model: string | null;
+    effort?: string | null;
+}) {
     const t = useTranslations("web");
+    const effortLabel = useEffortLabel();
     return (
         <span className="flex min-w-0 items-center gap-2">
             <AgentMark agent={agent} className="size-4 shrink-0" />
             <span className="min-w-0">
                 <span className="block font-medium">{agentLabel(agent)}</span>
-                <span className="block truncate font-mono text-xs font-normal text-muted-foreground">
+                <span className="block font-mono text-xs font-normal break-all text-muted-foreground">
                     {model ?? t("costs.defaultModel")}
+                    {effort && <span className="font-sans"> · {effortLabel(effort)}</span>}
                 </span>
             </span>
         </span>
