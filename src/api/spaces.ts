@@ -548,7 +548,7 @@ async function spaceRoute(
     if (question)
         return [200, await answer(store, cfg, space, question, await readJson(req), actor)];
     if (route) {
-        const moved = await moveRoute(store, cfg, space, route, await readJson(req), actor);
+        const moved = await moveRoute(store, space, route, await readJson(req));
         return [200, (await routesView(store, [moved]))[0]];
     }
     return undefined;

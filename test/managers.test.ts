@@ -1981,22 +1981,39 @@ test("the person moves the task a request started; the route follows it", async 
         (await chat(s.store, space.id, checkout.id)).at(-1)?.text ?? "",
         /The person moved task .* here from under no goal/,
     );
+    const waiting = (goal: string | null) =>
+        s.store.queuedSpaceMessages(space.id, { goal }, ["person", "answer", "event"]);
+    // A turn there took the note; when it fails after the task left, the note does not return.
+    const taken = await s.store.takeSpaceMessages(space.id, { goal: checkout.id }, ["event"]);
+    assert.equal(taken.length, 1);
     assert.equal((await move({ goal: null })).body.kind, "task");
     assert.equal(await filedIn(), null);
+    await s.store.requeueSpaceMessages(taken.map((m) => m.id));
+    assert.equal(await waiting(checkout.id), 0);
     const fresh = await move({ newGoal: true });
     assert.equal(fresh.body.kind, "goal");
     assert.equal(fresh.body.goalTitle, "Bump vite in storefront");
     assert.equal(await filedIn(), fresh.body.goal);
-    // The new goal's chat has the request, as one made from the chat would.
+    // The new goal's chat gets the request in OLIMP's note with the task that already does it,
+    // not as the person's message: that would wake its agent to start the same work again.
     const freshChat = await chat(s.store, space.id, fresh.body.goal as string);
     assert.deepEqual(
-        freshChat.map((m) => [m.role, m.role === "person" ? m.text : null]),
-        [
-            ["person", "Bump vite in storefront"],
-            ["event", null],
-        ],
+        freshChat.map((m) => [m.role, m.ref, m.status]),
+        [["event", route.task, "queued"]],
     );
+    assert.match(freshChat[0]?.text ?? "", new RegExp(`moved task ${route.task} `));
+    assert.match(freshChat[0]?.text ?? "", /do not start another task/);
+    assert.match(freshChat[0]?.text ?? "", /The request: "Bump vite in storefront"/);
+    // Moved into a new goal again, it leaves nothing waiting in the one before.
+    const again = await move({ newGoal: true });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.notEqual(again.body.goal, fresh.body.goal);
+    assert.equal(await filedIn(), again.body.goal);
+    assert.equal(await waiting(fresh.body.goal as string), 0);
+    assert.equal(await waiting(checkout.id), 0);
+    assert.equal(await waiting(again.body.goal as string), 1);
     await idle(space.id);
+    assert.equal((await s.store.spaceTasks(space.id)).length, 1);
     assert.equal((await move({ goal: later.id })).body.code, "goal.notOpen");
     assert.equal((await move({ goal: "ffffffffffff" })).body.code, "goal.notFound");
     assert.equal((await move({ goal: goal.id, newGoal: true })).body.code, "space.invalidMove");
@@ -2014,7 +2031,7 @@ test("the person moves the task a request started; the route follows it", async 
     });
     assert.equal(elsewhere.body.code, "space.routeNotFound");
     // A goal deleted keeps the route, without its goal.
-    await s.api("DELETE", `/api/goals/${fresh.body.goal}`);
+    await s.api("DELETE", `/api/goals/${again.body.goal}`);
     assert.equal((await s.store.spaceRoute(route.id))?.goal, null);
 });
 

@@ -1276,7 +1276,7 @@ local rules (no model call, English and Polish) and does the move it is sure of:
 | A small task no goal owns, said in at most nine words and starting with fix, bump, add, remove, update… or napraw, popraw, podbij, dodaj, usuń… ("Bump vite in storefront") | A task starts under no goal | `task` |
 | Bigger work no goal owns ("We should support invoices in several currencies") | A new open goal named after the request, with the request in its chat: its agent plans the steps | `goal` |
 | A note for work a goal does ("For search, try caching the facet counts too") | The request goes into that goal's chat, for its agent | `passed` |
-| A question, a rule, a reply, or something about a goal as a whole: how things stand, closing, pausing or finishing a goal, moving its tasks | The workspace's agent answers and acts with its own tools | `answer` |
+| A question, a rule, a reply, or something about a goal as a whole: how things stand, closing, pausing, finishing, resuming, archiving or deleting a goal ("Close the checkout redesign", "Wznów przebudowę koszyka"), moving its tasks | The workspace's agent answers and acts with its own tools | `answer` |
 | Bigger work that shares a topic word of a goal's title, but is not clearly it | A question in the chat: New goal, Add to that goal, or Quick task; OLIMP does what you pick | `asked` |
 
 A task starts in the project the request names among those the workspace may write to, else the
@@ -1299,7 +1299,9 @@ did with the rest.
   its line): `{"goal": "<id>"}` to another open goal of the workspace, `{"goal": null}` under no
   goal, `{"newGoal": true}` into a new goal named after the request. The route follows the task
   (`moved: true`, its `kind` and `goal` as they are now) and the agent of the chat it lands in is
-  told. A request that started no task, or whose task the workspace no longer follows, does not
+  told; a new goal's agent reads the request in that note, with the task that already does it, so
+  it starts no second one. What OLIMP told about the task in the chat it left and no turn read
+  yet is dropped from that chat's queue. A request that started no task, or whose task the workspace no longer follows, does not
   move (`409 space.routeNotMovable`).
 - `POST /api/spaces/say` with `text` and `repo` is Say something with no workspace open: your
   workspace for that project (the one with the fewest projects, then the newest) takes the

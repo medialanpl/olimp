@@ -1353,8 +1353,10 @@ words, their English and Polish endings cut; a goal is a clear match only when t
 its whole title or every topic word of a title of two or more with at most one of its own. In
 order: a reply, chatter, a question, a request to look or explain, a rule, a routine, connecting a
 repository and moving tasks stay with the agent (`answer`); a pasted failure goes to the goal
-that works on what it names, else a quick task investigates it; closing, pausing or finishing a
-goal with a topic word of its title stays with the agent, which has the tools; a note addressed
+that works on what it names, else a quick task investigates it; closing, pausing, finishing,
+resuming, reopening or archiving a goal with a topic word of its title stays with the agent, which
+has the tools, and so does a message whose only words besides a goal's title are such a verb (or
+delete, remove, usuń: `steersGoal`), so a clear match never makes it a task; a note addressed
 to a goal ("for search, …", or "also" and "try" with a clear match) goes into its chat
 (`passed`); a clear match starts a task there (`added`); too little to be work (no topic word,
 under three words) stays with the agent; a small task (a leading fix, bump, add… or napraw,
@@ -1373,7 +1375,10 @@ the chat it lands in with an `event`; a request passed into a goal's chat is a `
 there with `ref` the source message. Only when some request stays with the agent is the message
 queued (`queueSpaceMessage`), and `chatText` shows that turn what went where. `moveRoute` moves the
 task a request started to another open goal, under none or into a new goal named after it, and the
-route follows. `route: false` skips all of it. A workspace made before accounts routes nothing once
+route follows; the chat it lands in gets an `event` with `ref` the task (for a new goal, with the
+request and the word that the task already does it, never a `person` message that would wake
+the agent to start it again), and `unqueueSpaceEvents` drops the events about the task from the
+queue of the chat it left (one a running turn took does not return if that turn fails). `route: false` skips all of it. A workspace made before accounts routes nothing once
 they exist. `POST /api/spaces/say` is the same with no workspace open: the caller's workspace for
 the project with the fewest projects (then the newest) takes it, else a new one named after the
 project with `write` access.

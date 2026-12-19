@@ -686,7 +686,7 @@ export interface SpaceMessage {
     role: ManagerRole;
     text: string;
     notice: ManagerNotice | null;
-    // The question an answer answers, or the card an event is about.
+    // The question an answer answers, or the card or task an event is about.
     ref: string | null;
     author: string | null;
     // `queued` until a turn takes it; null for what the agent and OLIMP write.

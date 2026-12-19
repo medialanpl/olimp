@@ -112,9 +112,15 @@ async function startTask(
     }
 }
 
-// OLIMP tells the agent in a chat what it did there; it reads it in its next turn or look.
-const tell = (ctx: Ctx, goal: string | null, text: string) =>
-    ctx.store.addSpaceMessage(ctx.space.id, goal, { role: "event", text, queued: true });
+// OLIMP tells the agent in a chat what it did there with a task; it reads it in its next turn
+// or look, unless the task moves out first.
+const tell = (ctx: Ctx, goal: string | null, task: string, text: string) =>
+    ctx.store.addSpaceMessage(ctx.space.id, goal, {
+        role: "event",
+        text,
+        ref: task,
+        queued: true,
+    });
 
 // Into a goal's chat, as the person's message there, for its agent's next turn.
 async function passTo(ctx: Ctx, goal: Goal, text: string): Promise<Outcome> {
@@ -139,6 +145,7 @@ async function addTo(ctx: Ctx, goal: Goal, title: string, body: string, text: st
     await tell(
         ctx,
         goal.id,
+        task.id,
         `OLIMP started task ${task.id} ("${quote(task.title)}") in ${task.repo} for the ` +
             "person's request in the workspace's own chat. It is filed under this goal and you " +
             "follow it.",
@@ -155,6 +162,7 @@ async function quickTask(ctx: Ctx, title: string, body: string, text: string) {
     await tell(
         ctx,
         null,
+        task.id,
         `OLIMP started task ${task.id} ("${quote(task.title)}") in ${task.repo} for the ` +
             "person's request in this chat, filed under no goal. You follow it.",
     );
@@ -303,15 +311,13 @@ export async function settleAsked(
 
 // The person moves the task a request started: to another open goal of the workspace (`goal`),
 // under no goal (`goal: null`) or into a new goal named after the request (`newGoal`), whose chat
-// gets the request as a new goal made from the chat would. The task is filed there and the route
-// follows it.
+// gets the request in OLIMP's note with the task: not the person's message, which would wake its
+// agent to start the same work again. The task is filed there and the route follows it.
 export async function moveRoute(
     store: Store,
-    cfg: Config,
     space: Space,
     id: string,
     body: Record<string, unknown>,
-    actor: User | null,
 ): Promise<SpaceRoute> {
     const route = await store.spaceRoute(id);
     if (!route || route.space !== space.id)
@@ -329,7 +335,6 @@ export async function moveRoute(
             instructions: "",
             character: DEFAULT_CHARACTER,
         });
-        await passTo({ store, cfg, space, source: route.message, actor }, target, route.text);
         kind = "goal";
     } else if (body.goal === null && body.newGoal === undefined) kind = "task";
     else if (typeof body.goal === "string" && body.newGoal === undefined) {
@@ -343,7 +348,15 @@ export async function moveRoute(
     } else throw new HttpError(400, "space.invalidMove");
     const to = target?.id ?? null;
     await store.trackSpaceTask(space.id, route.task, false, to);
-    await tellMoved(store, space.id, route.task, followed.goal, to, "person");
+    await tellMoved(
+        store,
+        space.id,
+        route.task,
+        followed.goal,
+        to,
+        "person",
+        kind === "goal" ? route.text : undefined,
+    );
     const moved = await store.updateSpaceRoute(route.id, { kind, goal: to, moved: true });
     return moved as SpaceRoute;
 }
