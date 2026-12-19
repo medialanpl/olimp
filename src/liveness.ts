@@ -192,15 +192,17 @@ export async function memoryControlled(
     return { controlled, max: controlled ? max : null, high: controlled ? high : null };
 }
 
-// At the start of the service: its memory limit, or why it has none.
-export async function reportMemoryLimit(): Promise<void> {
+// At the start of the service: its memory limit. The unit sets none unless OLIMP_MEMORY_MAX asked
+// for one, and only then is a memory controller the user manager lacks worth a warning.
+export async function reportMemoryLimit(asked = process.env.OLIMP_MEMORY_MAX): Promise<void> {
     const { controlled, max, high } = await memoryControlled();
+    const wanted = Boolean(asked?.trim()) && asked?.trim() !== "infinity";
     if (!controlled) {
-        console.warn(
-            "the memory controller is not delegated to the systemd user manager: MemoryMax= and " +
-                "MemorySwapMax= of the unit have no effect, a leak can fill the whole machine " +
-                "(see the guide, As a service)",
-        );
+        if (wanted)
+            console.warn(
+                "the memory controller is not delegated to the systemd user manager: MemoryMax= " +
+                    "and MemorySwapMax= of the unit have no effect (see the guide, As a service)",
+            );
         return;
     }
     const shown = (value: string | null) =>

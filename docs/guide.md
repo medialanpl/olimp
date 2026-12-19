@@ -59,7 +59,7 @@ git clone https://github.com/medialanpl/olimp ~/.olimp/app && cd ~/.olimp/app &&
 pnpm olimp service install   # writes ~/.config/systemd/user/olimp.service, links ~/.local/bin/olimp
 olimp deploy                 # after a merge: once no job works, pull main, install, build, restart
 olimp service restart        # restart now: pnpm install, pnpm build, start; running tasks are interrupted
-olimp service status         # also the watchdog, memory and swap limits; start, stop
+olimp service status         # also the watchdog and memory limits, if any; start, stop
 olimp service logs           # follow the log (journalctl)
 olimp service uninstall
 ```
@@ -77,37 +77,40 @@ and after 3 checks in a row without an answer within 10 seconds it restarts the 
 stops every process the agents started. A service still starting (installing, building) is not
 checked.
 
-The unit also has systemd watch OLIMP itself and caps its memory:
+The unit also has systemd watch OLIMP itself, and caps its memory only when asked to:
 
 - **Watchdog.** `Type=notify` and `WatchdogSec=120`: OLIMP reports ready once it listens, then
   sends a heartbeat every 15 seconds from its event loop through `systemd-notify`. A loop stuck for
   2 minutes (e.g. a machine swapping) sends none, and systemd kills OLIMP with SIGKILL and starts it
   again; its tasks and runs are marked interrupted, as after any restart. Without `systemd-notify`
   `install` leaves the watchdog out and says so.
-- **Memory limit.** `MemoryMax=90%` of the machine's RAM, `MemorySwapMax=0` and
-  `MemoryHigh=infinity`, so a leak fills OLIMP's group and not the server, and ends fast: at
-  `MemoryMax` the OOM killer picks a process inside the group at once. An agent killed fails its
-  step and OLIMP goes on (`OOMPolicy=continue`); OLIMP killed is started again. There is no
-  `MemoryHigh` because past it the kernel throttles the group with reclaim instead of killing, and
-  no swap because a group at its limit would swap instead: either way OLIMP can hang for hours
-  before the OOM killer acts. `OLIMP_MEMORY_MAX` (in the installing shell or `.env`) sets another
-  cap as systemd writes it, e.g. `OLIMP_MEMORY_MAX=12G` or `75%`, or `infinity` for none;
-  `OLIMP_MEMORY_SWAP_MAX` lets the group swap up to a size (`2G`) or without a limit (`infinity`).
-  Run `olimp service install` again after changing either. The limit needs the user manager to
-  have the memory controller delegated, the default of current systemd; without it `install` and
-  the service's log at start say so and OLIMP runs without a limit.
+- **Memory.** By default the unit sets no `MemoryHigh`, `MemoryMax` or `MemorySwapMax`. Memory is
+  kept in check by OLIMP itself: every process an agent starts carries `OLIMP_JOB` in its
+  environment and is stopped with its job, also when it left its process group, and a job starts
+  only with `OLIMP_MIN_FREE_MB` free. A limit the kernel enforces in the group did worse: at the
+  limit it reclaims and swaps instead of killing, and OLIMP hung for hours before the OOM killer
+  acted. `OOMPolicy=continue` stays, so an agent the OOM killer picks fails its step and OLIMP
+  goes on.
 
-  A limit on a group above the unit is the one that acts: when `user.slice`, your
-  `user-<uid>.slice` or `user@<uid>.service` has a `MemoryMax` at or below OLIMP's, the unit's
-  limit never applies and the whole slice, your shells included, is held and throttled there, and
-  a `MemoryHigh` on it throttles OLIMP as the unit's own would. `install` warns about both. Keep
-  the limit on OLIMP's unit and lift the slice's: remove the drop-in that sets it, or override it
-  (as root, for the system manager):
+  To cap OLIMP anyway, set `OLIMP_MEMORY_MAX` (in the installing shell or `.env`) as systemd
+  writes a size, e.g. `OLIMP_MEMORY_MAX=12G` or `75%` of RAM, and run `olimp service install`
+  again. The unit then gets `MemoryMax` with `MemorySwapMax=0` and `MemoryHigh=infinity`: no
+  throttling before the cap and no swap at it, so the OOM killer picks a process inside the group
+  at once; OLIMP killed is started again. `OLIMP_MEMORY_SWAP_MAX` lets the group swap up to a size
+  (`2G`) or without a limit (`infinity`). The cap needs the user manager to have the memory
+  controller delegated, the default of current systemd; without it `install` and the service's log
+  at start say so.
+
+  A limit on a group above the unit holds OLIMP the same way, by reclaim and swap: a `MemoryMax`
+  or `MemoryHigh` on `user.slice`, your `user-<uid>.slice`, `user@<uid>.service` or its
+  `app.slice`, which a distribution or an earlier attempt may have set. It also caps your shells,
+  and a unit cap above it never acts. `install` warns about each one with the command that lifts
+  it; to see what sets it first:
 
   ```sh
   systemctl show user-$(id -u).slice -p MemoryHigh -p MemoryMax -p MemorySwapMax
-  systemctl cat user-$(id -u).slice   # which drop-in sets it
-  sudo systemctl set-property user-$(id -u).slice MemoryHigh=infinity MemoryMax=infinity
+  systemctl cat user-$(id -u).slice   # the drop-in that sets it, which you can remove instead
+  sudo systemctl set-property user-$(id -u).slice MemoryHigh=infinity MemoryMax=infinity MemorySwapMax=infinity
   ```
 
 Check what the running unit got, and look for the warnings OLIMP logs at most once a minute when its
@@ -1218,8 +1221,8 @@ claude mcp add olimp -e OLIMP_TOKEN=olimp_… -- pnpm --dir /path/to/olimp mcp  
 | `OLIMP_HOME` | `~/.olimp` | SQLite database, clones of skills repositories and of task repositories registered before folders, worktrees, accounts' agent logins (`users/<id>/home`) |
 | `OLIMP_PROJECTS` | `$OLIMP_HOME/projects` | where cloned and new repositories get their folders (`~/` allowed) |
 | `OLIMP_BROWSE_ROOT` | your home folder | where the panel's folder picker starts; nothing above it can be listed or registered (`~/` allowed) |
-| `OLIMP_MEMORY_MAX` | `90%` | memory cap of the systemd service (`MemoryMax`), read by `olimp service install`: a size (`12G`), a share of RAM (`75%`) or `infinity`; the unit sets no `MemoryHigh`, so the kernel does not throttle OLIMP before the cap |
-| `OLIMP_MEMORY_SWAP_MAX` | `0` | swap the systemd service may use (`MemorySwapMax`), read by `olimp service install`: `0` so the OOM killer acts at the cap instead of the service swapping, a size (`2G`) or `infinity` |
+| `OLIMP_MEMORY_MAX` | none | memory cap of the systemd service (`MemoryMax`), read by `olimp service install`: a size (`12G`) or a share of RAM (`75%`); unset or `infinity` for none. The unit never sets `MemoryHigh`, so the kernel does not throttle OLIMP before the cap |
+| `OLIMP_MEMORY_SWAP_MAX` | `0` | with `OLIMP_MEMORY_MAX`, the swap the service may use (`MemorySwapMax`), read by `olimp service install`: `0` so the OOM killer acts at the cap instead of the service swapping, a size (`2G`) or `infinity` |
 | `OLIMP_PORT` | `4850` | port of the API and the panel (bound to 127.0.0.1); `pnpm dev:web` proxies to it, 4851 when unset |
 | `OLIMP_URL` | `http://127.0.0.1:$OLIMP_PORT` | API the MCP server and `pnpm dev:web` talk to |
 | `OLIMP_PUBLIC_HOST` | none | host name of a TLS proxy in front of the API, accepted only while accounts exist; see [Remote access](#accounts-and-tokens) |

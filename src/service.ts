@@ -50,14 +50,15 @@ const word = (value: string) => `"${value.replace(/[\\"]/g, "\\$&").replaceAll("
 const SIZE = /^(\d+(?:\.\d+)?)([KMGT]?)$/i;
 const POWERS = { "": 0, K: 1, M: 2, G: 3, T: 4 } as const;
 
-// MemoryMax= (the OOM killer acts inside OLIMP's group): 90% of the machine's RAM, or
-// OLIMP_MEMORY_MAX as systemd writes a size (`12G`, `75%`), `infinity` for none. No MemoryHigh=:
-// past it the kernel throttles the group with reclaim and OLIMP can hang for hours before the OOM
-// killer acts. Null when the value is wrong.
-export function memoryLimits(value: string | undefined): { max: string } | null {
+// No memory limit by default: OLIMP stops its agents' processes by the OLIMP_JOB marker in their
+// environment, and a limit the kernel enforces by reclaim or swap hung OLIMP for hours instead.
+// OLIMP_MEMORY_MAX, as systemd writes a size (`12G`, `75%`), sets MemoryMax= (the OOM killer acts
+// inside OLIMP's group); `infinity` or nothing is no limit (max null). No MemoryHigh= either way:
+// past it the kernel throttles the group with reclaim before the OOM killer acts. Null when the
+// value is wrong.
+export function memoryLimits(value: string | undefined): { max: string | null } | null {
     const given = value?.trim();
-    if (!given) return { max: "90%" };
-    if (given === "infinity") return { max: "infinity" };
+    if (!given || given === "infinity") return { max: null };
     const percent = /^(\d+(?:\.\d)?)%$/.exec(given)?.[1];
     if (percent !== undefined) {
         const share = Number(percent);
@@ -76,8 +77,8 @@ const sizeBytes = (value: string): number | null => {
     return Math.floor(Number(size[1]) * 1024 ** POWERS[unit]);
 };
 
-// MemorySwapMax=: 0 by default, so at MemoryMax= the OOM killer acts at once instead of the group
-// swapping; OLIMP_MEMORY_SWAP_MAX gives a size (`2G`) or `infinity`. Null when the value is wrong.
+// MemorySwapMax= beside a MemoryMax=: 0 by default, so at MemoryMax= the OOM killer acts at once
+// instead of the group swapping; OLIMP_MEMORY_SWAP_MAX gives a size (`2G`) or `infinity`. Null when the value is wrong.
 export function swapLimit(value: string | undefined): string | null {
     const given = value?.trim();
     if (!given) return "0";
@@ -86,9 +87,9 @@ export function swapLimit(value: string | undefined): string | null {
     return bytes === null ? null : String(bytes);
 }
 
-// MemoryMax= in bytes, null for infinity.
-export function limitBytes(max: string, total = totalmem()): number | null {
-    if (max === "infinity") return null;
+// MemoryMax= in bytes, null for none.
+export function limitBytes(max: string | null, total = totalmem()): number | null {
+    if (max === null || max === "infinity") return null;
     if (max.endsWith("%")) return Math.floor((total * Number(max.slice(0, -1))) / 100);
     return Number(max);
 }
@@ -119,8 +120,9 @@ export function parentLimits(
     }));
 }
 
-// A group above OLIMP with a MemoryMax= at or below the unit's makes the unit's limit never act,
-// and its MemoryHigh= throttles OLIMP as the unit's own would.
+// A group above OLIMP with a MemoryMax= holds OLIMP and the rest of the session there, by reclaim
+// and swap before the OOM killer, and makes a lower unit limit never act; its MemoryHigh= throttles
+// OLIMP the same way. Each warning says how to lift it.
 export function parentWarnings(
     parents: { group: string; max: string | null; high: string | null }[],
     unitMax: number | null,
@@ -128,19 +130,29 @@ export function parentWarnings(
     const set = (value: string | null): value is string => value !== null && value !== "max";
     const warnings: string[] = [];
     for (const { group, max, high } of parents) {
-        if (set(max) && (unitMax === null || Number(max) <= unitMax))
-            warnings.push(
-                `${group} has memory.max ${mib(max)}, at or below the unit's MemoryMax=: the ` +
-                    "unit's limit never acts and the whole group is held there (see the guide, " +
-                    "As a service, to lift it)",
-            );
-        if (set(high))
-            warnings.push(
-                `${group} has memory.high ${mib(high)}: the kernel throttles OLIMP past it ` +
-                    "instead of killing (see the guide, As a service, to lift it)",
-            );
+        const capped = set(max) && (unitMax === null || Number(max) <= unitMax);
+        if (!capped && !set(high)) continue;
+        const what = [
+            capped ? `memory.max ${mib(max as string)}` : null,
+            set(high) ? `memory.high ${mib(high)}` : null,
+        ]
+            .filter(Boolean)
+            .join(" and ");
+        warnings.push(
+            `${group} has ${what}: the kernel holds OLIMP there by reclaim and swap instead of ` +
+                `the service's own setting; lift it with\n  ${liftCommand(group)}`,
+        );
     }
     return warnings;
+}
+
+// The command that lifts a group's limits: the user manager's own slices are its units.
+function liftCommand(group: string): string {
+    const unit = group.split("/").at(-1) ?? group;
+    const props = "MemoryHigh=infinity MemoryMax=infinity MemorySwapMax=infinity";
+    return unit === "app.slice"
+        ? `systemctl --user set-property ${unit} ${props}`
+        : `sudo systemctl set-property ${unit} ${props}`;
 }
 
 const mib = (bytes: string) => `${Math.round(Number(bytes) / 2 ** 20)} MiB`;
@@ -182,14 +194,15 @@ export function unitFile(
                   "TimeoutStartSec=15min",
               ]
             : []),
-        // A leak fills OLIMP's group, not the machine: at MemoryMax= the OOM killer picks inside
-        // it, at once, since the group neither swaps nor is throttled by reclaim before (no
-        // MemoryHigh=), which could hang OLIMP for hours. An agent killed fails its task, OLIMP
-        // goes on; OLIMP killed is started again.
+        // With OLIMP_MEMORY_MAX a leak fills OLIMP's group, not the machine: at MemoryMax= the OOM
+        // killer picks inside it at once, since the group neither swaps nor is throttled by
+        // reclaim before (no MemoryHigh=), which could hang OLIMP for hours. An agent killed
+        // fails its task, OLIMP goes on; OLIMP killed is started again.
         // No specifiers here: systemd reads `90%` as a share of RAM, `90%%` as an error.
-        "MemoryHigh=infinity",
-        `MemoryMax=${memory.max}`,
-        `MemorySwapMax=${swap}`,
+        ...(memory.max
+            ? ["MemoryHigh=infinity", `MemoryMax=${memory.max}`, `MemorySwapMax=${swap}`]
+            : []),
+        // An agent the OOM killer picks, in this group or the machine's, fails its task alone.
         "OOMPolicy=continue",
         `WorkingDirectory=${root.replaceAll("%", "%%")}`,
         "Environment=OLIMP_SERVICE=1",
@@ -341,7 +354,7 @@ async function install(): Promise<number> {
     );
     if (!notify)
         console.warn("systemd-notify not found: the service runs without systemd's watchdog");
-    if (!memoryDelegated())
+    if (memory.max && !memoryDelegated())
         console.warn(
             "the systemd user manager has no memory controller delegated: MemoryMax= and " +
                 "MemorySwapMax= will have no effect (see the guide, As a service)",
