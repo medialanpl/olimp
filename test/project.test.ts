@@ -288,6 +288,10 @@ test("secret values are masked in a text, whole, line by line and by an .env lin
         ["loaded ***", "dump: ***", "token=***; comment #"].join("\n"),
     );
     assert.equal(maskSecrets("tok3n-long and tok3n", ["tok3n", "tok3n-long"]), "*** and ***");
+    // Matches that overlap or touch are one mask: none leaves a piece of another.
+    assert.equal(maskSecrets("x abcdefghi y", ["abcdef", "defghi"]), "x *** y");
+    assert.equal(maskSecrets("abcdefghij", ["abcd", "efgh"]), "***ij");
+    assert.equal(maskSecrets("aaaaaa", ["aaaa"]), "***");
 
     const file = [
         'export DATABASE_URL="postgres://user:pass@db/app"',
@@ -373,7 +377,14 @@ test("secret values are masked in a text, whole, line by line and by an .env lin
 // `node --env-file` and the shell are asked for real.
 // `${OLIMP_UNSET_X}`, written so that no template reads it.
 const UNSET_BRACE = ["$", "{OLIMP_UNSET_X}"].join("");
-const ENV_CASES: { line: string; dotenv: string; dotenvOnly?: boolean }[] = [
+const ENV_CASES: {
+    line: string;
+    dotenv: string;
+    dotenvOnly?: boolean;
+    // Values elsewhere in the secret that must be masked, and words that must stay.
+    hidden?: string[];
+    kept?: string[];
+}[] = [
     { line: "A=s3cr3t-pass # prod", dotenv: "s3cr3t-pass" },
     { line: "A2=s3cr3t-tab\t# prod", dotenv: "s3cr3t-tab" },
     { line: 'B="quoted-pass" # c', dotenv: "quoted-pass" },
@@ -414,6 +425,32 @@ const ENV_CASES: { line: string; dotenv: string; dotenvOnly?: boolean }[] = [
     { line: "JOINED=abc\\\ndef-s3cr3t", dotenv: "abc\\" },
     // Only dotenv takes `KEY: VALUE`.
     { line: "COLON: colon-v4lue", dotenv: "colon-v4lue", dotenvOnly: true },
+    // A YAML secret (a kubeconfig, a database's settings, a header): dotenv reads each `key: value`
+    // whole, the shell and node read none of it, so the words of a value stay.
+    {
+        line: [
+            "apiVersion: v1",
+            "kind: Config",
+            "clusters:",
+            "  - cluster:",
+            "      server: https://k8s.example.com:6443",
+            "    name: prod",
+            "users:",
+            "  - name: deployer",
+            "    user:",
+            "      token: kube-s3cr3t-token",
+            "database:",
+            "  port: 5432",
+            '  password: "db-s3cr3t-pass" # rotated',
+            "headers:",
+            "  Authorization: Bearer hdr-s3cr3t-token",
+            "description: staging cluster for tests",
+        ].join("\n"),
+        dotenv: "v1",
+        dotenvOnly: true,
+        hidden: ["kube-s3cr3t-token", "db-s3cr3t-pass", "Bearer hdr-s3cr3t-token"],
+        kept: ["Bearer", "staging", "cluster", "token", "password", "5432"],
+    },
 ];
 // Settings beside the secrets: no program's reading of them is masked.
 const ENV_SETTINGS = ["DEBUG=true # c", "CACHE='FALSE'", "PORT=65535", "RATIO=-0.75"];
@@ -435,7 +472,11 @@ function loaded(line: string) {
 }
 
 test("a value of an .env secret is masked however the shell, dotenv or node --env-file read it", () => {
-    for (const { line, dotenv, dotenvOnly } of ENV_CASES) {
+    for (const { line, dotenv, dotenvOnly, hidden = [], kept = [] } of ENV_CASES) {
+        for (const value of hidden)
+            assert.equal(maskSecrets(`<${value}>`, [line]), "<***>", `${value} of ${line}`);
+        for (const word of kept)
+            assert.equal(maskSecrets(`<${word}>`, [line]), `<${word}>`, `${word} of ${line}`);
         const read = { ...loaded(line), dotenv };
         if (!dotenvOnly)
             assert.notEqual(read.node + read.shell, "", `${line}: neither node nor sh read it`);

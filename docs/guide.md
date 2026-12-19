@@ -360,9 +360,15 @@ Instructions, Tasks, Agent config and Worktrees.
   shell, any `#` for the other two), in where a value with `\"` ends, in `\n` between double
   quotes (a new line for dotenv and node, so a private key saved on one line is masked as they
   load it) and in what the shell alone does: it expands `$NAME`, `${NAME}` and `$1`, masked as
-  expanded to nothing, and joins a line that ends in `\`. Not masked: a variable the shell
-  expands to a value it has, the output of a command in the value, and what a program that reads
-  the file in yet another way prints. A value or a part shorter than 4 characters stays. A value of a `KEY=VALUE` line that is
+  expanded to nothing, and joins a line that ends in `\`. A `KEY: VALUE` line (YAML such as a
+  kubeconfig, a header) is read only as dotenv reads it, its whole value, since the shell and node
+  do not take it: the words of such a value (`Bearer`) stay, and so does a part of it a program
+  prints alone (the token after `Bearer`). Not masked either: a variable the shell expands to a
+  value it has, the output of a command in the value, a value written as `$'...'` (bash, the
+  shell of macOS and Fedora, turns its `\n` and `\t` into characters; this is not reproduced, so
+  such a value may leak), and what a program that reads the file in yet another way prints. Where
+  masked parts overlap or touch, they become one `***`. A value or a part shorter than 4
+  characters stays. A value of a `KEY=VALUE` line that is
   `true`, `false`, `null`, `yes`, `no`, `on` or `off` (in any case) or a number of at most five
   digits (a port, a limit, a timeout) stays too: it is no secret, and masking it would change what
   an `if` on a check's output decides. A longer number, such as a PIN, is masked. Every other

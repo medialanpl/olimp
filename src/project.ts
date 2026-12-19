@@ -333,8 +333,9 @@ export async function projectSecrets(
 // without hiding anything secret.
 const MASKED_LINE_MIN = 4;
 
-// A `KEY=VALUE` line of an .env file (dotenv also takes `KEY: VALUE`), its value still raw.
-const ENV_LINE = /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*(?:\s*=|:\s)\s*(.*)$/;
+// A `KEY=VALUE` line of an .env file, or a `KEY: VALUE` one (YAML, a header), which only dotenv
+// reads as a variable; its sign, then its value still raw.
+const ENV_LINE = /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*(?:\s*(=)|(:)\s)\s*(.*)$/;
 // A value an .env holds as a setting, not a secret: masking it would hide every `true` or `3000`
 // of an output and change what a workflow's `if` on it decides. Only short numbers (a port, a
 // limit, a timeout): a longer one may be a PIN or an account number.
@@ -434,11 +435,17 @@ function envValues(secret: string): string[] {
     const values = new Set<string>();
     const lines = secret.split("\n");
     lines.forEach((line, index) => {
-        const value = ENV_LINE.exec(line.trim())?.[1];
+        const found = ENV_LINE.exec(line.trim());
+        const value = found?.[3];
         if (value === undefined) return;
         const rest = [value.trimStart(), ...lines.slice(index + 1)].join("\n");
         if (!rest.trim()) return;
-        for (const read of [nodeValue(rest), dotenvValue(rest), ...shellValues(rest)]) {
+        // The shell and node read no `KEY: VALUE` line: their words of one (`Bearer`, `default`)
+        // are no secret.
+        const reads = found?.[1]
+            ? [nodeValue(rest), dotenvValue(rest), ...shellValues(rest)]
+            : [dotenvValue(rest)];
+        for (const read of reads) {
             values.add(read.trim());
             for (const part of read.split(/\r?\n/)) values.add(part.trim());
         }
@@ -448,8 +455,7 @@ function envValues(secret: string): string[] {
 
 // `text` with every secret value replaced by ***: each whole value, each line of a multi-line one
 // (an output may print a single line of a whole .env file) and the value of each `KEY=VALUE`
-// line (a program that loaded the file prints only that), longest first so a shorter value never
-// splits a longer one.
+// line (a program that loaded the file prints only that).
 export function maskSecrets(text: string, values: Iterable<string>): string {
     const parts = new Set<string>();
     const add = (part: string | null | undefined) => {
@@ -461,8 +467,22 @@ export function maskSecrets(text: string, values: Iterable<string>): string {
         if (lines.length > 1) for (const line of lines) add(line.trim());
         for (const part of envValues(value)) add(part);
     }
-    let masked = text;
-    for (const part of [...parts].sort((a, b) => b.length - a.length))
-        masked = masked.replaceAll(part, "***");
-    return masked;
+    // Every place a part matches, overlapping or touching ones merged into one ***: masking one
+    // part first would leave the rest of a part that overlaps it (`abcdef` and `defghi` in
+    // `abcdefghi`).
+    const found: [number, number][] = [];
+    for (const part of parts)
+        for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1))
+            found.push([at, at + part.length]);
+    found.sort((a, b) => a[0] - b[0]);
+    let masked = "";
+    let shown = 0;
+    for (let i = 0; i < found.length; ) {
+        let [start, end] = found[i] as [number, number];
+        for (i++; i < found.length && (found[i] as [number, number])[0] <= end; i++)
+            end = Math.max(end, (found[i] as [number, number])[1]);
+        masked += `${text.slice(shown, start)}***`;
+        shown = end;
+    }
+    return masked + text.slice(shown);
 }
