@@ -2,6 +2,7 @@ import { projectAgent, runAgent, threadBlock } from "./agent-step.ts";
 import { resumes } from "./agents.ts";
 import type { Config } from "./config.ts";
 import { labelPr } from "./github.ts";
+import { HttpError } from "./http.ts";
 import { cancelRunning, checkCancelled, claim, finalStatus, message, parked } from "./jobs.ts";
 import { must } from "./proc.ts";
 import { projectEnv } from "./project.ts";
@@ -17,6 +18,7 @@ import {
     enter,
     forkShape,
     type GraphNode,
+    graphIssues,
     isFailurePort,
     isScratch,
     labelOf,
@@ -31,6 +33,7 @@ import {
     VERDICT_MARKER,
     verdictRequest,
     WALK_MAX,
+    withWorkspace,
 } from "./workflow-graph.ts";
 import {
     ahead,
@@ -615,8 +618,9 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
                   (r) => r.id !== wr.id && r.createdAt <= wr.createdAt,
               )
             : [];
-        // The thread's pull request gets the continuation's commits instead of a second one.
-        const prUrl = earlier.findLast((r) => r.prUrl)?.prUrl;
+        // The thread's pull request gets the continuation's commits instead of a second one; a
+        // scratch run commits nothing, so it has none.
+        const prUrl = scratch ? undefined : earlier.findLast((r) => r.prUrl)?.prUrl;
         if (prUrl && !wr.prUrl) await store.updateRun(wr.id, { prUrl });
         state.checkOwned ??= {};
         const walk: Walk = {
@@ -824,6 +828,34 @@ export async function settleParent(
     } catch (error) {
         console.error(`the run waiting for ${kind} ${id}: ${message(error)}`);
     }
+}
+
+// The next run of `found`'s thread: the workflow as it is now (unless it is gone or moved to
+// another project) with `input` as its request. A thread keeps the workspace it started with: its
+// files are in that folder (or on its branch), so a changed setting applies to new threads only.
+export async function continueThread(
+    store: Store,
+    found: WorkflowRun,
+    input: string,
+    author: string | null,
+): Promise<WorkflowRun> {
+    const thread = found.thread ?? found.id;
+    const last = (await store.threadRuns(thread)).at(-1) ?? found;
+    if (last.status === "queued" || last.status === "running" || last.status === "waiting")
+        throw new HttpError(409, "run.threadBusy", { run: last.id, status: last.status });
+    const workflow = await store.workflow(found.workflow);
+    const current = workflow?.repo === found.repo ? workflow : { ...found, id: found.workflow };
+    const scratch = isScratch(last.definition);
+    const definition = withWorkspace(current.definition, scratch);
+    const misfit = scratch
+        ? graphIssues(definition).find((issue) => issue.code.startsWith("scratch"))
+        : undefined;
+    if (misfit)
+        throw new HttpError(409, "run.threadScratch", {
+            run: last.id,
+            node: String(misfit.params.node),
+        });
+    return store.createRun({ ...current, definition }, null, author, null, input, null, thread);
 }
 
 // A person's answer to the gate or question a run waits at; false when it does not wait for one.

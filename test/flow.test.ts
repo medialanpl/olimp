@@ -19,7 +19,7 @@ import { LOGIN_FILES } from "../src/agents.ts";
 import { folderRoute } from "../src/api/folder.ts";
 import { registerRepo, repoDir } from "../src/clones.ts";
 import { type Config, loadConfig, resolveBin } from "../src/config.ts";
-import { FileBody } from "../src/http.ts";
+import { FileBody, HttpError } from "../src/http.ts";
 import { pollIssues } from "../src/issues.ts";
 import { cancelRunning, isActive, parked } from "../src/jobs.ts";
 import { stepOf } from "../src/memory.ts";
@@ -44,6 +44,7 @@ import {
     answerRun,
     cancelWaitingRun,
     checkWait,
+    continueThread,
     resumeFailedRun,
     runWorkflow,
 } from "../src/workflow-runner.ts";
@@ -2303,6 +2304,86 @@ esac`);
     assert.equal(readFileSync(join(folder, "notes.txt"), "utf8"), "noted\nnoted\n");
     // Ended, it goes by its age.
     assert.deepEqual(await sweepScratch(store, scratch, month), [parkedRun.id]);
+});
+
+test("a code thread turned scratch goes on in its worktree, with its branch and pull request", async () => {
+    const { cfg, store, home } = await setup(stepAgent);
+    const workflow = await store.createWorkflow({
+        name: "Flow",
+        repo: "demo",
+        definition: parseDefinition(
+            chain(step("edit", "Edit"), { id: "pr", type: "github.draft-pr" }),
+        ),
+    });
+    const first = await store.createRun(workflow, null, null, null, "Add a file");
+    await runWorkflow(store, cfg, first);
+    const done = await again(store, first.id);
+    assert.equal(done.status, "done", done.error ?? "");
+    assert.ok(done.prUrl);
+    // The setting changes; the thread keeps its worktree, new threads get the scratch folder.
+    await store.updateWorkflow(workflow.id, {
+        name: "Flow",
+        repo: "demo",
+        definition: parseDefinition({ ...chain(step("extend", "Extend")), workspace: "scratch" }),
+    });
+    const next = await continueThread(store, done, "More", null);
+    assert.equal(next.definition.workspace, undefined);
+    await runWorkflow(store, cfg, next);
+    const continued = await again(store, next.id);
+    assert.equal(continued.status, "done", continued.error ?? "");
+    assert.equal(continued.branch, `olimp/${first.id}`);
+    assert.equal(continued.prUrl, done.prUrl);
+    // The file of the thread's first run was there to read and grow.
+    assert.equal(continued.steps[0]?.log.trim(), "change");
+    assert.equal(existsSync(join(home, "scratch", first.id)), false);
+    const fresh = await store.createRun((await store.workflow(workflow.id)) ?? workflow);
+    assert.equal(fresh.definition.workspace, "scratch");
+});
+
+test("a scratch thread turned code goes on in its folder, without a branch or pull request", async () => {
+    const { cfg, store, home } = await setup(stepAgent);
+    const workflow = await store.createWorkflow({
+        name: "Flow",
+        repo: "demo",
+        definition: parseDefinition({ ...chain(step("edit", "Edit")), workspace: "scratch" }),
+    });
+    const first = await store.createRun(workflow, null, null, null, "Start");
+    await runWorkflow(store, cfg, first);
+    assert.equal((await again(store, first.id)).status, "done");
+    // Whatever an earlier run says, a scratch continuation takes no pull request over.
+    await store.updateRun(first.id, { prUrl: "https://github.com/acme/demo/pull/99" });
+    const done = await again(store, first.id);
+    await store.updateWorkflow(workflow.id, {
+        name: "Flow",
+        repo: "demo",
+        definition: parseDefinition(chain(step("extend", "Extend"))),
+    });
+    const next = await continueThread(store, done, "More", null);
+    assert.equal(next.definition.workspace, "scratch");
+    await runWorkflow(store, cfg, next);
+    const continued = await again(store, next.id);
+    assert.equal(continued.status, "done", continued.error ?? "");
+    assert.equal(continued.branch, null);
+    assert.equal(continued.prUrl, null);
+    assert.equal(continued.steps[0]?.log.trim(), "change");
+    const folder = join(home, "scratch", first.id);
+    assert.equal(readFileSync(join(folder, "CHANGED.md"), "utf8"), "change\nmore\n");
+    assert.equal(existsSync(join(home, "worktrees", first.id)), false);
+    assert.equal(await branchOnRemote(first.id), false);
+    // A workflow that now needs the repository cannot go on in the scratch thread.
+    await store.updateWorkflow(workflow.id, {
+        name: "Flow",
+        repo: "demo",
+        definition: parseDefinition(
+            chain(step("extend", "Extend"), { id: "pr", type: "github.draft-pr" }),
+        ),
+    });
+    await assert.rejects(continueThread(store, continued, "Ship it", null), (error: unknown) => {
+        assert.ok(error instanceof HttpError);
+        assert.equal(error.code, "run.threadScratch");
+        assert.deepEqual(error.params, { run: next.id, node: "pr" });
+        return true;
+    });
 });
 
 test("a question that nobody answers in time leaves by its timeout port", async () => {

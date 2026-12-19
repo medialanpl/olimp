@@ -273,6 +273,12 @@ export interface Definition {
 export const isScratch = (def: Pick<Definition, "workspace"> | null | undefined) =>
     def?.workspace === "scratch";
 
+// The definition with the given workspace, the default written by leaving the field out.
+export function withWorkspace(def: Definition, scratch: boolean): Definition {
+    const { workspace: _, ...rest } = def;
+    return scratch ? { ...rest, workspace: "scratch" } : rest;
+}
+
 // Nodes that need the repository's checkout and branch, which a scratch run has not: git and
 // GitHub steps, and a fork's or a dispatch node's subtasks, which are code tasks with a worktree,
 // a branch and a push of their own.

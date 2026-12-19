@@ -108,6 +108,7 @@
         "stepRunsLimit": "Ten krok uruchomił już {max} workflowów, swój limit.",
         "notResumable": "Uruchomienia workflow {run} nie da się wznowić: ma stan {status}, a wznawia się tylko uruchomienie, którego ostatni krok się nie udał.",
         "threadBusy": "Uruchomienie workflow {run} z tego wątku ma jeszcze stan {status}: kontynuuj, gdy się zakończy.",
+        "threadScratch": "Przebieg {run} tego wątku pracuje w folderze roboczym, który wątek zachowuje, a workflow ma teraz węzeł {node}, który potrzebuje repozytorium: zacznij nowy przebieg.",
         "invalidAnswer": "Bramka przyjmuje odpowiedź approve albo reject, nie {answer}.",
         "imageNotFound": "W folderze uruchomienia workflow {run} nie ma obrazu {path}: pliku PNG, JPEG, GIF albo WebP do {max} MB."
     },
@@ -979,7 +980,7 @@
             "descriptionLabel": "Opis",
             "descriptionPlaceholder": "Co robi i kiedy go użyć",
             "scratch": "Folder roboczy zamiast worktree",
-            "scratchHint": "Dla workflow, który nie rusza kodu: każdy przebieg pracuje w pustym folderze trzymanym przez {days} dni, bez gałęzi, commitów i worktree, więc zachowane worktree projektu zostają. Kroki git, GitHub, fork i dispatch oraz warunek if na zmianach są niedozwolone.",
+            "scratchHint": "Dla workflow, który nie rusza kodu: każdy przebieg pracuje w pustym folderze trzymanym przez {days} dni, bez gałęzi, commitów i worktree, więc zachowane worktree projektu zostają. Kroki git, GitHub, fork i dispatch oraz warunek if na zmianach są niedozwolone. Wątek zachowuje folder, w którym zaczął: zmiana dotyczy nowych przebiegów, nie kontynuacji.",
             "copy": "Kopiuj",
             "copied": "Skopiowano",
             "importLabel": "Importuj YAML albo JSON",

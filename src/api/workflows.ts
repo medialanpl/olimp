@@ -14,7 +14,12 @@ import { archivedFolder } from "../outputs.ts";
 import { listSkills } from "../skills.ts";
 import type { Store, User, WorkflowInput } from "../store.ts";
 import { buildWorkflow } from "../workflow-builder.ts";
-import { answerRun, cancelWaitingRun, resumeFailedRun } from "../workflow-runner.ts";
+import {
+    answerRun,
+    cancelWaitingRun,
+    continueThread,
+    resumeFailedRun,
+} from "../workflow-runner.ts";
 import { type Definition, parseDefinition } from "../workflows.ts";
 import { folderImage, runFolder, runWorkFolder } from "../worktrees.ts";
 import {
@@ -231,15 +236,7 @@ export async function workflowsRoute(
             return [200, await store.threadRuns(found.thread ?? found.id)];
         if (action === "continue" && method === "POST") {
             const input = text((await readJson(req)).input, "input", TASK_BODY_MAX);
-            const thread = found.thread ?? found.id;
-            const last = (await store.threadRuns(thread)).at(-1) ?? found;
-            if (last.status === "queued" || last.status === "running" || last.status === "waiting")
-                throw new HttpError(409, "run.threadBusy", { run: last.id, status: last.status });
-            // The workflow as it is now, unless it is gone or moved to another project.
-            const workflow = await store.workflow(found.workflow);
-            const template =
-                workflow?.repo === found.repo ? workflow : { ...found, id: found.workflow };
-            return [201, await store.createRun(template, null, author, null, input, null, thread)];
+            return [201, await continueThread(store, found, input, author)];
         }
         if (action === "resume" && method === "POST") {
             if (!(await resumeFailedRun(store, found, cfg)))

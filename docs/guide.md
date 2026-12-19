@@ -253,7 +253,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/workflow-runs/:id/trace`, `POST …/cancel`, `POST …/retry` | the events of every agent step with its `node`; cancel (a waiting run also cancels the subtasks it waits for); queue again with the definition it ran with |
 | `POST /api/workflow-runs/:id/resume` | a run whose last step failed is queued again in place and goes on from that step with the outputs, loop counters and sessions of the steps before it, in its kept worktree or one made again from its branch (files outside git are then gone); `run.notResumable` otherwise |
 | `GET /api/workflow-runs/:id/thread` | the run's whole thread, oldest first: the first run and every continuation |
-| `POST /api/workflow-runs/:id/continue` `{input}` | the next run of the thread: the workflow as it is now with `input` as its request, on the thread's branch and in its worktree, pushing to its pull request; every agent step reads the earlier runs' requests and last answers first; `run.threadBusy` while a run of the thread is queued, running or waiting |
+| `POST /api/workflow-runs/:id/continue` `{input}` | the next run of the thread: the workflow as it is now with `input` as its request, on the thread's branch and in its worktree, pushing to its pull request; every agent step reads the earlier runs' requests and last answers first; `run.threadBusy` while a run of the thread is queued, running or waiting; the thread keeps its workspace (worktree or [scratch folder](#scratch-folder)), so a scratch thread has no pull request and refuses a workflow that now needs the repository (`run.threadScratch`) |
 | `POST /api/workflow-runs/:id/answer` `{answer, comment?}` | answer the gate (`approve` or `reject`) or question the run waits at; it is queued again; `run.notAsking` when it waits for none |
 | `GET /api/workflow-runs/:id/changes` | what the run's branch changes against the default branch, as for a task |
 | `GET /api/workflow-runs/:id/image?path=` | a raster image (PNG, JPEG, GIF or WebP, up to 10 MB) from the run's folder while the folder is there, also a file git ignores; `run.imageNotFound` otherwise, `task.badPath` for a path with `.` or `..` parts |
@@ -661,7 +661,11 @@ worktree:
 - agent steps get the project's integrations, secrets, skills, memory and instructions as in a
   worktree, and checks run there with the project's secrets;
 - a sub-workflow follows its own workflow's setting: a code workflow called from a scratch run gets
-  a worktree from the default branch.
+  a worktree from the default branch;
+- a thread keeps the workspace it started with, since its files are in that folder or on its
+  branch: a continuation (`POST /api/workflow-runs/:id/continue`) takes the current definition
+  with the thread's workspace, and a changed setting applies to new threads only (a scratch
+  thread refuses a continuation whose workflow now has a node it cannot run, `run.threadScratch`).
 
 ### Runs an agent queues
 
