@@ -17,7 +17,7 @@ import { createApi } from "../src/api.ts";
 import { ensureSandbox } from "../src/clones.ts";
 import { loadConfig } from "../src/config.ts";
 import { must } from "../src/proc.ts";
-import { noSettings, projectEnv, settingsFrom } from "../src/project.ts";
+import { maskSecrets, noSettings, projectEnv, settingsFrom } from "../src/project.ts";
 import { notifyJob, plainExcerpt } from "../src/webhooks.ts";
 import { openStore } from "./fixtures.ts";
 
@@ -261,10 +261,32 @@ test("secrets are listed by name only, sealed in the database, and fill the proj
     }
     const empty = await call("PUT", "/api/repos/site/secrets/OTHER", { value: "" });
     assert.equal(empty.json.code, "secret.invalidValue");
+    // A whole .env file is one value, kept byte for byte up to SECRET_VALUE_MAX.
+    const file = `DATABASE_URL="postgres://dev"\r\nAUTH_SECRET=a b\tc\n\n${"x".repeat(3900)}\n`;
+    const multi = await call("PUT", "/api/repos/site/secrets/APP_ENV_LOCAL", { value: file });
+    assert.equal(multi.status, 200, JSON.stringify(multi.json));
+    assert.equal((await projectEnv(store, cfg, "site", {})).APP_ENV_LOCAL, file);
+    const long = await call("PUT", "/api/repos/site/secrets/OTHER", { value: "x".repeat(4001) });
+    assert.equal(long.json.code, "secret.invalidValue");
+    await call("DELETE", "/api/repos/site/secrets/APP_ENV_LOCAL");
     const deleted = await call("DELETE", "/api/repos/site/secrets/SENTRY_TOKEN");
     assert.deepEqual(deleted.json, []);
     const again = await call("DELETE", "/api/repos/site/secrets/SENTRY_TOKEN");
     assert.deepEqual([again.status, again.json.code], [404, "secret.notFound"]);
+});
+
+test("secret values are masked in a text, whole and line by line, short lines left", () => {
+    const env = "DATABASE_URL=postgres://dev\r\nAUTH_SECRET=s3cr3t-value\n#\n";
+    const output = [
+        "loaded DATABASE_URL=postgres://dev",
+        `dump: ${env}`,
+        "token=tok3n; comment #",
+    ].join("\n");
+    assert.equal(
+        maskSecrets(output, [env, "tok3n", ""]),
+        ["loaded ***", "dump: ***", "token=***; comment #"].join("\n"),
+    );
+    assert.equal(maskSecrets("tok3n-long and tok3n", ["tok3n", "tok3n-long"]), "*** and ***");
 });
 
 test("webhooks keep their address sealed and post a job's end in their format", async () => {

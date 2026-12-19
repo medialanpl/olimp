@@ -5,6 +5,7 @@ import {
     EllipsisIcon,
     GitBranchIcon,
     MailIcon,
+    MailOpenIcon,
     RotateCcwIcon,
     SettingsIcon,
     SquareIcon,
@@ -335,17 +336,26 @@ export function JobActions({
     return (
         <div className="flex flex-col items-end gap-1">
             <div className="flex items-center gap-0.5">
-                {!active && read && (
-                    <Action
-                        label={t("task.markUnread")}
-                        onClick={() => {
-                            onUnread();
-                            markRead.mutate({ kind, id: job.id, read: false });
-                        }}
-                    >
-                        <MailIcon />
-                    </Action>
-                )}
+                {!active &&
+                    reads.data &&
+                    (read ? (
+                        <Action
+                            label={t("task.markUnread")}
+                            onClick={() => {
+                                onUnread();
+                                markRead.mutate({ kind, id: job.id, read: false });
+                            }}
+                        >
+                            <MailIcon />
+                        </Action>
+                    ) : (
+                        <Action
+                            label={t("task.markRead")}
+                            onClick={() => markRead.mutate({ kind, id: job.id, read: true })}
+                        >
+                            <MailOpenIcon />
+                        </Action>
+                    ))}
                 {children}
                 {active &&
                     (confirm ? (

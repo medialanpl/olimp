@@ -76,6 +76,9 @@ export const RUN_IMAGE_MAX = 10 * 1024 * 1024;
 export const FOLDER_FILES_MAX = 5000;
 export const FOLDER_ENTRIES_MAX = 50_000;
 export const FOLDER_FILE_MAX = 25 * 1024 * 1024;
+// Bytes of a job's .olimp-out/ OLIMP keeps when its folder goes; a file above FOLDER_FILE_MAX is
+// never kept.
+export const OUTPUTS_MAX = 100 * 1024 * 1024;
 export const ATTACHMENTS_MAX = 10;
 export const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 export const ATTACHMENT_NAME_MAX = 100;

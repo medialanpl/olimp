@@ -144,18 +144,36 @@ export const describeTarget = (t: MysqlTarget) =>
     `MySQL ${t.user}@${t.host}:${t.port}/${t.database}` +
     (t.ssl === "DISABLED" ? "" : ` (TLS, ${t.ssl})`);
 
-// Driver messages do not carry the password, but a server or proxy could echo it back.
-function reason(error: unknown, t: MysqlTarget): string {
+// A host whose traffic never leaves the machine, so no one sits on the network path.
+const isLoopback = (host: string) =>
+    host === "localhost" || host === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+
+// Driver messages do not carry the password, but a server or proxy could echo it back. The
+// driver's advice on caching_sha2_password names its own options, so it is told in the URL's terms.
+export function reason(error: unknown, t: MysqlTarget): string {
+    if ((error as { code?: string }).code === "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED")
+        return (
+            "the server asks for the password of a caching_sha2_password user, which OLIMP " +
+            "sends only over TLS to a host that is not loopback: add ?ssl-mode=REQUIRED " +
+            "(or VERIFY_IDENTITY) to OLIMP_DATABASE_URL"
+        );
     const message = error instanceof Error ? error.message : String(error);
     return t.password ? message.replaceAll(t.password, "***") : message;
 }
 
+// MySQL 8's default caching_sha2_password logs in from a server-side cache; the first login of a
+// user after a server start (or a password change) needs the password itself, sent over TLS or
+// encrypted with the server's RSA key. Without TLS that key would come over the same plain
+// connection, where a man in the middle could swap in another and read the password, so it is
+// fetched only from a loopback host; elsewhere ssl-mode=REQUIRED is needed (MySQL 8 serves TLS
+// with its own certificate out of the box).
 export const connectionOptions = (t: MysqlTarget): ConnectionOptions => ({
     host: t.host,
     port: t.port,
     user: t.user,
     password: t.password,
     ssl: t.ssl === "DISABLED" ? undefined : { rejectUnauthorized: t.ssl === "VERIFY_IDENTITY" },
+    allowPublicKeyRetrieval: t.ssl === "DISABLED" && isLoopback(t.host),
     charset: "UTF8MB4_BIN",
     // Without FOUND_ROWS, INSERT … ON DUPLICATE KEY UPDATE that changes nothing reports 0 rows,
     // which tells a skipped insert from a new row.

@@ -71,6 +71,10 @@ that installed it, so the agents' CLIs are found; install again after moving the
 changing Node; installing from another clone moves the `olimp` link there.
 `olimp deploy`, like the update in the panel, asks the running OLIMP to update itself (with accounts
 it needs an admin's `OLIMP_TOKEN`); it exits and lets the service start the new version.
+`install` also enables `olimp-watchdog.timer`: every minute it asks the active service's `/health`,
+and after 3 checks in a row without an answer within 10 seconds it restarts the service, which
+stops every process the agents started. A service still starting (installing, building) is not
+checked.
 
 ### Working on OLIMP
 
@@ -143,6 +147,14 @@ OLIMP creates a missing database (`utf8mb4`) when its user may, and applies its 
 start. The password stays in the variable or in `.env` (ignored by git); the start-up log, errors
 and the API never show it, and agents do not inherit the variable. Data does not move between
 the two databases.
+
+A MySQL on another host needs `?ssl-mode=REQUIRED` (or `VERIFY_IDENTITY`) at the end of the URL
+when its user has MySQL 8's default `caching_sha2_password`: the first login after the server
+starts sends the password itself, and OLIMP sends it only over TLS, which MySQL 8 serves out of
+the box. On `127.0.0.1`, `localhost` or `::1` the plain connection works, since the password is
+then encrypted with the server's key and never leaves the machine. Without TLS a remote server
+fails the start with that advice. The same holds for a MariaDB user with its `caching_sha2_password`;
+MariaDB's default plugins need nothing.
 
 ### REST API
 
@@ -233,7 +245,7 @@ curl -s localhost:4850/api/tasks
 | `PATCH /api/automations/:id` `{…any of the above}` | change, e.g. `{"enabled": false}`; `"skill": null` removes the skill; `"condition": null` or `""` removes the condition (anyone may); `workflow` switches to a workflow, `"workflow": null` back to a template |
 | `DELETE /api/automations/:id` | delete (its tasks and runs keep the `automation` id); a project's built-in memory upkeep (`builtin`: `weave` or `lint`) is refused with `automation.builtin`, as is renaming or moving it, but it can be turned off or rescheduled |
 | `POST /api/automations/:id/run` | queue its task or workflow run now |
-| `GET /api/workflows`, `POST /api/workflows` `{name, description?, repo, definition}` | list, create; `definition.workspace` `scratch` runs it in a scratch folder instead of a worktree (see [Scratch folder](#scratch-folder)), refused with `workflow.scratchRepoNode` while it has a `git.*` or `github.*` node, `workflow.invalidWorkspace` for another value |
+| `GET /api/workflows`, `POST /api/workflows` `{name, description?, repo, definition}` | list, create; `definition.workspace` `scratch` runs it in a scratch folder instead of a worktree (see [Scratch folder](#scratch-folder)), refused with `workflow.scratchRepoNode` while it has a `git.*`, `github.*`, `fork` or `dispatch` node, `workflow.scratchChanges` for an `if` on the changes, `workflow.invalidWorkspace` for another value |
 | `POST /api/workflows/build` `{repo, request}` | the project's agent plans a workflow from the request: `{name, description, definition}`, not saved; `workflow.buildFailed` when it could not |
 | `GET`, `PATCH`, `DELETE /api/workflows/:id` | read, change (any of the fields), delete (refused with `workflow.inUse` while an automation uses it) |
 | `POST /api/workflows/:id/run` `{input?, title?}` | queue a run now; `input` is the request every agent step reads after its own instructions, `title` names the run in lists and notifications instead of the workflow's name |
@@ -311,6 +323,9 @@ Instructions, Tasks, Agent config and Worktrees.
   encrypted with `OLIMP_HOME/auth.key` and never shown again. A secret wins over the OLIMP
   environment's variable of that name and reaches an agent only through an integration that
   refers to it, so names agents get anyway (`PATH`, `ANTHROPIC_API_KEY`, `OLIMP_*`) are refused.
+  The project's worktree scripts get every secret as a variable (see Worktrees below). A value
+  may span lines, up to 4000 characters, e.g. a whole `.env.local` saved as `APP_ENV_LOCAL`; the
+  panel's field takes a paste of the file and the script gets it byte for byte.
 - **Webhooks** (admin): when a task or workflow run of the project is done, fails or is
   cancelled (`done`, `failed`, `cancelled`), or a workflow run waits at a gate or a question
   (`waiting`, with its message or question), OLIMP posts its title, status and link to Slack,
@@ -332,8 +347,16 @@ Instructions, Tasks, Agent config and Worktrees.
   the agent, e.g. `pnpm install --frozen-lockfile` (a failure fails the job with its output),
   `beforeRemove` while its files still exist, before any removal (a failure keeps the folder).
   They run in order as the OLIMP user, without OLIMP's own variables but with
-  `OLIMP_PROJECT_PATH`, `OLIMP_WORKTREE_PATH`, `OLIMP_JOB_ID` and `OLIMP_BRANCH`, and `bash -n`
-  checks each one when saved. Also how many finished job worktrees stay on disk (`keepWorktrees`, the last 10 by default;
+  `OLIMP_PROJECT_PATH`, `OLIMP_WORKTREE_PATH`, `OLIMP_JOB_ID` and `OLIMP_BRANCH` and the project's
+  secrets by name, and `bash -n` checks each one when saved. The output a failing script leaves
+  in the job's error, the log and the API has every secret value masked as `***`, whole and, for
+  a multi-line one, line by line (lines shorter than 4 characters stay). That is how an app that
+  needs its git-ignored `.env.local` runs in the worktree: save the file as the secret
+  `APP_ENV_LOCAL` and add the `afterCreate` script
+  `printf '%s\n' "$APP_ENV_LOCAL" > .env.local && chmod 600 .env.local`. The file must be one
+  git ignores, or OLIMP commits and pushes it with the agent's changes; the agent can read it, and
+  what the agent prints is not masked.
+  Also how many finished job worktrees stay on disk (`keepWorktrees`, the last 10 by default;
   0 removes each when its job ends), and the ones there now with their size; removing one or "Reclaim now" keeps the branch.
 
 ```sh
@@ -341,6 +364,8 @@ curl -s -X PATCH localhost:4850/api/repos/name/settings -H 'content-type: applic
   -d '{"instructions":"Answer in Polish.","keepWorktrees":3}'
 curl -s -X PUT localhost:4850/api/repos/name/secrets/SENTRY_TOKEN -H 'content-type: application/json' \
   -d '{"value":"…"}'
+node -p 'JSON.stringify({ value: fs.readFileSync(".env.local", "utf8") })' | curl -s -X PUT \
+  localhost:4850/api/repos/name/secrets/APP_ENV_LOCAL -H 'content-type: application/json' -d @-
 curl -s -X POST localhost:4850/api/repos/name/webhooks -H 'content-type: application/json' \
   -d '{"name":"Team","url":"https://hooks.slack.com/services/…","format":"slack"}'
 curl -s -X POST localhost:4850/api/repos/name/webhooks -H 'content-type: application/json' \
@@ -482,7 +507,9 @@ or to `http://127.0.0.1:<port>` without it.
 
 A skills repository follows the [skills.sh](https://skills.sh) layout: `<name>/SKILL.md` with
 `name` and `description` in the frontmatter, in a folder up to five levels deep (`skills/<name>`,
-`skills/<group>/<name>`, `plugins/<plugin>/skills/<name>`); the shallowest folder of a name wins.
+`skills/<group>/<name>`, `plugins/<plugin>/skills/<name>`, an agent's folder such as
+`.claude/skills/<name>` or `.agents/skills/<name>`; only `.git` and `node_modules` are skipped);
+the shallowest folder of a name wins.
 Register it as `owner/name` or a GitHub address, optionally with a branch (the default one
 otherwise); OLIMP clones it with your `gh` login and fetches it on every use. The panel's settings
 also search skills.sh (`GET /api/skill-search?q=`) and try a found skill in a new task.
@@ -621,16 +648,20 @@ folder of its own, `OLIMP_HOME/scratch/<run id>` (a continuation in its thread's
 worktree:
 
 - it is not a git checkout: no branch, nothing is committed or pushed, no setup or cleanup scripts
-  run, and the workflow is refused when saved while it has a `git.*` or `github.*` node
-  (`workflow.scratchRepoNode`); an `if` on the changes sees none;
+  run, and the workflow is refused when saved while it has a `git.*` or `github.*` node, or a
+  `fork` or `dispatch` node, whose subtasks are code tasks with a worktree and a branch of their
+  own (`workflow.scratchRepoNode`), or an `if` on the changes (`diff-files`, `diff-lines`,
+  `paths-changed`), which would always see none (`workflow.scratchChanges`);
 - it is not a worktree, so it never counts against `keepWorktrees` and the project's kept
   worktrees (a code task's screenshots) stay; the folder of a finished run stays 7 days for the
-  *Files* tab and `GET /api/workflow-runs/:id/folder`, then goes, and a run parked at a gate, a
-  question or its subtasks keeps it until it goes on;
+  *Files* tab and `GET /api/workflow-runs/:id/folder`, then goes (its `.olimp-out/` is kept as a
+  worktree's), and a run parked at a gate, a question or a sub-workflow keeps it until it goes on;
+  a failed run resumes in it, and fails again with a note once the folder is gone, since nothing
+  can bring its files back;
 - agent steps get the project's integrations, secrets, skills, memory and instructions as in a
   worktree, and checks run there with the project's secrets;
 - a sub-workflow follows its own workflow's setting: a code workflow called from a scratch run gets
-  a worktree from the default branch, as do a fork's and a dispatch node's subtasks.
+  a worktree from the default branch.
 
 ### Runs an agent queues
 
@@ -930,7 +961,21 @@ opens one. Once that pull request is merged or closed on GitHub, the next contin
 new branch, `olimp/<its own id>`, made from the current default branch, opens a new pull request
 that links the earlier one, and its agent is told the thread's earlier work is already in the
 default branch (or, after a close, stays on the old branch). When `gh` cannot tell the state, the
-continuation pushes to the thread's branch as before and says so in its log. Retries and
+continuation pushes to the thread's branch as before and says so in its log.
+
+A pull request takes the task's title and request unless the agent writes its own to
+`.olimp-out/pr.md`, as its prompt tells it to: the first line, `# <title>` (or `Title: <title>`,
+`Tytuł: <title>`), is the title, the rest the description in Markdown; without such a line the
+whole file is the description and the task's title stays. OLIMP still adds its footer (`OLIMP task
+<id>, requested by …`), keeps `Closes #<number>` for an issue and puts the type from `OLIMP:TYPE`
+before a title that has none. The file is in `.olimp-out/`, so it is never committed. Only a file
+the step wrote or changed counts: a continuation that changes it updates the thread's open pull
+request through GitHub's REST API (`PATCH repos/{owner}/{repo}/pulls/{number}`), one that leaves it
+as it was changes neither. A failed
+edit is noted in the task's log and does not fail the task. Workflow runs name their pull request
+in the `github.draft-pr` node instead.
+
+Retries and
 continuations are made on behalf of the caller. `GET /api/tasks/:id/thread` lists the whole thread
 from any of its tasks, and `GET /api/tasks/:id/pull-request` the state of its newest pull request.
 
@@ -1010,8 +1055,25 @@ that open large, Markdown as a document, HTML in a frame, a PDF in the browser's
 JSON as code, anything else to download. `GET /api/{tasks,workflow-runs}/:id/folder` lists them
 (`olimp_list_task_folder`, `olimp_list_workflow_run_folder`) and `…/folder/<path>` reads one
 (`olimp_get_task_folder_file`, `olimp_get_workflow_run_folder_file`). The folder is the job's
-worktree (a scratch run's folder), or the project's folder for a job that works there; its files are there while it is:
-once the worktree is removed the list says `present: false` and the panel says so.
+worktree (a scratch run's folder), or the project's folder for a job that works there; its files are there while it is.
+
+What a job leaves in `.olimp-out/` outlives its worktree, so the images and files its answers link
+stay viewable for as long as the task or run exists. Before OLIMP removes a worktree (after the
+job when the project keeps none, beyond `keepWorktrees`, by Reclaim now, by hand in the project's
+settings, or when a thread's folder is made anew) it copies the regular files of its
+`.olimp-out/` to `OLIMP_HOME/outputs/<project>/<folder>/.olimp-out/`, where `<folder>` is the
+thread's first task or run. A job in the project's own folder copies what it changed there in
+`.olimp-out/` when it ends (by when a file last changed, so one copied with its old time is left
+out), since the next job shares that folder, and there its kept copy wins over the folder. A later job of the thread that
+writes a file under the same path replaces the kept copy; the rest stays. Only regular files are
+copied, by their real path inside `.olimp-out/` (no links, no pipes, nothing under `.git` or
+`node_modules`), each of up to 25 MB and up to 100 MB in one copy; what is skipped goes to OLIMP's log
+and never fails the job or keeps the worktree. While a worktree is there it wins, and a file
+it lacks under `.olimp-out/` comes from the kept copy; once it is gone the list says
+`present: false, archived: true` with the kept files, which are served with the same headers. With
+neither the list says `present: false, archived: false` and a file is `folder.gone`. Tasks and runs
+are never deleted, and removing a project keeps its history, so the kept copies stay; delete
+`OLIMP_HOME/outputs/<project>/` by hand to free the space.
 
 Agents write that folder, so a file is read by its real path inside it (a link that leads out of
 it reads nothing; a pipe is not opened; nothing under `.git` or `node_modules`), an image is one by
@@ -1088,7 +1150,7 @@ claude mcp add olimp -e OLIMP_TOKEN=olimp_… -- pnpm --dir /path/to/olimp mcp  
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OLIMP_DATABASE_URL` | none (SQLite) | `mysql://user:password@host:port/database` for MySQL or MariaDB; `?ssl-mode=REQUIRED` or `VERIFY_IDENTITY` encrypts |
+| `OLIMP_DATABASE_URL` | none (SQLite) | `mysql://user:password@host:port/database` for MySQL or MariaDB; `?ssl-mode=REQUIRED` or `VERIFY_IDENTITY` encrypts, needed for a `caching_sha2_password` user on a host that is not loopback |
 | `OLIMP_HOME` | `~/.olimp` | SQLite database, clones of skills repositories and of task repositories registered before folders, worktrees, accounts' agent logins (`users/<id>/home`) |
 | `OLIMP_PROJECTS` | `$OLIMP_HOME/projects` | where cloned and new repositories get their folders (`~/` allowed) |
 | `OLIMP_BROWSE_ROOT` | your home folder | where the panel's folder picker starts; nothing above it can be listed or registered (`~/` allowed) |
@@ -1100,6 +1162,8 @@ claude mcp add olimp -e OLIMP_TOKEN=olimp_… -- pnpm --dir /path/to/olimp mcp  
 | `OLIMP_JUNIE`, `OLIMP_OPENCODE`, `OLIMP_CURSOR`, `OLIMP_PI`, `OLIMP_COPILOT` | `junie`, `opencode`, `cursor-agent`, `pi`, `copilot` | binaries of the optional agents (run without a sandbox) |
 | `OLIMP_TASK_TIMEOUT_MIN` | `30` | agent time limit per task and per agent step of a workflow |
 | `OLIMP_MAX_PARALLEL` | `1` | tasks and workflow runs that work at once; a folder without git takes one at a time |
+| `OLIMP_IDLE_TIMEOUT_MIN` | `30` | an agent with no output this long is stopped, e.g. one waiting on a hung command |
+| `OLIMP_MIN_FREE_MB` | `2048` | beside running jobs another starts only with this much memory free: the system's, or less when OLIMP's cgroup has a limit (files in a tmpfs `/tmp` count there) |
 | `OLIMP_AGENT_ENV` | none | comma-separated names of more variables passed to every agent (never `OLIMP_*`); see [Agent environment and commands](#agent-environment-and-commands) |
 | `OLIMP_LOCALE` | `en` | language of API messages the MCP server asks for (`en` or `pl`) |
 | `OLIMP_SKILLS_SEARCH_URL` | `https://skills.sh` | Directory whose `/api/search` the skill search queries |

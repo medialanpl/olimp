@@ -72,7 +72,7 @@
     },
     "folder": {
         "outsideRoot": "path: expected a folder inside {root}.",
-        "gone": "The folder of {job} is gone: its files are shown only while it is there.",
+        "gone": "The folder of {job} is gone, and it left nothing in .olimp-out/ to keep.",
         "fileNotFound": "The folder of {job} has no file {path} of up to {max} MB."
     },
     "task": {
@@ -174,6 +174,7 @@
         "unreachable": "Node {node} cannot be reached from the start node.",
         "nothingToRun": "Nothing reachable from the start does any work: add an agent, a check or another step.",
         "scratchRepoNode": "Node {node} ({type}) needs the repository, and this workflow works in a scratch folder: remove the node or turn the scratch folder off.",
+        "scratchChanges": "Node {node} reads the changes, and a scratch folder has none: use an output or branch condition, or turn the scratch folder off.",
         "notFound": "Workflow {workflow} does not exist.",
         "inUse": "Workflow {workflow} is used by automations {automations}: change or delete them first."
     },
@@ -541,6 +542,7 @@
             "archivedEmpty": "Archived tasks land here and can be restored.",
             "search": "Search tasks…",
             "archiveFinished": "Archive finished",
+            "markAllRead": "Mark all as read",
             "archiveFinishedConfirm": "Archive finished: {count}",
             "kind": "Kind of tasks",
             "regular": "Regular",
@@ -583,6 +585,7 @@
             "archive": "Archive",
             "restore": "Restore",
             "archived": "Archived",
+            "markRead": "Mark as read",
             "markUnread": "Mark as unread",
             "confirmCancel": "Confirm cancel",
             "more": "More",
@@ -976,7 +979,7 @@
             "descriptionLabel": "Description",
             "descriptionPlaceholder": "What it does and when to use it",
             "scratch": "Scratch folder instead of a worktree",
-            "scratchHint": "For a workflow that never touches the code: each run works in an empty folder kept for {days} days, with no branch, commit or worktree, so the project's kept worktrees stay. Git and GitHub steps are not allowed.",
+            "scratchHint": "For a workflow that never touches the code: each run works in an empty folder kept for {days} days, with no branch, commit or worktree, so the project's kept worktrees stay. Git, GitHub, fork and dispatch steps and an if on the changes are not allowed.",
             "copy": "Copy",
             "copied": "Copied",
             "importLabel": "Import YAML or JSON",
@@ -1019,7 +1022,8 @@
                 "cycle": "Node {node} is on a cycle that no loop node limits, so the run could go on forever.",
                 "unreachable": "Node {node} cannot be reached from the start node.",
                 "nothingToRun": "Nothing reachable from the start does any work: add an agent, a check or another step.",
-                "scratchRepoNode": "Node {node} ({type}) needs the repository, and this workflow works in a scratch folder: remove the node or turn the scratch folder off."
+                "scratchRepoNode": "Node {node} ({type}) needs the repository, and this workflow works in a scratch folder: remove the node or turn the scratch folder off.",
+                "scratchChanges": "Node {node} reads the changes, and a scratch folder has none: use an output or branch condition, or turn the scratch folder off."
             },
             "template": {
                 "quick-task": {
@@ -1295,14 +1299,14 @@
             "noGitBranches": "Not a git repository: no branches.",
             "commandsCount": "{count, plural, one {# command} other {# commands}}",
             "secretsTitle": "Project secrets",
-            "secretsHint": "Values for the {reference} references of this project's integrations, stored encrypted. A secret wins over the OLIMP environment's variable of the same name and reaches an agent only through an integration that refers to it.",
+            "secretsHint": "Values for the {reference} references of this project's integrations, stored encrypted. A secret wins over the OLIMP environment's variable of the same name and reaches an agent only through an integration that refers to it. Worktree scripts get every secret as a variable, with its value masked in what they print on a failure.",
             "noSecretsTitle": "No secrets yet",
             "noSecrets": "Add one below, then refer to it in an integration.",
             "updated": "Updated {when}",
             "deleteSecret": "Delete {name}",
             "confirmDeleteSecret": "Delete secret {name}? Integrations that refer to it fail until it is set again.",
             "addSecretTitle": "Set a secret",
-            "addSecretHint": "The value is encrypted on save and never shown again; saving a name that exists replaces its value.",
+            "addSecretHint": "The value is encrypted on save and never shown again; saving a name that exists replaces its value. It may span lines, e.g. a whole .env file.",
             "secretName": "Name",
             "secretValue": "Value",
             "secretUse": "An integration refers to it as {reference}.",
@@ -1466,7 +1470,7 @@
                 "hint": "Bash run around each job's worktree: to prepare it before the agent starts and to clean up before it goes.",
                 "consent": "These scripts belong to this project only. By saving them you let OLIMP run them as its own system user, with that user's rights on this machine; only an admin can edit them.",
                 "runtime": "They run one after another in the worktree folder, in Bash without a terminal (Bash has to be installed). A script's exit code is its result; put set -e first to stop at the first command that fails. Saving checks each script's syntax with Bash. Without a limit a script gets 30 minutes.",
-                "environment": "The worktree's facts come as environment variables, quoted as in any Bash script, e.g. cd \"$OLIMP_WORKTREE_PATH\"; OLIMP's own variables are left out.",
+                "environment": "The worktree's facts come as environment variables, quoted as in any Bash script, e.g. cd \"$OLIMP_WORKTREE_PATH\"; OLIMP's own variables are left out. The project's secrets come by their names, e.g. \"$APP_ENV_LOCAL\", and their values are masked as *** in the output a failing script leaves.",
                 "afterCreate": {
                     "title": "When a worktree is created",
                     "hint": "Run after a worktree is created and before its agent starts, also when a kept worktree is created again for a continuation. A failing script fails the task with its output.",
@@ -2527,7 +2531,9 @@
             "emptyTitle": "No files yet",
             "empty": "What the agent leaves in its folder shows here, also files git ignores.",
             "goneTitle": "The folder is gone",
-            "gone": "Files are shown while the working folder is there, and this one was removed after the work ended. What was committed is under Changes.",
+            "gone": "The working folder was removed after the work ended, and it left nothing in .olimp-out/, the place whose files OLIMP keeps. What was committed is under Changes.",
+            "archived": "The working folder was removed after the work ended. These are the files the agent left in .olimp-out/, which OLIMP keeps.",
+            "missingFile": "The file is no longer available",
             "truncated": "The folder holds more files than the list shows.",
             "download": "Download",
             "openTab": "Open in a new tab",

@@ -133,8 +133,10 @@ export const ghFiles = (root: string) => ({
     prView: join(root, "gh-pr-view.json"),
     // The address `gh pr create` prints; without the file pull request 7.
     prUrl: join(root, "gh-pr-url"),
-    // One line per comment, edit or ready call on a pull request or issue.
+    // One line per comment, edit, ready or label call on a pull request or issue.
     calls: join(root, "gh-calls.log"),
+    // With the file, adding labels to a pull request fails with its text.
+    labelsRefused: join(root, "gh-labels-refused"),
 });
 
 // The fake gh knows each repository by its owner/name, clones the matching bare one, lists issues
@@ -162,8 +164,16 @@ ${clones}
     [ -f "$f" ] && cat "$f" || echo '[]' ;;
   "pr create "*) printf '%s\\n' "$@" > "${files.prArgs}"; cat "${files.prUrl}" 2>/dev/null || echo "https://github.com/acme/demo/pull/7" ;;
   "pr view "*) cat "${files.prView}" 2>/dev/null || echo '{"state":"OPEN","mergeable":"MERGEABLE"}' ;;
-  "pr comment "*|"pr edit "*|"pr ready "*|"issue comment "*|"label create "*) echo "$*" >> "${files.calls}" ;;
+  "pr comment "*|"pr ready "*|"issue comment "*|"label create "*) echo "$*" >> "${files.calls}" ;;
   "label list "*) echo '[{"name":"olimp"}]' ;;
+  "api --method POST"|"api --method PATCH")
+    case "$3 $4" in
+      "POST repos/"*/issues/*/labels)
+        [ -f "${files.labelsRefused}" ] && { cat "${files.labelsRefused}" >&2; exit 1; } ;;
+      "POST repos/"*/pulls/*/requested_reviewers|"PATCH repos/"*/pulls/*) ;;
+      *) echo "unexpected gh $*" >&2; exit 1 ;;
+    esac
+    echo "$*" >> "${files.calls}"; echo '{}' ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac`,
     );

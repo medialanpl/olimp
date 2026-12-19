@@ -12,7 +12,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Config } from "./config.ts";
 import { HttpError } from "./http.ts";
 import { ensureUpkeep } from "./memory-upkeep.ts";
-import { must, run } from "./proc.ts";
+import { LONG_MS, must, run } from "./proc.ts";
 import type { Repo, Store } from "./store.ts";
 
 export const REPO_ID = /^[\w.-]+\/[\w.-]+$/;
@@ -246,7 +246,7 @@ export async function prHead(dir: string, remote: string, branch: string): Promi
 
 export async function syncClone(cfg: Config, dir: string, id: string): Promise<string> {
     if (existsSync(dir)) await must("git", ["-C", dir, "fetch", "--prune", "origin"]);
-    else await must(cfg.gh, ["repo", "clone", id, dir]);
+    else await must(cfg.gh, ["repo", "clone", id, dir], { timeoutMs: LONG_MS });
     return dir;
 }
 

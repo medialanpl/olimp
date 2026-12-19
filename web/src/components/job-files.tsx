@@ -456,7 +456,7 @@ export function FolderView({ base, live }: { base: string; live: boolean }) {
         );
     if (folder.isError) return <ErrorState error={folder.error} onRetry={() => folder.refetch()} />;
     const data = folder.data;
-    if (!data.present)
+    if (!data.present && !data.archived)
         return (
             <EmptyState
                 icon={<FolderXIcon />}
@@ -475,6 +475,11 @@ export function FolderView({ base, live }: { base: string; live: boolean }) {
     return (
         <RowContext.Provider value={row}>
             <div className="space-y-6">
+                {!data.present && (
+                    <Alert variant="info">
+                        <AlertDescription>{t("folder.archived")}</AlertDescription>
+                    </Alert>
+                )}
                 {images.length > 0 && <Thumbnails base={base} files={images} onOpen={setOpen} />}
                 <section className="space-y-3">
                     <h2 className="text-sm font-medium">{t("folder.files")}</h2>

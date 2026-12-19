@@ -338,6 +338,16 @@ hosting such as MariaDB on seohost) and `VERIFY_IDENTITY` (certificate and host 
 other parameter is refused, so a misspelt `sslmode=require` cannot leave the connection plain.
 MariaDB is tested in CI next to MySQL.
 
+**`caching_sha2_password`.** MySQL 8's default plugin logs a user in from a server-side cache; the
+first login after a server start, a `FLUSH PRIVILEGES` or a new password needs the password
+itself, sent in clear over TLS or encrypted with the server's RSA key. `mysql2` fetches that key
+only when `allowPublicKeyRetrieval` is set, since over a plain connection a man in the middle could
+hand over another key and read the password. `connectionOptions` sets it only for `DISABLED` and a
+loopback host (`localhost`, `127.0.0.0/8`, `::1`), where there is no one in the middle; a remote
+host without TLS gets the driver's `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED` translated into advice to set
+`ssl-mode=REQUIRED`. `test/db.test.ts` logs in as a newly created user, which the server has not
+cached, plain and over TLS, on MySQL and on a MariaDB that has the plugin.
+
 ## Skills
 
 A skills repository has the skills.sh layout: a folder `<name>/SKILL.md` up to five levels deep
@@ -846,7 +856,10 @@ files stay, and git refuses to overwrite one (`repo.pullFailed`).
 The worker takes the oldest queued jobs of both kinds, tasks and workflow runs, up to the
 parallel limit (`OLIMP_MAX_PARALLEL` or the panel's Resources, 1 by default). A job waits, and a
 younger one goes ahead, while its folder without git is busy or an earlier task of its thread is
-still at work. Jobs of one repository share its clone, so fetching and adding or removing
+still at work. Beside running jobs another starts only while `OLIMP_MIN_FREE_MB` (2048) is free
+(`src/headroom.ts`): the system's available memory, or less when OLIMP's cgroup or one above it
+has a `memory.high` or `memory.max`; there page cache does not count as used, files in a tmpfs
+`/tmp` do. With nothing running the oldest job starts anyway. Jobs of one repository share its clone, so fetching and adding or removing
 worktrees there (and checking a skills clone out) go one after another; the agents themselves run
 side by side in their own worktrees.
 
@@ -883,12 +896,15 @@ A run (`runWorkflow` in `src/workflow-runner.ts`):
    task.
 2. One worktree on `olimp/<run id>` from the default branch (a sub-run from its parent's branch in
    the clone), for the whole run; the project's setup scripts run first. A definition with
-   `workspace: "scratch"` (no `git.*` or `github.*` node, `graphIssues` checks it) gets an empty
+   `workspace: "scratch"` (no `git.*`, `github.*`, `fork` or `dispatch` node and no `if` on the
+   changes, `graphIssues` checks it) gets an empty
    folder `OLIMP_HOME/scratch/<run folder>` instead (`openScratch`): no branch (`startJob` stores
    none), no clone lock, no scripts, `commits: false`, so autosaves do nothing. Releasing it
-   removes `.olimp/`, stamps the folder's mtime and sweeps the folders that ended more than
-   `SCRATCH_KEEP_DAYS` ago and are neither active, parked nor of a waiting run; it never touches
-   the worktrees `keepWorktrees` counts. Its sub-runs and subtasks start from the default branch.
+   keeps its `.olimp-out/` in `OLIMP_HOME/outputs/`, removes `.olimp/`, stamps the folder's mtime
+   and sweeps the folders that ended more than `SCRATCH_KEEP_DAYS` ago and are neither active,
+   parked nor of a waiting run; it never touches the worktrees `keepWorktrees` counts. A failed
+   run's resume needs its folder (`reopenWorktree` refuses once it is gone). Its sub-runs start
+   from the default branch.
 3. From the start node `advance` follows the port a node left by to the next node that does work,
    counting loop visits on the way (`repeat` while the count is within `max`, then `exhausted`;
    the counters never reset) and recording the transitions. An unwired port ends the run, failed
@@ -1010,6 +1026,22 @@ checks the signal before the worktree, between workflow steps and before the com
 pushed after a cancel; the worktree is kept or removed as after any job and the task or run, and its running step, end
 `cancelled` with `error` `cancelled by <account>` (or `cancelled` without accounts). A job that has
 finished is `409 task.notCancellable` or `run.notCancellable`.
+
+## What agents leave behind
+
+Every process `stream()` (`src/proc.ts`) starts, an agent, a workflow check or an automation's
+condition, gets `OLIMP_JOB=<OLIMP's pid>-<random>` and a `TMPDIR` (also `TMP`, `TEMP`) of its own
+in `OLIMP_HOME/tmp`, on disk: `/tmp` may be a tmpfs, whose files hold the memory of the cgroup that
+wrote them. Its children inherit both, also those that leave its process group: Claude's Bash tool
+starts each command in a session of its own, so a `next dev` or `tsc` it started outlived the
+group's kill. When the process ends, however it ends, every process of the user whose
+`/proc/<pid>/environ` holds its tag gets SIGTERM, then SIGKILL after 5 seconds, and its `TMPDIR` is
+removed. At startup OLIMP empties `OLIMP_HOME/tmp` and stops the tagged processes whose OLIMP's pid
+is no longer running, so a second OLIMP of the same user (`pnpm dev` beside the service) keeps its
+own. Without `/proc` (macOS) nothing is found. An agent with no output for
+`OLIMP_IDLE_TIMEOUT_MIN` (30) is stopped like one that timed out. `run()`, OLIMP's own git and gh,
+runs in a process group of its own with `GIT_TERMINAL_PROMPT=0` and a limit (10 minutes unless the
+caller gives one) that kills the group, the credential helper too.
 
 ## Task threads
 
@@ -1295,8 +1327,10 @@ project's agents and commands, beside the routes of its issues, integrations and
   hand); settings saved with the older `setupCommands` read back as setup scripts; `defaultSkill`, made canonical when saved, which the composer preselects;
   `teamSkills: false`, which leaves the skill sources out of `GET /api/skills?repo=`; `draftPr`,
   which adds `--draft` to `gh pr create`; `prLabels` and `typeLabel`, added after the pull
-  request opens with `gh pr edit --add-label` (best effort: a failure is logged and the pull
-  request stays); `autoMergeLabel` (admin only), read by the poll every two minutes. A prompt goes to most agents as one argument, which
+  request opens through the REST API (`POST repos/{owner}/{repo}/issues/{number}/labels`; never
+  `gh pr edit`, which on older gh, such as 2.46, asks GraphQL for classic project cards and fails), best
+  effort: a failure is noted in the task's log or the `github.draft-pr` step's log and the pull
+  request stays; `autoMergeLabel` (admin only), read by the poll every two minutes. A prompt goes to most agents as one argument, which
   Linux caps at 128 KiB: a longer one goes to Claude (`-p` without it) and Codex (`exec -`) on
   stdin and fails any other agent's step by name before the spawn, which would only say `E2BIG`;
   the system prompts may be 100,000 characters each (on MySQL the `settings` value is
@@ -1335,6 +1369,14 @@ project's agents and commands, beside the routes of its issues, integrations and
   other job that needs the branch, that worktree is removed first. Removing one keeps its branch; `POST
   …/worktrees/reclaim` removes the finished ones beyond `keepWorktrees` at once. The list carries
   each worktree's size from `du`.
+- **Kept outputs** (`src/outputs.ts`): `retireTree` first copies the worktree's `.olimp-out/` to
+  `OLIMP_HOME/outputs/<repo>/<folder>/.olimp-out/` (`<folder>` the worktree's name, the thread's
+  first task or run); a job in the project's folder copies there what it changed in `.olimp-out/`
+  since it began, when it ends. Only regular files by their real path, each up to
+  `FOLDER_FILE_MAX` and `OUTPUTS_MAX` in one copy; a later copy replaces a file of the same path. The
+  folder route (`src/api/folder.ts`) and a run's question image read a file from the worktree
+  first and from the copy after (in the project's shared folder the copy first, for `.olimp-out/`);
+  with the live folder gone the list is the copy's (`archived: true`). Tasks and runs are never deleted, so nothing removes a copy.
 
 ## Version and update
 

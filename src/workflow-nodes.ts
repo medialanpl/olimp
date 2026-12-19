@@ -289,12 +289,30 @@ export async function updatePr(
         const error = await gh(site.cfg, ["pr", "ready", String(number), ...repo]);
         if (error) return failed(error);
     }
-    const edits = [
-        ...(change.addLabels?.length ? ["--add-label", change.addLabels.join(",")] : []),
-        ...(change.reviewers?.length ? ["--add-reviewer", change.reviewers.join(",")] : []),
-    ];
-    if (edits.length) {
-        const error = await gh(site.cfg, ["pr", "edit", String(number), ...repo, ...edits]);
+    // Through the REST API, never `gh pr edit` (see `labelPr`).
+    const api = (path: string, fields: string[]) =>
+        gh(site.cfg, [
+            "api",
+            "--method",
+            "POST",
+            `repos/${site.repo.github}/${path}`,
+            ...fields.flatMap((f) => ["-f", f]),
+        ]);
+    if (change.addLabels?.length) {
+        const error = await api(
+            `issues/${number}/labels`,
+            change.addLabels.map((l) => `labels[]=${l}`),
+        );
+        if (error) return failed(error);
+    }
+    if (change.reviewers?.length) {
+        // A team is named as `org/team`, as `gh pr edit --add-reviewer` takes it.
+        const error = await api(
+            `pulls/${number}/requested_reviewers`,
+            change.reviewers.map((r) =>
+                r.includes("/") ? `team_reviewers[]=${r.split("/").at(-1)}` : `reviewers[]=${r}`,
+            ),
+        );
         if (error) return failed(error);
     }
     return { port: "done", log: `updated pull request #${number}` };

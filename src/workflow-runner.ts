@@ -251,18 +251,25 @@ async function pullRequestNode(walk: Walk, node: NodeOf<"github.draft-pr">): Pro
             checkOwned: walk.site.checkOwned,
         },
     );
+    let unlabelled = "";
     if (prUrl && prUrl !== existing) {
         await store.updateRun(wr.id, { prUrl });
-        await labelPr(walk.cfg, w.repo, prUrl, w.repo.settings.prLabels);
+        try {
+            await labelPr(walk.cfg, w.repo, prUrl, w.repo.settings.prLabels);
+        } catch (error) {
+            unlabelled = `\nthe pull request's labels were not added: ${message(error)}`;
+        }
     }
     return {
         port: "created",
-        log: existing
-            ? `pull request already open: ${existing}`
-            : (prUrl ??
-              (w.repo.github
-                  ? "no changes, no pull request"
-                  : "committed on the branch: a local project has no pull request")),
+        log:
+            (existing
+                ? `pull request already open: ${existing}`
+                : (prUrl ??
+                  (w.repo.github
+                      ? "no changes, no pull request"
+                      : "committed on the branch: a local project has no pull request"))) +
+            unlabelled,
         outputs: { url: prUrl ?? "", number: prNumber(prUrl) ?? "" },
     };
 }
@@ -559,6 +566,9 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
     const job = await claim(store, "run", wr.id, scratch ? null : (wr.branch ?? branchOf(folder)));
     if (!job) return;
     const state = wr.state ?? newState();
+    // What the run leaves in a shared project folder's .olimp-out/ is what changed after this: a
+    // run that waited began before.
+    const started = state.wait ? Date.parse(wr.createdAt) : Date.now();
     const steps = [...wr.steps];
     let w: Worktree | null = null;
     let waiting = false;
@@ -570,7 +580,7 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
         if (resumed) w = await reopenWorktree(store, cfg, wr);
         else if (state.resumeAt) {
             w = await reopenWorktree(store, cfg, wr, true);
-            await setUp(w);
+            await setUp(store, cfg, w);
         } else if (scratch) w = await openScratch(store, cfg, wr.repo, folder);
         else {
             // A sub-workflow of another repository, or of a scratch run, which has no branch,
@@ -588,7 +598,7 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
                 parent ? (parent.branch ?? branchOf(parent.id)) : null,
                 Boolean(parent) || wr.thread !== null,
             );
-            await setUp(w);
+            await setUp(store, cfg, w);
         }
         // The thread's worktree is this run's now; parked, nothing reclaims it meanwhile.
         parked.add(folder);
@@ -725,7 +735,7 @@ export async function runWorkflow(store: Store, cfg: Config, wr: WorkflowRun): P
                     { tree: w.tree, git: w.commits, checkOwned: state.checkOwned ?? {} },
                     `olimp: ${wr.name}, end of run`,
                 ).catch((error) => console.error(`run ${wr.id}: autosave ${error}`));
-            await releaseWorktree(store, w);
+            await releaseWorktree(store, cfg, w, { folder, since: started });
         }
         job.done();
         if (!waiting) {
@@ -836,7 +846,10 @@ export async function cancelWaitingRun(
     for (const child of run.state?.wait?.children ?? []) await cancelJob(store, cfg, child, reason);
     parked.delete(runFolder(run));
     try {
-        await releaseWorktree(store, await reopenWorktree(store, cfg, run));
+        await releaseWorktree(store, cfg, await reopenWorktree(store, cfg, run), {
+            folder: runFolder(run),
+            since: Date.parse(run.createdAt),
+        });
     } catch (error) {
         console.error(`worktree of run ${run.id}: ${message(error)}`);
     }

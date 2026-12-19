@@ -251,7 +251,13 @@ test("a job's folder lists its files, also ones git ignores, and serves them san
     const id = task.json.id as string;
     // Before its worktree is made there is nothing to list or read.
     const before = await call("GET", `/api/tasks/${id}/folder`);
-    assert.deepEqual(before.json, { task: id, present: false, files: [], truncated: false });
+    assert.deepEqual(before.json, {
+        task: id,
+        present: false,
+        archived: false,
+        files: [],
+        truncated: false,
+    });
     const gone = await call("GET", `/api/tasks/${id}/folder/report.md`);
     assert.deepEqual([gone.status, gone.json.code], [404, "folder.gone"]);
 

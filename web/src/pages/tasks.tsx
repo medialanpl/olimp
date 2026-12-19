@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import type { CellData, Column } from "@tanstack/react-table";
 import {
     ArchiveIcon,
@@ -54,6 +55,7 @@ import { freshInput, InputTokens } from "@/components/usage";
 import { useFormat } from "@/lib/format";
 import { NEW_TASK } from "@/lib/nav";
 import {
+    keys,
     useArchive,
     useMarkRead,
     usePin,
@@ -452,6 +454,8 @@ export function TasksPage() {
     const archive = useArchive();
     const [confirm, setConfirm] = useState(false);
     const [archiving, setArchiving] = useState(false);
+    const [reading, setReading] = useState(false);
+    const client = useQueryClient();
     const [filtersOpen, setFiltersOpen] = useState(false);
     const { isMobile } = useSidebar();
 
@@ -553,6 +557,31 @@ export function TasksPage() {
         setArchiving(false);
         setConfirm(false);
     };
+    const unreadRows = rows.filter((row) => row.unread);
+    const readAll = async () => {
+        setReading(true);
+        await Promise.allSettled(
+            unreadRows.map((row) =>
+                markRead.mutateAsync({ kind: row.run ? "run" : "task", id: row.last, read: true }),
+            ),
+        );
+        // Each answer carries the reads as of its own write; refetch for the final set.
+        await client.invalidateQueries({ queryKey: keys.reads });
+        setReading(false);
+    };
+    const readAllButton = (compact: boolean) =>
+        unreadRows.length > 0 && (
+            <Button
+                variant={compact ? "outline" : "ghost"}
+                size={compact ? "icon" : "default"}
+                title={compact ? t("tasks.markAllRead") : undefined}
+                disabled={reading}
+                onClick={() => void readAll()}
+            >
+                {reading ? <Spinner /> : <MailOpenIcon />}
+                <span className={cn(compact && "sr-only")}>{t("tasks.markAllRead")}</span>
+            </Button>
+        );
     const archiveButton = (compact: boolean) =>
         !archived &&
         archivable.length > 0 && (
@@ -599,7 +628,14 @@ export function TasksPage() {
                     </span>
                 }
                 // New task lives in the sidebar; below lg the toolbar carries the archiving.
-                actions={!isMobile && archiveButton(false)}
+                actions={
+                    !isMobile && (
+                        <>
+                            {readAllButton(false)}
+                            {archiveButton(false)}
+                        </>
+                    )
+                }
             />
             {tasks.isPending || runs.isPending ? (
                 <Loading>
@@ -806,6 +842,7 @@ export function TasksPage() {
                                     </DropdownMenuContent>
                                 </DropdownMenu>
                             </div>
+                            {isMobile && readAllButton(true)}
                             {isMobile && archiveButton(true)}
                         </>
                     }

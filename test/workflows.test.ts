@@ -395,6 +395,7 @@ test("a scratch workflow keeps its workspace and refuses the nodes that need the
         { id: "push", type: "git.push" },
         { id: "pr", type: "github.draft-pr" },
         { id: "say", type: "github.issue-comment", body: "hi" },
+        { id: "child", type: "dispatch", prompt: "Do it" },
     ])
         fails(
             { ...chain(step("a", "A"), node), workspace: "scratch" },
@@ -404,6 +405,45 @@ test("a scratch workflow keeps its workspace and refuses the nodes that need the
                 type: node.type,
             },
         );
+    // A fork's branches are code tasks with worktrees and branches of their own.
+    const fork = {
+        nodes: [
+            { id: "start", type: "start" },
+            { id: "split", type: "fork", branches: 2 },
+            { id: "a", type: "agent", prompt: "A" },
+            { id: "b", type: "agent", prompt: "B" },
+            { id: "meet", type: "join" },
+        ],
+        edges: [
+            { from: "start.next", to: "split" },
+            { from: "split.1", to: "a" },
+            { from: "split.2", to: "b" },
+            { from: "a.done", to: "meet" },
+            { from: "b.done", to: "meet" },
+        ],
+    };
+    parseDefinition(fork);
+    fails({ ...fork, workspace: "scratch" }, "workflow.scratchRepoNode", {
+        node: "split",
+        type: "fork",
+    });
+    // An if on the changes always sees none there; one on an output or the branch is fine.
+    for (const condition of [
+        { kind: "diff-files", op: ">", value: 0 },
+        { kind: "diff-lines", op: ">", value: 10 },
+        { kind: "paths-changed", glob: "src/**" },
+    ])
+        fails(
+            {
+                ...chain(step("a", "A"), { id: "changed", type: "if", condition }),
+                workspace: "scratch",
+            },
+            "workflow.scratchChanges",
+            { node: "changed" },
+        );
+    const onOutput = { kind: "output", ref: "a.verdict", op: "equals", value: "ok" };
+    const decide = chain(step("a", "A"), { id: "ok", type: "if", condition: onOutput });
+    assert.equal(parseDefinition({ ...decide, workspace: "scratch" }).workspace, "scratch");
     // A sub-workflow follows its own setting, so a scratch workflow may call a code one.
     const parent = chain(step("a", "A"), { id: "sub", type: "workflow", workflow: "0123456789ab" });
     assert.equal(parseDefinition({ ...parent, workspace: "scratch" }).workspace, "scratch");

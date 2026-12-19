@@ -71,6 +71,9 @@ interface AgentStep {
     resume?: string | null;
     tools?: string[];
     commands?: string[];
+    // OLIMP's own requests about what it does with the change (its pull request's type and
+    // title), after the request itself, so an issue's quoted text never holds them.
+    notes?: string;
 }
 
 interface AgentResult {
@@ -185,6 +188,7 @@ const prompt = (
         ? REVIEW_REQUEST
         : "Make the change in this repository. Do not commit, push or open a pull request: OLIMP does that." +
           commandsRequest(commands) +
+          (step.notes ?? "") +
           ANSWER_NOTE);
 
 const cut = (text: string, max: number) =>
@@ -426,6 +430,7 @@ export async function runAgent(
             agent = await stream(runner.bin, call.args, {
                 cwd: tree,
                 timeoutMs: cfg.taskTimeoutMs,
+                idleMs: cfg.idleTimeoutMs,
                 signal,
                 env: agentVars,
                 input: call.input,
@@ -469,14 +474,16 @@ export async function runAgent(
                 ? String(signal.reason ?? "cancelled")
                 : agent.stopped === "timeout"
                   ? `agent timed out after ${Math.round(cfg.taskTimeoutMs / 60_000)} min`
-                  : ok
-                    ? null
-                    : (accountFailure(cliErrors(reader, agent)) ??
-                      (reader.failed
-                          ? "the agent reported a failure"
-                          : !answered
-                            ? `agent ended (code ${agent.code}) before it answered`
-                            : `agent exited with code ${agent.code}`));
+                  : agent.stopped === "idle"
+                    ? `agent stopped after ${Math.round(cfg.idleTimeoutMs / 60_000)} min without output`
+                    : ok
+                      ? null
+                      : (accountFailure(cliErrors(reader, agent)) ??
+                        (reader.failed
+                            ? "the agent reported a failure"
+                            : !answered
+                              ? `agent ended (code ${agent.code}) before it answered`
+                              : `agent exited with code ${agent.code}`));
         if (error) events.write({ type: "error", summary: error });
         return {
             ok,

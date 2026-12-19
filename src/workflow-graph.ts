@@ -273,9 +273,18 @@ export interface Definition {
 export const isScratch = (def: Pick<Definition, "workspace"> | null | undefined) =>
     def?.workspace === "scratch";
 
-// Nodes that need the repository's checkout and branch, which a scratch run has not.
+// Nodes that need the repository's checkout and branch, which a scratch run has not: git and
+// GitHub steps, and a fork's or a dispatch node's subtasks, which are code tasks with a worktree,
+// a branch and a push of their own.
 export const needsRepository = (node: Pick<GraphNode, "type">) =>
-    node.type.startsWith("git.") || node.type.startsWith("github.");
+    node.type.startsWith("git.") ||
+    node.type.startsWith("github.") ||
+    node.type === "fork" ||
+    node.type === "dispatch";
+
+// An `if` on the changes reads git's diff; in a scratch folder it would always see none.
+const readsChanges = (node: GraphNode) =>
+    node.type === "if" && node.condition.kind !== "output" && node.condition.kind !== "branch";
 
 export const edgeKey = (node: string, port: string) => `${node}.${port}`;
 
@@ -612,6 +621,11 @@ export function graphIssues(def: Definition): Issue[] {
             ? def.nodes
                   .filter(needsRepository)
                   .map((node) => problem("scratchRepoNode", { node: node.id, type: node.type }))
+            : []),
+        ...(isScratch(def)
+            ? def.nodes
+                  .filter(readsChanges)
+                  .map((node) => problem("scratchChanges", { node: node.id }))
             : []),
     ];
 }

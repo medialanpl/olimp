@@ -72,7 +72,7 @@
     },
     "folder": {
         "outsideRoot": "path: oczekiwano folderu wewnątrz {root}.",
-        "gone": "Folderu {job} już nie ma: jego pliki są widoczne tylko, dopóki istnieje.",
+        "gone": "Folderu {job} już nie ma i nie zostawił w .olimp-out/ nic do zachowania.",
         "fileNotFound": "W folderze {job} nie ma pliku {path} do {max} MB."
     },
     "task": {
@@ -174,6 +174,7 @@
         "unreachable": "Węzła {node} nie da się osiągnąć ze startu.",
         "nothingToRun": "Nic osiągalnego ze startu nie wykonuje pracy: dodaj agenta, sprawdzenie albo inny krok.",
         "scratchRepoNode": "Węzeł {node} ({type}) potrzebuje repozytorium, a ten workflow pracuje w folderze roboczym: usuń węzeł albo wyłącz folder roboczy.",
+        "scratchChanges": "Węzeł {node} czyta zmiany, a folder roboczy ich nie ma: użyj warunku na wyjściu albo gałęzi, albo wyłącz folder roboczy.",
         "notFound": "Workflow {workflow} nie istnieje.",
         "inUse": "Workflow {workflow} jest używany przez automatyzacje {automations}: najpierw je zmień albo usuń."
     },
@@ -541,6 +542,7 @@
             "archivedEmpty": "Zarchiwizowane zadania trafiają tutaj i można je przywrócić.",
             "search": "Szukaj zadań…",
             "archiveFinished": "Archiwizuj zakończone",
+            "markAllRead": "Oznacz wszystkie jako przeczytane",
             "archiveFinishedConfirm": "Archiwizuj zakończone: {count}",
             "kind": "Rodzaj zadań",
             "regular": "Zwykłe",
@@ -583,6 +585,7 @@
             "archive": "Archiwizuj",
             "restore": "Przywróć",
             "archived": "Zarchiwizowane",
+            "markRead": "Oznacz jako przeczytane",
             "markUnread": "Oznacz jako nieprzeczytane",
             "confirmCancel": "Potwierdź anulowanie",
             "more": "Więcej",
@@ -976,7 +979,7 @@
             "descriptionLabel": "Opis",
             "descriptionPlaceholder": "Co robi i kiedy go użyć",
             "scratch": "Folder roboczy zamiast worktree",
-            "scratchHint": "Dla workflow, który nie rusza kodu: każdy przebieg pracuje w pustym folderze trzymanym przez {days} dni, bez gałęzi, commitów i worktree, więc zachowane worktree projektu zostają. Kroki git i GitHub są niedozwolone.",
+            "scratchHint": "Dla workflow, który nie rusza kodu: każdy przebieg pracuje w pustym folderze trzymanym przez {days} dni, bez gałęzi, commitów i worktree, więc zachowane worktree projektu zostają. Kroki git, GitHub, fork i dispatch oraz warunek if na zmianach są niedozwolone.",
             "copy": "Kopiuj",
             "copied": "Skopiowano",
             "importLabel": "Importuj YAML albo JSON",
@@ -1019,7 +1022,8 @@
                 "cycle": "Węzeł {node} leży na cyklu, którego nie ogranicza żaden węzeł pętli, więc run mógłby się nie skończyć.",
                 "unreachable": "Węzła {node} nie da się osiągnąć ze startu.",
                 "nothingToRun": "Nic osiągalnego ze startu nie wykonuje pracy: dodaj agenta, sprawdzenie albo inny krok.",
-                "scratchRepoNode": "Węzeł {node} ({type}) potrzebuje repozytorium, a ten workflow pracuje w folderze roboczym: usuń węzeł albo wyłącz folder roboczy."
+                "scratchRepoNode": "Węzeł {node} ({type}) potrzebuje repozytorium, a ten workflow pracuje w folderze roboczym: usuń węzeł albo wyłącz folder roboczy.",
+                "scratchChanges": "Węzeł {node} czyta zmiany, a folder roboczy ich nie ma: użyj warunku na wyjściu albo gałęzi, albo wyłącz folder roboczy."
             },
             "template": {
                 "quick-task": {
@@ -1295,14 +1299,14 @@
             "noGitBranches": "To nie jest repozytorium git: brak gałęzi.",
             "commandsCount": "{count, plural, one {# polecenie} few {# polecenia} many {# poleceń} other {# polecenia}}",
             "secretsTitle": "Sekrety projektu",
-            "secretsHint": "Wartości odwołań {reference} w integracjach tego projektu, przechowywane zaszyfrowane. Sekret wygrywa ze zmienną środowiska OLIMP o tej samej nazwie i trafia do agenta tylko przez integrację, która się do niego odwołuje.",
+            "secretsHint": "Wartości odwołań {reference} w integracjach tego projektu, przechowywane zaszyfrowane. Sekret wygrywa ze zmienną środowiska OLIMP o tej samej nazwie i trafia do agenta tylko przez integrację, która się do niego odwołuje. Skrypty worktree dostają każdy sekret jako zmienną, a jego wartość jest maskowana w tym, co wypiszą przy błędzie.",
             "noSecretsTitle": "Brak sekretów",
             "noSecrets": "Dodaj sekret poniżej, a potem odwołaj się do niego w integracji.",
             "updated": "Zmieniony {when}",
             "deleteSecret": "Usuń {name}",
             "confirmDeleteSecret": "Usunąć sekret {name}? Integracje, które się do niego odwołują, przestaną działać, aż ustawisz go ponownie.",
             "addSecretTitle": "Ustaw sekret",
-            "addSecretHint": "Wartość jest szyfrowana przy zapisie i nigdy nie jest pokazywana ponownie; zapis istniejącej nazwy zastępuje jej wartość.",
+            "addSecretHint": "Wartość jest szyfrowana przy zapisie i nigdy nie jest pokazywana ponownie; zapis istniejącej nazwy zastępuje jej wartość. Może mieć wiele linii, np. cały plik .env.",
             "secretName": "Nazwa",
             "secretValue": "Wartość",
             "secretUse": "Integracja odwołuje się do niego jako {reference}.",
@@ -1466,7 +1470,7 @@
                 "hint": "Bash uruchamiany wokół worktree każdego zadania: przygotowuje je przed startem agenta i sprząta, zanim zniknie.",
                 "consent": "Te skrypty należą tylko do tego projektu. Zapisując je, pozwalasz OLIMP-owi uruchamiać je jako jego użytkownik systemowy, z jego uprawnieniami na tej maszynie; edytować je może tylko admin.",
                 "runtime": "Biegną jeden po drugim w folderze worktree, w Bashu bez terminala (Bash musi być zainstalowany). Wynikiem skryptu jest jego kod wyjścia; dodaj na początku set -e, żeby przerwać na pierwszym nieudanym poleceniu. Zapis sprawdza składnię każdego skryptu Bashem. Bez limitu skrypt dostaje 30 minut.",
-                "environment": "Dane worktree przychodzą jako zmienne środowiskowe; cytuj je jak w każdym skrypcie Bash, np. cd \"$OLIMP_WORKTREE_PATH\". Własnych zmiennych OLIMP-a skrypt nie dostaje.",
+                "environment": "Dane worktree przychodzą jako zmienne środowiskowe; cytuj je jak w każdym skrypcie Bash, np. cd \"$OLIMP_WORKTREE_PATH\". Własnych zmiennych OLIMP-a skrypt nie dostaje. Sekrety projektu przychodzą pod swoimi nazwami, np. \"$APP_ENV_LOCAL\", a ich wartości są maskowane jako *** w wyjściu skryptu, który zawiódł.",
                 "afterCreate": {
                     "title": "Gdy powstaje worktree",
                     "hint": "Uruchamiane po utworzeniu worktree, zanim ruszy agent, także gdy trzymane worktree powstaje od nowa dla kontynuacji. Nieudany skrypt kończy zadanie błędem z jego wyjściem.",
@@ -2527,7 +2531,9 @@
             "emptyTitle": "Na razie brak plików",
             "empty": "Tu pojawi się to, co agent zostawi w swoim folderze, także pliki pomijane przez gita.",
             "goneTitle": "Folderu już nie ma",
-            "gone": "Pliki są widoczne, dopóki istnieje folder roboczy, a ten został usunięty po zakończeniu pracy. To, co zatwierdzono, jest w zakładce Zmiany.",
+            "gone": "Folder roboczy został usunięty po zakończeniu pracy, a w .olimp-out/, którego pliki OLIMP zachowuje, nic nie zostało. To, co zatwierdzono, jest w zakładce Zmiany.",
+            "archived": "Folder roboczy został usunięty po zakończeniu pracy. To pliki, które agent zostawił w .olimp-out/ i które OLIMP zachowuje.",
+            "missingFile": "Plik nie jest już dostępny",
             "truncated": "W folderze jest więcej plików, niż pokazuje lista.",
             "download": "Pobierz",
             "openTab": "Otwórz w nowej karcie",
