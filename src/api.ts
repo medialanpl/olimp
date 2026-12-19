@@ -6,6 +6,7 @@ import { dispatchRoute } from "./api/dispatch.ts";
 import { folderRoute } from "./api/folder.ts";
 import { githubRoute } from "./api/github.ts";
 import { integrationsRoute } from "./api/integrations.ts";
+import { managerAgentRoute, managersRoute } from "./api/managers.ts";
 import { memoryRoute, stepMemoryRoute } from "./api/memory.ts";
 import { nowRoute } from "./api/now.ts";
 import { previewRoute } from "./api/preview.ts";
@@ -88,6 +89,7 @@ async function route(
         (await projectSettingsRoute(store, cfg, req, path, actor, home)) ??
         (await integrationsRoute(store, req, path)) ??
         (await nowRoute(store, req, path, actor)) ??
+        (await managersRoute(store, cfg, req, url, actor)) ??
         (await memoryRoute(store, cfg, req, url, actor)) ??
         (await skillsRoute(store, cfg, req, url, home)) ??
         (await tasksRoute(store, cfg, req, url, actor, home)) ??
@@ -159,18 +161,21 @@ export function createApi(store: Store, cfg: Config, bus: EventBus = new EventBu
                     if (path === "/") throw new HttpError(404, "panel.notBuilt");
                 } else if (await servePanel(cfg.webDir, path, res)) return;
             }
-            // A dispatched task's agent and an agent step's memory tools sign their calls with
-            // their own token, never an account's.
+            // A dispatched task's agent, an agent step's memory tools and a manager's agent sign
+            // their calls with their own token, never an account's.
             const dispatching = path === "/api/dispatch/subtasks";
             const stepping = req.headers["x-olimp-step"] !== undefined;
+            const managing = req.headers["x-olimp-manager"] !== undefined;
             const signIn =
-                !dispatching && !stepping && (accounts || path === "/api/auth/login")
+                !dispatching && !stepping && !managing && (accounts || path === "/api/auth/login")
                     ? await authRoute(store, cfg, req, path, locale)
                     : undefined;
             if (dispatching) {
                 [status, payload] = await dispatchRoute(store, req);
             } else if (stepping) {
                 [status, payload] = await stepMemoryRoute(store, cfg, req);
+            } else if (managing) {
+                [status, payload] = await managerAgentRoute(store, cfg, req);
             } else if (signIn) {
                 status = signIn.status;
                 payload = signIn.payload;

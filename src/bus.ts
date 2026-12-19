@@ -1,4 +1,14 @@
-import type { AgentEvent, JobKind, Reference, RunSummary, Store, Task } from "./store.ts";
+import type {
+    AgentEvent,
+    JobKind,
+    Manager,
+    ManagerCard,
+    ManagerQuestion,
+    Reference,
+    RunSummary,
+    Store,
+    Task,
+} from "./store.ts";
 
 export type BusEvent =
     | { type: "task"; task: Omit<Task, "log"> }
@@ -10,7 +20,19 @@ export type BusEvent =
     | { type: "terminal"; owner: string; id: string }
     // A project's Now page may have changed (GET /api/repos/:repo/now tells how); `user` when
     // only that account's view changed ("" is the installation without accounts).
-    | { type: "now"; repo: string; user?: string };
+    | { type: "now"; repo: string; user?: string }
+    // A manager's chat, cards, questions or turn changed (`what`), for its owner ("" without
+    // accounts) to read again through the API; it carries no content, since every stream gets it.
+    | { type: "manager"; id: string; user: string; what: ManagerChange };
+
+export type ManagerChange =
+    | "manager"
+    | "deleted"
+    | "turn"
+    | "messages"
+    | "cards"
+    | "questions"
+    | "tasks";
 
 type Listener = (event: BusEvent) => void;
 
@@ -70,6 +92,10 @@ export function publishing(store: Store, bus: EventBus): Store {
         const found = kind === "task" ? await store.task(id) : await store.run(id);
         if (found) bus.publish({ type: "now", repo: found.repo, user });
     };
+    const manager = async (id: string, what: ManagerChange) => {
+        const found = await store.manager(id);
+        if (found) bus.publish({ type: "manager", id, user: found.author ?? "", what });
+    };
     const job = (kind: JobKind, id: string) => (kind === "task" ? task(id) : run(id));
     const created = (result: unknown) => {
         if (!result || typeof result !== "object") return;
@@ -96,6 +122,30 @@ export function publishing(store: Store, bus: EventBus): Store {
         markRead: ([user, kind, id]) => reader(user as string, kind as JobKind, id as string),
         markNow: ([user, repo]) =>
             bus.publish({ type: "now", repo: repo as string, user: user as string }),
+        createManager: (_, result) => manager((result as Manager).id, "manager"),
+        updateManager: ([id]) => manager(id as string, "manager"),
+        deleteManager: ([id], result) => {
+            const deleted = result as Manager | undefined;
+            if (deleted)
+                bus.publish({
+                    type: "manager",
+                    id: id as string,
+                    user: deleted.author ?? "",
+                    what: "deleted",
+                });
+        },
+        setManagerTurn: ([id]) => manager(id as string, "turn"),
+        addManagerMessage: ([id]) => manager(id as string, "messages"),
+        takeManagerMessages: ([id]) => manager(id as string, "messages"),
+        proposeManagerCard: ([id]) => manager(id as string, "cards"),
+        moveManagerCard: (_, result) => result && manager((result as ManagerCard).manager, "cards"),
+        addManagerQuestion: ([id]) => manager(id as string, "questions"),
+        answerManagerQuestion: async ([question], done) => {
+            const found = done ? await store.managerQuestion(question as string) : undefined;
+            if (found) await manager((found as ManagerQuestion).manager, "questions");
+        },
+        trackManagerTask: ([id]) => manager(id as string, "tasks"),
+        untrackManagerTask: ([id], done) => done && manager(id as string, "tasks"),
         unmarkNow: ([user, repo], done) => {
             if (done) bus.publish({ type: "now", repo: repo as string, user: user as string });
         },

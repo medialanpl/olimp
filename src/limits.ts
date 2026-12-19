@@ -115,3 +115,23 @@ export const WEBHOOKS_MAX = 20;
 export const WEBHOOK_URL_MAX = 2000;
 // An agent's config file as the panel edits it.
 export const AGENT_CONFIG_MAX = 200_000;
+
+// Managers: what a person sets, and what the manager's own tools send.
+export const MANAGER_GOAL_MAX = 4000;
+export const MANAGER_INSTRUCTIONS_MAX = 20_000;
+export const MANAGER_PROJECTS_MAX = 20;
+export const MANAGER_CADENCE_MIN = 5;
+export const MANAGER_CADENCE_MAX = 24 * 60;
+export const MANAGER_CADENCE_DEFAULT = 15;
+export const MANAGER_CHARACTER = /^[a-z][a-z0-9-]{0,31}$/;
+export const MANAGER_MESSAGE_MAX = 20_000;
+export const MANAGER_REASON_MAX = 2000;
+export const MANAGER_QUESTION_MAX = 1000;
+export const MANAGER_OPTION_MAX = 80;
+export const MANAGER_OPTION_NOTE_MAX = 300;
+export const MANAGER_OPTIONS_MIN = 2;
+export const MANAGER_OPTIONS_MAX = 6;
+export const MANAGER_MESSAGES_PAGE = 50;
+export const MANAGER_MESSAGES_MAX = 200;
+// Tasks one turn of a manager may start or continue, so a text it read cannot fan out.
+export const MANAGER_TURN_TASKS_MAX = 5;

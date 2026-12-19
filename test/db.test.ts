@@ -19,7 +19,7 @@ after(() => rmSync(root, { recursive: true, force: true }));
 let n = 0;
 const home = () => join(root, `home-${n++}`);
 const stdio: ServerSpec = { kind: "stdio", command: "mcp", args: [], env: {} };
-const ALL_MIGRATIONS = Array.from({ length: 30 }, (_, i) => i + 1);
+const ALL_MIGRATIONS = Array.from({ length: 32 }, (_, i) => i + 1);
 
 test("the database is SQLite in OLIMP_HOME", async () => {
     const h = home();
@@ -314,7 +314,7 @@ test("a new database is migrated once, a restart changes nothing", async () => {
     await store.addNotes("acme/demo", ["kept"], { task: null, run: null, node: null });
     await store.close();
     const before = schemaOf(dir);
-    assert.equal(before.schema.filter((row) => row.type === "table").length, 22);
+    assert.equal(before.schema.filter((row) => row.type === "table").length, 27);
     const again = await Store.open(dir);
     assert.deepEqual(await again.migrations(), ALL_MIGRATIONS);
     assert.deepEqual(

@@ -200,6 +200,8 @@ function apply(
         applyRef(client, event.reference);
     } else if (event.type === "now") {
         if (event.user === undefined || event.user === viewer) rereadNow(client, event.repo);
+    } else if (event.type === "manager") {
+        // The panel has no manager pages yet; they read these when they come.
     } else {
         applyActivity(client, event.event);
         const { task, run } = event.event;
