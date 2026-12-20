@@ -189,7 +189,6 @@
     },
     "manager": {
         "invalidProjects": "projects: oczekiwano najwyżej {max} projektów, każdego raz, z repo i dostępem write albo read.",
-        "invalidCadence": "cadence: oczekiwano pełnych minut od {min} do {max}.",
         "invalidCharacter": "character: oczekiwano id postaci, np. zeus.",
         "agentUnsupported": "Manager nie może działać na {agent}: tylko {agents} da się ograniczyć do narzędzi OLIMP-a i wznawiać jego sesję.",
         "invalidPage": "Oczekiwano before jako numeru wiadomości i limit najwyżej {max} wiadomości.",
@@ -198,7 +197,7 @@
         "cardDecided": "O tej karcie już zdecydowano (ma stan {status}).",
         "invalidAnswer": "answer: oczekiwano jednej z opcji: {options}.",
         "questionAnswered": "To pytanie ma już odpowiedź.",
-        "toolForbidden": "Manager nie może tego zrobić: czyta swoje projekty, zaczyna i kontynuuje zadania, porządkuje cele swojej przestrzeni, proponuje karty i zadaje pytania.",
+        "toolForbidden": "Manager nie może tego zrobić: czyta swoje projekty, zaczyna, kontynuuje i anuluje zadania, porządkuje cele swojej przestrzeni, proponuje karty i zadaje pytania.",
         "invalidToken": "Token managera jest nieprawidłowy albo jego tura się skończyła.",
         "projectForbidden": "Manager nie ma do tego dostępu w projekcie {repo}.",
         "invalidOptions": "options: oczekiwano od {min} do {max} opcji o różnych etykietach.",
@@ -216,9 +215,18 @@
         "turnGoalsLimit": "Jedna tura managera zakłada najwyżej {max} cele.",
         "taskNotFollowed": "Przestrzeń nie śledzi zadania {task}: najpierw zacznij je śledzić.",
         "taskThere": "Zadanie {task} już tam jest.",
-        "autonomyAsk": "Ta przestrzeń pyta, zanim zacznie pracę: w przeglądzie zapytaj osobę pytaniem, zamiast zaczynać lub kontynuować zadanie.",
         "mergesOff": "Ta przestrzeń nie proponuje scaleń: napisz w czacie, że pull request jest gotowy.",
-        "spaceResting": "Przestrzeń ma stan {state}: osoba ją wstrzymała lub zamknęła, więc niczego więcej nie zaczynaj, nie zmieniaj ani nie proponuj; do wznowienia możesz tylko czytać."
+        "spaceResting": "Przestrzeń ma stan {state}: osoba ją wstrzymała, więc niczego więcej nie zaczynaj, nie zmieniaj ani nie proponuj; do wznowienia możesz tylko czytać.",
+        "autonomyAsk": "Ta przestrzeń pyta, zanim zacznie pracę: w kontynuacji po zdarzeniu zapytaj osobę pytaniem, zamiast zaczynać lub kontynuować zadanie.",
+        "lookReadOnly": "Przegląd jest tylko do odczytu: zapytaj osobę pytaniem albo zapisz coś w pamięci, niczego nie zaczynaj, nie zmieniaj ani nie proponuj.",
+        "splitNeedsGoal": "Podział proponuje się tylko w czacie otwartego celu, dla jego ostatniej prośby albo zadania przypisanego do niego.",
+        "splitSameGoal": "Ta praca jest już w tym celu: wskaż inny cel albo tytuł nowego.",
+        "splitNothing": "W czacie tego celu nie ma prośby od osoby, którą można wydzielić.",
+        "goalNotEmpty": "Cel {goal} ma jeszcze zadania albo automatyzacje: zamiast go usuwać, połącz go z innym celem.",
+        "handoffCanWrite": "Ta przestrzeń może pisać w {repo}: zacznij zadanie tutaj, zamiast je przekazywać.",
+        "handoffNoWorkspace": "Żadna inna aktywna przestrzeń tej samej osoby nie może pisać w {repo}.",
+        "watchesLimit": "Przestrzeń obserwuje najwyżej {max} pull requestów: najpierw usuń którąś obserwację.",
+        "cancelOwnOnly": "Ta przestrzeń może anulować tylko zadania, które sama zaczęła: zadanie {task} do nich nie należy."
     },
     "space": {
         "notFound": "Przestrzeń robocza {space} nie istnieje.",
@@ -248,7 +256,9 @@
         "outsideSpace": "Projekt {repo} nie należy do tej przestrzeni roboczej.",
         "taskNotFiled": "Zadanie {task} nie jest przypisane do tego celu.",
         "automationNotLinked": "Automatyzacja {automation} nie służy temu celowi.",
-        "automationElsewhere": "Automatyzacja {automation} służy już celowi innej przestrzeni roboczej: najpierw odepnij ją tam."
+        "automationElsewhere": "Automatyzacja {automation} służy już celowi innej przestrzeni roboczej: najpierw odepnij ją tam.",
+        "invalidBrief": "{field}: oczekiwano najwyżej {max} linii, każdej jednej linii do {length} znaków.",
+        "invalidKind": "kind: oczekiwano once albo ongoing."
     },
     "say": {
         "question": "Gdzie ma trafić „{title}”?",
@@ -2872,7 +2882,8 @@
             },
             "turn": {
                 "chat": "Odpowiada",
-                "check": "Przegląda projekty"
+                "check": "Przegląda projekty",
+                "followup": "Reaguje na zmiany"
             },
             "access": {
                 "write": "Może zlecać zadania",
@@ -2888,11 +2899,6 @@
                 "hours": "{count} godz.",
                 "days": "{count} d"
             },
-            "cadence": {
-                "minutes": "Co {count} min",
-                "hours": "{count, plural, one {Co godzinę} other {Co # godz.}}",
-                "days": "{count, plural, one {Raz dziennie} other {Co # dni}}"
-            },
             "check": {
                 "running": "Właśnie przegląda",
                 "never": "Jeszcze nie",
@@ -2903,43 +2909,37 @@
             "goalState": {
                 "open": "Otwarty",
                 "paused": "Wstrzymany",
-                "done": "Osiągnięty",
-                "closed": "Zamknięty"
+                "done": "Osiągnięty"
             },
             "goalAction": {
                 "open": "Otwórz",
                 "paused": "Wstrzymaj",
                 "done": "Oznacz jako osiągnięty",
-                "closed": "Zamknij cel",
                 "resume": "Wznów",
                 "reopen": "Otwórz ponownie",
                 "more": "Inne stany"
             },
             "goalConfirm": {
                 "open": "{title} znów przyjmuje wiadomości i nową pracę.",
-                "paused": "{title} czeka, a jego automatyzacje się wyłączają.",
-                "done": "{title} jest osiągnięty: nie przyjmuje już wiadomości ani pracy, a jego automatyzacje się wyłączają. Trafia do zakończonych celów.",
-                "closed": "{title} zostaje porzucony: {count, plural, =0 {żadne zadanie uruchomione dla niego przez managera nie jest w toku} one {# zadanie uruchomione dla niego przez managera zostanie anulowane} few {# zadania uruchomione dla niego przez managera zostaną anulowane} many {# zadań uruchomionych dla niego przez managera zostanie anulowanych} other {# zadania uruchomione dla niego przez managera zostaną anulowane}}, automatyzacje się wyłączają, a cel trafia do zakończonych.",
+                "paused": "{title} czeka, a jego automatyzacje się wyłączają; zadania trwają dalej.",
+                "done": "{title} jest osiągnięty: nie przyjmuje już wiadomości, jego automatyzacje się wyłączają, a zadania trwają dalej. Trafia do zakończonych celów.",
                 "resumeAutomations": "{count, plural, one {Włącz z powrotem jego automatyzację} other {Włącz z powrotem jego automatyzacje (#)}}"
             },
             "goalClosed": {
                 "open": "Cel jest otwarty.",
                 "paused": "Cel jest wstrzymany: wznów go, żeby do niego pisać.",
-                "done": "Cel jest osiągnięty: jego czat zostaje do wglądu. Otwórz go ponownie, żeby kontynuować.",
-                "closed": "Cel jest zamknięty: jego czat zostaje do wglądu. Otwórz go ponownie, żeby kontynuować."
+                "done": "Cel jest osiągnięty: jego czat zostaje do wglądu. Otwórz go ponownie, żeby kontynuować."
             },
             "stateNotice": {
                 "person": {
                     "open": "Cel otwarty ponownie",
                     "paused": "Cel wstrzymany",
-                    "done": "Cel oznaczony jako osiągnięty",
-                    "closed": "Cel zamknięty"
+                    "done": "Cel oznaczony jako osiągnięty"
                 },
                 "agent": {
                     "open": "Manager otworzył cel ponownie",
                     "paused": "Manager wstrzymał cel",
-                    "done": "Manager oznaczył cel jako osiągnięty",
-                    "closed": "Manager zamknął cel"
+                    "done": "Manager oznaczył cel jako osiągnięty"
                 }
             },
             "notice": {
@@ -2952,8 +2952,7 @@
                 "agentState": "Manager zmienił stan celu",
                 "spaceState": {
                     "active": "Przestrzeń znów działa",
-                    "paused": "Przestrzeń wstrzymano",
-                    "closed": "Przestrzeń zamknięto"
+                    "paused": "Przestrzeń wstrzymano"
                 },
                 "switched": "Teraz odpowiada zapasowy agent {slot}: {agent}",
                 "switchedBack": "Znów odpowiada pierwszy agent: {agent}"
@@ -2980,23 +2979,33 @@
                     "merge": "Scalenie pull requesta",
                     "automation": "Włączenie automatyzacji",
                     "goal": {
-                        "done": "Oznaczenie celu jako osiągniętego",
-                        "closed": "Zamknięcie celu",
+                        "done": "Zakończenie celu",
                         "paused": "Wstrzymanie celu"
                     },
-                    "move": "Przeniesienie zadania"
+                    "move": "Przeniesienie zadania",
+                    "split": "Należy gdzie indziej?",
+                    "cleanup": "Porządki w celach",
+                    "handoff": "Przekazanie pracy innej przestrzeni"
                 },
                 "approve": {
                     "merge": "Zatwierdź i scal",
                     "automation": "Zatwierdź i włącz",
                     "goal": {
                         "done": "Oznacz jako osiągnięty",
-                        "closed": "Zamknij cel",
                         "paused": "Wstrzymaj cel"
                     },
-                    "move": "Przenieś"
+                    "move": "Przenieś",
+                    "split": {
+                        "own": "Zrób z tego osobny cel",
+                        "to": "Przenieś do „{goal}”"
+                    },
+                    "cleanup": {
+                        "merge": "Połącz cele",
+                        "merge-and-delete": "Połącz i usuń",
+                        "delete": "Usuń cele"
+                    },
+                    "handoff": "Przekaż"
                 },
-                "closeNote": "Zamknięcie anuluje zadania w toku, które manager uruchomił dla tego celu.",
                 "method": "Metoda",
                 "methods": {
                     "squash": "Squash",
@@ -3013,7 +3022,17 @@
                 "proposed": "Zaproponowano",
                 "reject": "Odrzuć",
                 "dismiss": "Odłóż",
-                "pauseNote": "Wstrzymanie wyłącza automatyzacje celu, a jego czat nie przyjmuje wiadomości, dopóki cel znów nie będzie otwarty."
+                "pauseNote": "Wstrzymanie wyłącza automatyzacje celu, a jego czat nie przyjmuje wiadomości, dopóki cel znów nie będzie otwarty.",
+                "request": "Prośba",
+                "newGoal": "Nowy cel: {title}",
+                "goals": "Cele",
+                "into": "Do celu",
+                "workspace": "Przestrzeń",
+                "decline": {
+                    "keep": "Zostaw tutaj",
+                    "keepOpen": "Zostaw otwarty",
+                    "notNow": "Nie teraz"
+                }
             },
             "question": {
                 "title": "Pytanie",
@@ -3045,8 +3064,6 @@
                 "toNewGoal": "Nowy cel"
             },
             "chat": {
-                "next": "Następne sprawdzenie {when}",
-                "nextSoon": "Następne sprawdzenie wkrótce",
                 "checkNow": "Sprawdź teraz",
                 "details": "Szczegóły",
                 "waiting": "Czeka na Ciebie: {cards, plural, one {# zatwierdzenie} few {# zatwierdzenia} many {# zatwierdzeń} other {# zatwierdzenia}}, {questions, plural, one {# pytanie} few {# pytania} many {# pytań} other {# pytania}}",
@@ -3062,7 +3079,8 @@
                 "placeholder": "Powiedz coś przestrzeni {name}",
                 "busy": "Manager odpowiada; Twoja wiadomość poczeka na następną turę",
                 "stop": "Zatrzymaj",
-                "toEnd": "Przejdź do najnowszych"
+                "toEnd": "Przejdź do najnowszych",
+                "important": "Ważne"
             },
             "goalChat": {
                 "emptyTitle": "O celu {title} jeszcze nic nie ma",
@@ -3157,7 +3175,7 @@
                 "open": "Otwórz {name}"
             },
             "all": {
-                "hint": "Manager nigdy sam nie scala, nie włącza automatyzacji, nie kończy ani nie zamyka celu i nie przenosi zadań: proponuje, a Ty decydujesz w czacie.",
+                "hint": "Manager nigdy sam nie scala, nie włącza automatyzacji ani nie kończy celu: proponuje, a ty decydujesz w czacie.",
                 "search": "Szukaj przestrzeni…",
                 "actions": "Akcje przestrzeni {name}",
                 "columns": {
@@ -3165,7 +3183,6 @@
                     "projects": "Projekty",
                     "goals": "Otwarte cele",
                     "waiting": "Czeka",
-                    "cadence": "Częstotliwość",
                     "model": "Model"
                 }
             },
@@ -3187,8 +3204,6 @@
                 "projectsHint": "Z dostępem do zapisu manager może zlecać i kontynuować zadania; tylko odczyt pozwala patrzeć i proponować.",
                 "accessOf": "Dostęp do {repo}",
                 "noRepos": "W OLIMP nie ma jeszcze projektów.",
-                "cadence": "Sprawdzaj projekty",
-                "cadenceHint": "Zaplanowane sprawdzenie woła model tylko wtedy, gdy czeka na Ciebie coś nowego.",
                 "agent": "Agent i model",
                 "agentOnly": "Manager działa na razie na {agent}: tylko jego da się ograniczyć do narzędzi OLIMP.",
                 "gone": "Już nie ma go w OLIMP",
@@ -3199,7 +3214,7 @@
             "settings": {
                 "nav": "Ustawienia przestrzeni",
                 "title": "Ustawienia przestrzeni {name}",
-                "description": "Nazwa i postać, projekty, ile robi sam, powiadomienia, scalenia, agent z zastępcami, wspólna pamięć i workflowy.",
+                "description": "Nazwa i postać, projekty, ile robi sama, powiadomienia, scalenia, workflowy, agent z zapasowymi i wspólna pamięć.",
                 "saved": "Zapisano",
                 "openChat": "Otwórz czat",
                 "delete": "Usuń przestrzeń",
@@ -3213,21 +3228,21 @@
                 "autonomy": "Ile robi sam",
                 "autonomyHint": "Co manager może zrobić bez pytania Cię o zgodę.",
                 "autonomyOptions": {
-                    "ask": "Najpierw pytaj",
-                    "askHint": "Zgłasza i proponuje; sam nie zaczyna zadań ani nie zmienia celów.",
-                    "routine": "Rutyna sam",
-                    "routineHint": "Zaczyna i kontynuuje zadania; przenoszenie pracy między celami i zamykanie celów czeka na Ciebie.",
-                    "all": "Wszystko w ramach zasad",
-                    "allHint": "Także przenosi pracę między celami i zmienia ich stan, a potem Ci o tym mówi."
+                    "ask": "Pytaj, zanim zaczniesz pracę",
+                    "askHint": "Planuje i proponuje; zadania zaczyna i kontynuuje dopiero po twojej zgodzie.",
+                    "routine": "Rutynę rób sam, pytaj przed dużymi zmianami",
+                    "routineHint": "Sam zaczyna i prowadzi rutynową pracę; pyta przed znaczącymi zmianami albo pracą poza celem.",
+                    "all": "Rób wszystko w ramach zasad",
+                    "allHint": "Sam prowadzi swoje cele, na ile pozwala dostęp do projektów i zatwierdzenia, i przenosi zadania między celami."
                 },
-                "locked": "Nowe automatyzacje zawsze czekają na Twoją zgodę, a manager pracuje tylko w projektach przestrzeni.",
+                "locked": "Nigdy nie scalaj, nie włączaj rutyny ani nie kończ celu beze mnie.",
                 "notify": "Powiadomienia",
                 "notifyHint": "O czym ta przeglądarka Ci powie, gdy OLIMP jest w tle.",
                 "notifyOptions": {
-                    "decisions": "Decyzje",
-                    "decisionsHint": "Nowe karty i pytania, które czekają na Ciebie.",
+                    "decisions": "Tylko decyzje",
+                    "decisionsHint": "Karty, pytania i odpowiedzi, które manager oznaczy jako ważne.",
                     "everything": "Wszystko",
-                    "everythingHint": "Decyzje i każda nowa wiadomość managera w czacie przestrzeni.",
+                    "everythingHint": "Decyzje i każda nowa odpowiedź managera w czacie przestrzeni.",
                     "off": "Wyłączone",
                     "offHint": "Nic z tej przestrzeni; pasek boczny dalej oznacza, co czeka."
                 },
@@ -3237,11 +3252,11 @@
                 "mergesHint": "Co się dzieje z gotowym pull requestem.",
                 "mergesOptions": {
                     "off": "Nie proponuj",
-                    "offHint": "Manager mówi, że pull request jest gotowy; scalasz go sam.",
-                    "card": "Pytaj kartą",
-                    "cardHint": "Manager proponuje scalenie jako kartę do Twojej zgody.",
-                    "auto": "Scalaj od razu",
-                    "autoHint": "Zaproponowane scalenie przechodzi od razu, jakbyś je zatwierdził."
+                    "offHint": "Pull request tylko pokazuje się jako gotowy; scalasz go sam.",
+                    "card": "Najpierw zapytaj",
+                    "cardHint": "Cel pyta kartą w swoim czacie, zanim gotowy pull request zostanie scalony.",
+                    "auto": "Scalaj automatycznie",
+                    "autoHint": "Gotowy pull request, który zaproponuje, zostaje od razu scalony w twoim imieniu."
                 },
                 "mergesAdminOnly": "Scalanie od razu jest tylko dla przestrzeni administratora.",
                 "agent": "Agent i konta",
@@ -3254,22 +3269,36 @@
                 "workflowsEmpty": "W tych projektach nie ma jeszcze workflowów.",
                 "newWorkflow": "Nowy workflow",
                 "lifecycle": "Wstrzymaj lub usuń",
-                "lifecycleHint": "Wstrzymana lub zamknięta przestrzeń nie wykonuje tur i niczego nie sprawdza; wznowienie ją budzi."
+                "lifecycleHint": "Wstrzymana przestrzeń nie odpowiada; wznowienie ją budzi.",
+                "followUp": "Reaguj na swoje zadania",
+                "followUpHint": "Odpowiada sam, gdy zadanie, które zaczął albo śledzi, się zakończy.",
+                "cancelAny": "Anuluj dowolne zadanie",
+                "cancelAnyHint": "Pozwól mu anulować zadania, których nie zaczął, w projektach z prawem zapisu."
             },
             "goalSettings": {
                 "nav": "Ustawienia celu",
                 "pageTitle": "Ustawienia celu {title}",
-                "description": "Czym jest cel, co ma osiągnąć i jak manager ma nad nim pracować.",
+                "description": "Czym jest cel, ile manager robi w nim sam, scalenia i powiadomienia, pamięć i stan.",
                 "general": "Cel",
-                "generalHint": "Nowy tytuł, opis albo instrukcje zaczynają czat celu w nowej sesji.",
+                "generalHint": "Nowy tytuł albo cel zaczyna czat celu w nowej sesji.",
                 "title": "Tytuł",
                 "purpose": "Co ma osiągnąć",
-                "purposePlaceholder": "Po czym poznać, że jest osiągnięty",
-                "instructionsPlaceholder": "Jak pracować nad tym celem",
-                "instructionsHint": "Dochodzą do instrukcji przestrzeni w czacie tego celu.",
+                "purposePlaceholder": "Notatki albo zakres tego celu…",
                 "delete": "Usuń cel",
                 "deleteHint": "Razem z nim znikają jego czat, karty, pytania i pamięć; zadania zostają w przestrzeni, bez celu.",
-                "deleteQuestion": "Usunąć {title} razem z czatem?"
+                "deleteQuestion": "Usunąć {title} razem z czatem?",
+                "kind": "Rodzaj",
+                "autonomy": "Robi sam",
+                "autonomyHint": "Ile manager robi w tym celu bez pytania cię.",
+                "merges": "Scalenia",
+                "mergesHint": "Najpierw zapytaj: cel pyta w czacie, zanim gotowy pull request zostanie scalony. Automatycznie: scala w twoim imieniu. Wyłączone: pull request tylko pokazuje się jako gotowy.",
+                "notify": "Powiadamiaj mnie",
+                "notifyHint": "O czym ta przeglądarka powiadamia cię z tego celu.",
+                "follow": "Jak {name} ({choice})",
+                "memory": "Pamięć",
+                "memoryHint": "Zasady tego celu: manager czyta je na początku każdej tury.",
+                "status": "Stan",
+                "workspace": "Ustawienia przestrzeni {name}"
             },
             "setup": {
                 "steps": "Kroki konfiguracji",
@@ -3370,23 +3399,18 @@
                 "newIn": "Nowa automatyzacja w {repo}"
             },
             "row": {
-                "closed": "Zamknięta",
                 "paused": "Wstrzymana",
                 "working": "Pracuje…",
                 "empty": "Jeszcze bez wiadomości",
                 "notice": "OLIMP napisał w czacie",
                 "questions": "{count, plural, one {Czeka na twoją odpowiedź} few {Czeka na # odpowiedzi} many {Czeka na # odpowiedzi} other {Czeka na # odpowiedzi}}",
                 "cards": "{count, plural, one {# zatwierdzenie czeka} few {# zatwierdzenia czekają} many {# zatwierdzeń czeka} other {# zatwierdzenia czeka}}",
-                "menu": "Więcej dla {name}",
-                "closedList": "Zamknięte przestrzenie"
+                "menu": "Więcej dla {name}"
             },
             "lifecycle": {
                 "pause": "Wstrzymaj przestrzeń",
                 "resume": "Wznów",
-                "close": "Zamknij przestrzeń",
-                "reopen": "Otwórz ponownie",
                 "pausedTitle": "Ta przestrzeń jest wstrzymana",
-                "closedTitle": "Ta przestrzeń jest zamknięta",
                 "activeTitle": "Ta przestrzeń działa",
                 "restingHint": "Jej manager nie zaczyna niczego nowego i nie przyjmuje wiadomości; uruchomione zadania się kończą. Wznów ją, by znów z nim rozmawiać."
             },
@@ -3406,6 +3430,29 @@
                 "failback": "Po przełączeniu",
                 "failbackAuto": "Próbuj pierwszego agenta przy każdej turze",
                 "failbackManual": "Zostań przy zastępcy, aż przełączę z powrotem"
+            },
+            "update": {
+                "task": "Zmiana zadania",
+                "watch": "Obserwacja PR",
+                "condition": {
+                    "ci-green": "Testy przeszły",
+                    "ci-failed": "Testy nie przeszły",
+                    "mergeable": "Gotowy do scalenia",
+                    "conflicting": "Ma konflikty",
+                    "review-submitted": "Przyszło review",
+                    "merged-or-closed": "Scalony albo zamknięty"
+                }
+            },
+            "brief": {
+                "title": "Opis celu",
+                "goal": "Cel",
+                "plan": "Plan",
+                "asks": "Poproszę cię o",
+                "done": "Gotowe, gdy"
+            },
+            "goalKind": {
+                "once": "Jednorazowy",
+                "ongoing": "Stały"
             }
         }
     }

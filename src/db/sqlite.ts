@@ -60,6 +60,7 @@ import type {
     SpaceState,
     SpaceTask,
     SpaceTurnKind,
+    SpaceWatch,
     Task,
     TaskInput,
     TaskPatch,
@@ -67,6 +68,7 @@ import type {
     User,
     UserInput,
     UserPatch,
+    WatchCondition,
     Workflow,
     WorkflowInput,
     WorkflowRun,
@@ -114,6 +116,7 @@ import {
     toSpaceMessage,
     toSpaceQuestion,
     toSpaceRoute,
+    toSpaceWatch,
     toSummary,
     toTask,
     toToken,
@@ -1832,15 +1835,14 @@ export class SqliteDatabase {
             .prepare(
                 "INSERT INTO spaces (id, name, instructions, projects, cadence, agent, model, " +
                     "effort, login, backups, failback, character, autonomy, notify, merges, " +
-                    "author, next_check_at, created_at, updated_at) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "follow_up, cancel_any, author, created_at, updated_at) " +
+                    "VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .run(
                 id,
                 input.name,
                 input.instructions,
                 JSON.stringify(input.projects),
-                input.cadence,
                 input.agent,
                 input.model,
                 input.effort,
@@ -1851,8 +1853,9 @@ export class SqliteDatabase {
                 input.autonomy,
                 input.notify,
                 input.merges,
+                input.followUp ? 1 : 0,
+                input.cancelAny ? 1 : 0,
                 author,
-                now,
                 now,
                 now,
             );
@@ -1911,17 +1914,17 @@ export class SqliteDatabase {
             const next = slot ?? (kept ? current : 0);
             this.db
                 .prepare(
-                    "UPDATE spaces SET name = ?, instructions = ?, projects = ?, cadence = ?, " +
+                    "UPDATE spaces SET name = ?, instructions = ?, projects = ?, " +
                         "agent = ?, model = ?, effort = ?, login = ?, backups = ?, failback = ?, " +
-                        "character = ?, autonomy = ?, notify = ?, merges = ?, agent_slot = ?, " +
-                        "updated_at = ?" +
+                        "character = ?, autonomy = ?, notify = ?, merges = ?, follow_up = ?, " +
+                        "cancel_any = ?, " +
+                        "agent_slot = ?, updated_at = ?" +
                         `${fresh ? ", session_id = NULL" : ""} WHERE id = ?`,
                 )
                 .run(
                     input.name,
                     input.instructions,
                     JSON.stringify(input.projects),
-                    input.cadence,
                     input.agent,
                     input.model,
                     input.effort,
@@ -1932,6 +1935,8 @@ export class SqliteDatabase {
                     input.autonomy,
                     input.notify,
                     input.merges,
+                    input.followUp ? 1 : 0,
+                    input.cancelAny ? 1 : 0,
                     next,
                     new Date().toISOString(),
                     id,
@@ -1962,6 +1967,7 @@ export class SqliteDatabase {
                 "space_routes",
                 "space_seen",
                 "space_memory",
+                "space_watches",
                 "goal_automations",
                 "goals",
             ])
@@ -1975,10 +1981,7 @@ export class SqliteDatabase {
     async saveSpaceState(
         id: string,
         patch: Partial<
-            Pick<
-                Space,
-                "sessionId" | "seenKeys" | "failures" | "nextCheckAt" | "checkedAt" | "agentSlot"
-            >
+            Pick<Space, "sessionId" | "seenKeys" | "failures" | "checkedAt" | "agentSlot">
         >,
     ): Promise<void> {
         const columns: Record<string, string> = {
@@ -1986,7 +1989,6 @@ export class SqliteDatabase {
             sessionId: "session_id",
             seenKeys: "seen_keys",
             failures: "failures",
-            nextCheckAt: "next_check_at",
             checkedAt: "checked_at",
         };
         const sets: string[] = [];
@@ -2102,16 +2104,19 @@ export class SqliteDatabase {
         const now = new Date().toISOString();
         this.db
             .prepare(
-                "INSERT INTO goals (id, space, title, purpose, instructions, character, state, " +
-                    "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)",
+                "INSERT INTO goals (id, space, title, purpose, instructions, character, kind, " +
+                    "autonomy, merges, notify, state, created_at, updated_at) " +
+                    "VALUES (?, ?, ?, ?, '', 'zeus', ?, ?, ?, ?, 'open', ?, ?)",
             )
             .run(
                 id,
                 space,
                 input.title,
                 input.purpose,
-                input.instructions,
-                input.character,
+                input.kind,
+                input.autonomy,
+                input.merges,
+                input.notify,
                 now,
                 now,
             );
@@ -2144,23 +2149,24 @@ export class SqliteDatabase {
         return rows.map(toGoal);
     }
 
-    // The goal's session keeps the title, purpose and instructions it was started with: a change
-    // of any of them starts a new one.
+    // The goal's session keeps the title and purpose it was started with: a change of either
+    // starts a new one.
     async updateGoal(id: string, input: GoalInput): Promise<Goal | undefined> {
         this.db
             .prepare(
-                "UPDATE goals SET session_id = CASE WHEN title = ? AND purpose = ? AND " +
-                    "instructions = ? THEN session_id ELSE NULL END, title = ?, purpose = ?, " +
-                    "instructions = ?, character = ?, updated_at = ? WHERE id = ?",
+                "UPDATE goals SET session_id = CASE WHEN title = ? AND purpose = ? " +
+                    "THEN session_id ELSE NULL END, title = ?, purpose = ?, kind = ?, " +
+                    "autonomy = ?, merges = ?, notify = ?, updated_at = ? WHERE id = ?",
             )
             .run(
                 input.title,
                 input.purpose,
-                input.instructions,
                 input.title,
                 input.purpose,
-                input.instructions,
-                input.character,
+                input.kind,
+                input.autonomy,
+                input.merges,
+                input.notify,
                 new Date().toISOString(),
                 id,
             );
@@ -2300,6 +2306,7 @@ export class SqliteDatabase {
             ])
                 this.db.prepare(`DELETE FROM ${table} WHERE goal = ?`).run(id);
             this.db.prepare("UPDATE space_tasks SET goal = NULL WHERE goal = ?").run(id);
+            this.db.prepare("UPDATE space_watches SET goal = NULL WHERE goal = ?").run(id);
             // What was said in the workspace's chat stays there; the goal it went to is gone.
             this.db.prepare("UPDATE space_routes SET goal = NULL WHERE goal = ?").run(id);
             this.db.prepare("DELETE FROM goals WHERE id = ?").run(id);
@@ -2406,7 +2413,8 @@ export class SqliteDatabase {
             .prepare(
                 "INSERT INTO space_messages (id, space, goal, role, text, notice, ref, author, " +
                     "status, cost_usd, input_tokens, output_tokens, duration_ms, tools, " +
-                    "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "important, headline, created_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .run(
                 id,
@@ -2423,6 +2431,8 @@ export class SqliteDatabase {
                 input.outputTokens ?? null,
                 input.durationMs ?? null,
                 input.tools?.length ? JSON.stringify(input.tools) : null,
+                input.important ? 1 : 0,
+                input.headline ?? null,
                 new Date().toISOString(),
             );
         return toSpaceMessage(
@@ -2460,6 +2470,20 @@ export class SqliteDatabase {
                     "role IN (SELECT value FROM json_each(?)) ORDER BY seq DESC LIMIT 1",
             )
             .get(space, ...args, JSON.stringify(roles)) as Row | undefined;
+        return row ? toSpaceMessage(row) : undefined;
+    }
+
+    // The newest answer the agent marked important in any chat of a space whose notifications are
+    // on there (a goal's own setting over its workspace's), or undefined.
+    async latestImportant(space: string): Promise<SpaceMessage | undefined> {
+        const row = this.db
+            .prepare(
+                "SELECT m.* FROM space_messages m JOIN spaces s ON s.id = m.space " +
+                    "LEFT JOIN goals g ON g.id = m.goal WHERE m.space = ? AND m.important = 1 " +
+                    "AND m.role IN ('manager', 'notice') AND COALESCE(g.notify, s.notify) <> 'off' " +
+                    "ORDER BY m.seq DESC LIMIT 1",
+            )
+            .get(space) as Row | undefined;
         return row ? toSpaceMessage(row) : undefined;
     }
 
@@ -2564,6 +2588,11 @@ export class SqliteDatabase {
                 before.version === input.version &&
                 before.state === input.state &&
                 before.toGoal === input.toGoal &&
+                before.newGoal === (input.newGoal ?? null) &&
+                before.body === (input.body ?? null) &&
+                JSON.stringify(before.goals) === JSON.stringify(input.goals ?? []) &&
+                before.mode === (input.mode ?? null) &&
+                before.toSpace === (input.toSpace ?? null) &&
                 before.goal === goal
             )
                 return { card: before, existing: true, replaced: null };
@@ -2579,7 +2608,8 @@ export class SqliteDatabase {
                 .prepare(
                     "INSERT INTO space_cards (id, space, goal, kind, repo, target, title, " +
                         "reason, number, url, sha, method, automation, version, state, task, " +
-                        "to_goal, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, " +
+                        "to_goal, new_goal, message, body, goals, mode, to_space, status, " +
+                        "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
                         "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
                 )
                 .run(
@@ -2600,6 +2630,12 @@ export class SqliteDatabase {
                     input.state,
                     input.task,
                     input.toGoal,
+                    input.newGoal ?? null,
+                    input.message ?? null,
+                    input.body ?? null,
+                    input.goals?.length ? JSON.stringify(input.goals) : null,
+                    input.mode ?? null,
+                    input.toSpace ?? null,
                     now,
                     now,
                 );
@@ -2826,13 +2862,16 @@ export class SqliteDatabase {
         this.db
             .prepare(
                 // A goal deleted meanwhile (or of another space) files it under none.
-                "INSERT INTO space_tasks (space, task, goal, started, created_at) " +
-                    "VALUES (?, ?, (SELECT id FROM goals WHERE id = ? AND space = ?), ?, ?) " +
+                // A task that already settled is followed from here on: nothing is told of it.
+                "INSERT INTO space_tasks (space, task, goal, started, told, created_at) " +
+                    "VALUES (?, ?, (SELECT id FROM goals WHERE id = ? AND space = ?), ?, " +
+                    "(SELECT status FROM tasks WHERE id = ? AND status IN " +
+                    "('done', 'failed', 'cancelled')), ?) " +
                     "ON CONFLICT (space, task) DO UPDATE SET " +
                     "started = MAX(started, excluded.started)" +
                     `${goal !== undefined ? ", goal = excluded.goal" : ""}`,
             )
-            .run(space, task, goal ?? null, space, started ? 1 : 0, new Date().toISOString());
+            .run(space, task, goal ?? null, space, started ? 1 : 0, task, new Date().toISOString());
     }
 
     async untrackSpaceTask(space: string, task: string): Promise<boolean> {
@@ -2852,8 +2891,113 @@ export class SqliteDatabase {
             task: r.task as string,
             goal: r.goal ?? null,
             started: Number(r.started) === 1,
+            told: r.told ?? null,
             createdAt: r.created_at as string,
         }));
+    }
+
+    // The spaces that follow a task, each with the goal it is filed under.
+    async tasksFollowing(task: string): Promise<(SpaceTask & { space: string })[]> {
+        const rows = this.db
+            .prepare("SELECT * FROM space_tasks WHERE task = ? ORDER BY created_at, space")
+            .all(task) as Row[];
+        return rows.map((r) => ({
+            space: r.space as string,
+            task: r.task as string,
+            goal: r.goal ?? null,
+            started: Number(r.started) === 1,
+            told: r.told ?? null,
+            createdAt: r.created_at as string,
+        }));
+    }
+
+    // Marks what a space last told of a task: false when it told that already.
+    async tellSpaceTask(space: string, task: string, state: string | null): Promise<boolean> {
+        const done = this.db
+            .prepare(
+                "UPDATE space_tasks SET told = ? WHERE space = ? AND task = ? AND told IS NOT ?",
+            )
+            .run(state, space, task, state);
+        return Number(done.changes) > 0;
+    }
+
+    // Watches a pull request for a chat of a space; watching it again adds the conditions and
+    // moves it to that chat. Comes back with the watch.
+    async watchPull(
+        space: string,
+        goal: string | null,
+        repo: string,
+        number: number,
+        conditions: WatchCondition[],
+        fired: Record<string, string> = {},
+    ): Promise<SpaceWatch> {
+        const now = new Date().toISOString();
+        const read = (id: string) =>
+            toSpaceWatch(
+                this.db.prepare("SELECT * FROM space_watches WHERE id = ?").get(id) as Row,
+            );
+        return this.transaction(() => {
+            const row = this.db
+                .prepare("SELECT * FROM space_watches WHERE space = ? AND repo = ? AND number = ?")
+                .get(space, repo, number) as Row | undefined;
+            if (row) {
+                const before = toSpaceWatch(row);
+                this.db
+                    .prepare(
+                        "UPDATE space_watches SET goal = ?, conditions = ?, fired = ? WHERE id = ?",
+                    )
+                    .run(
+                        goal,
+                        JSON.stringify([...new Set([...before.conditions, ...conditions])]),
+                        JSON.stringify({ ...before.fired, ...fired }),
+                        before.id,
+                    );
+                return read(before.id);
+            }
+            const id = newId();
+            this.db
+                .prepare(
+                    "INSERT INTO space_watches (id, space, goal, repo, number, conditions, fired, " +
+                        "checked_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                )
+                .run(
+                    id,
+                    space,
+                    goal,
+                    repo,
+                    number,
+                    JSON.stringify(conditions),
+                    JSON.stringify(fired),
+                    now,
+                    now,
+                );
+            return read(id);
+        });
+    }
+
+    // The pull requests a space watches, or every space's.
+    async spaceWatches(space?: string): Promise<SpaceWatch[]> {
+        const rows = (
+            space === undefined
+                ? this.db.prepare("SELECT * FROM space_watches ORDER BY created_at, id").all()
+                : this.db
+                      .prepare(
+                          "SELECT * FROM space_watches WHERE space = ? ORDER BY created_at, id",
+                      )
+                      .all(space)
+        ) as Row[];
+        return rows.map(toSpaceWatch);
+    }
+
+    async saveSpaceWatch(id: string, fired: Record<string, string>): Promise<void> {
+        this.db
+            .prepare("UPDATE space_watches SET fired = ?, checked_at = ? WHERE id = ?")
+            .run(JSON.stringify(fired), new Date().toISOString(), id);
+    }
+
+    async dropSpaceWatch(id: string): Promise<boolean> {
+        const done = this.db.prepare("DELETE FROM space_watches WHERE id = ?").run(id);
+        return Number(done.changes) > 0;
     }
 
     // An automation serves one goal: linking it moves it between goals of one space. Refused

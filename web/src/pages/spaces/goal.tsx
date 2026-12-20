@@ -1,29 +1,17 @@
-import {
-    ArrowLeftIcon,
-    ChevronDownIcon,
-    PanelRightIcon,
-    PlayIcon,
-    SettingsIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, PanelRightIcon, PlayIcon, SettingsIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { CharacterAvatar } from "@/components/character-avatar";
-import { ErrorState, FormError } from "@/components/page";
+import { ErrorState } from "@/components/page";
 import { SpaceChatSkeleton } from "@/components/skeletons";
 import { AutomationsList, Block, MemoryBlock, TasksList } from "@/components/spaces/aside";
 import { SpaceGoals } from "@/components/spaces/cards";
 import { ChatComposer, ChatView } from "@/components/spaces/chat";
-import { GoalStateDialog, StateIcon, useStateLabel } from "@/components/spaces/goal-state";
+import { GoalStateDialog, StateActions } from "@/components/spaces/goal-state";
 import { GoalStateBadge } from "@/components/spaces/labels";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
     Sheet,
     SheetBody,
@@ -32,81 +20,9 @@ import {
     SheetHeader,
     SheetTitle,
 } from "@/components/ui/sheet";
-import { Spinner } from "@/components/ui/spinner";
-import { rememberSpace, useGoal, useGoalChat, useSpace, useUpdateGoal } from "@/lib/space-queries";
+import { rememberSpace, useGoal, useGoalChat, useSpace } from "@/lib/space-queries";
 import { goalSettingsPath, isResting, spacePath } from "@/lib/spaces";
-import type { GoalDetail, GoalState, SpaceDetail } from "@/lib/types";
-
-// The changes of state a person makes from each state; the agent pauses by itself and asks
-// with a card to finish or close.
-const NEXT: Record<GoalState, GoalState[]> = {
-    open: ["paused", "done", "closed"],
-    paused: ["open", "done", "closed"],
-    done: ["open"],
-    closed: ["open"],
-};
-
-// Changing a goal's state: pausing at once, the rest after a word of what follows.
-function StateActions({ goal, space }: { goal: GoalDetail; space: string }) {
-    const t = useTranslations("web");
-    const label = useStateLabel();
-    const pause = useUpdateGoal(space, goal.id);
-    const [asked, setAsked] = useState<GoalState | null>(null);
-    const pick = (state: GoalState) =>
-        state === "paused" ? pause.mutate({ state }) : setAsked(state);
-    const [first, ...rest] = NEXT[goal.state];
-    if (!first) return null;
-    return (
-        <>
-            <div className="flex items-center">
-                <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={pause.isPending}
-                    onClick={() => pick(first)}
-                    className={rest.length ? "rounded-r-none" : undefined}
-                >
-                    {pause.isPending ? <Spinner /> : <StateIcon from={goal.state} to={first} />}
-                    <span className="hidden sm:inline">{label(goal.state, first)}</span>
-                    <span className="sr-only sm:hidden">{label(goal.state, first)}</span>
-                </Button>
-                {rest.length > 0 && (
-                    <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button
-                                variant="outline"
-                                size="icon-sm"
-                                aria-label={t("spaces.goalAction.more")}
-                                className="-ml-px rounded-l-none"
-                            >
-                                <ChevronDownIcon />
-                            </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                            {rest.map((state) => (
-                                <DropdownMenuItem
-                                    key={state}
-                                    variant={state === "closed" ? "destructive" : "default"}
-                                    onSelect={() => pick(state)}
-                                >
-                                    <StateIcon from={goal.state} to={state} />
-                                    {label(goal.state, state)}
-                                </DropdownMenuItem>
-                            ))}
-                        </DropdownMenuContent>
-                    </DropdownMenu>
-                )}
-            </div>
-            <GoalStateDialog
-                space={space}
-                goal={goal}
-                asked={asked}
-                onClose={() => setAsked(null)}
-            />
-            <FormError error={pause.error} />
-        </>
-    );
-}
+import type { GoalDetail, SpaceDetail } from "@/lib/types";
 
 function Header({
     goal,
@@ -188,12 +104,7 @@ function GoalAside({ goal, space }: { goal: GoalDetail; space: SpaceDetail }) {
                     empty={t("spaces.aside.noTasks")}
                 />
             </Block>
-            <MemoryBlock
-                space={space.id}
-                goal={goal.id}
-                entries={goal.memory}
-                open={goal.state !== "closed"}
-            />
+            <MemoryBlock space={space.id} goal={goal.id} entries={goal.memory} open />
             <Block title={t("spaces.automations.title")}>
                 <AutomationsList list={goal.automations} />
             </Block>

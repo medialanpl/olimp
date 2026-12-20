@@ -5,8 +5,6 @@ import {
     activeGoals,
     ageParts,
     byCreation,
-    cadenceParts,
-    cancelledOnClose,
     cardKindKey,
     changesSince,
     chatEntries,
@@ -83,6 +81,8 @@ const message = (
     outputTokens: null,
     durationMs: null,
     tools: [],
+    important: false,
+    headline: null,
     createdAt: at(minute),
 });
 
@@ -109,6 +109,12 @@ const card = (
     state: null,
     task: null,
     toGoal: null,
+    newGoal: null,
+    message: null,
+    body: null,
+    goals: [],
+    mode: null,
+    toSpace: null,
     status,
     closed: null,
     error: null,
@@ -143,6 +149,7 @@ const task = (
     task: id,
     goal,
     started: true,
+    told: null,
     createdAt: at(minute),
     repo: "demo",
     title: id,
@@ -269,7 +276,7 @@ test("goals at work keep their place, open first; finished ones go apart, the la
         goal("open-late", "open", 5),
         goal("open-early", "open", 2),
         goal("done", "done", 0, 9),
-        goal("closed", "closed", 3, 12),
+        goal("done-late", "done", 3, 12),
     ];
     assert.deepEqual(
         activeGoals(goals).map((g) => g.id),
@@ -277,7 +284,7 @@ test("goals at work keep their place, open first; finished ones go apart, the la
     );
     assert.deepEqual(
         finishedGoals(goals).map((g) => g.id),
-        ["closed", "done"],
+        ["done-late", "done"],
     );
 });
 
@@ -322,11 +329,13 @@ test("a chat is one line in time, of its own goal, without events and answers", 
     assert.deepEqual(ids(ofGoal), ["goal-card", "m15", "t-goal", "qg"]);
 });
 
-test("a card's kind names a goal card by the state it asks for", () => {
-    assert.equal(cardKindKey({ kind: "merge", state: null }), "merge");
-    assert.equal(cardKindKey({ kind: "move", state: null }), "move");
-    assert.equal(cardKindKey({ kind: "goal", state: "done" }), "goal.done");
-    assert.equal(cardKindKey({ kind: "goal", state: "closed" }), "goal.closed");
+test("a card's kind names a goal card by the state it asks for, a split by its target", () => {
+    assert.equal(cardKindKey({ kind: "merge", state: null, target: "acme/shop#1" }), "merge");
+    assert.equal(cardKindKey({ kind: "move", state: null, target: "task:t1" }), "move");
+    assert.equal(cardKindKey({ kind: "move", state: null, target: `split:${GOAL}` }), "split");
+    assert.equal(cardKindKey({ kind: "goal", state: "done", target: `goal:${GOAL}` }), "goal.done");
+    assert.equal(cardKindKey({ kind: "cleanup", state: null, target: "cleanup:x" }), "cleanup");
+    assert.equal(cardKindKey({ kind: "handoff", state: null, target: "handoff:x" }), "handoff");
 });
 
 test("what waits in a workspace is every pending card and open question, oldest first", () => {
@@ -397,13 +406,6 @@ test("a tool call reads as its name and its input", () => {
     assert.deepEqual(toolCall("Bash"), { name: "Bash", input: "" });
 });
 
-test("a cadence is said in minutes, hours or days", () => {
-    assert.deepEqual(cadenceParts(15), { unit: "minutes", count: 15 });
-    assert.deepEqual(cadenceParts(90), { unit: "minutes", count: 90 });
-    assert.deepEqual(cadenceParts(240), { unit: "hours", count: 4 });
-    assert.deepEqual(cadenceParts(1440), { unit: "days", count: 1 });
-});
-
 test("an age beside a name is short", () => {
     const now = Date.parse(at(0)) + 3 * 24 * 3600_000;
     assert.deepEqual(ageParts(new Date(now - 20_000).toISOString(), now), {
@@ -459,7 +461,10 @@ test("the For you, routines and phone addresses, and the tab of the phone's bar 
 });
 
 test("a goal card asking to pause names its own kind", () => {
-    assert.equal(cardKindKey({ kind: "goal", state: "paused" }), "goal.paused");
+    assert.equal(
+        cardKindKey({ kind: "goal", state: "paused", target: `goal:${GOAL}` }),
+        "goal.paused",
+    );
 });
 
 test("a new workspace is named by its repository, the owner most share, or the first one", () => {
@@ -578,45 +583,16 @@ test("For you counts the cards, questions and failing routines; an unread chat i
     );
 });
 
-test("closing a goal cancels only the tasks its workspace started and may still write to", () => {
-    const at = (repo: string, status: string, started = true) =>
-        ({ ...task(repo, 0, status), repo, started }) as TrackedTask;
-    const projects = [
-        { repo: "shop", access: "write" as const },
-        { repo: "docs", access: "read" as const },
-    ];
-    assert.equal(
-        cancelledOnClose(
-            [
-                at("shop", "running"),
-                at("shop", "queued"),
-                at("shop", "done"),
-                at("shop", "running", false),
-                at("docs", "running"),
-                at("gone", "queued"),
-            ],
-            projects,
-        ),
-        2,
-    );
-    assert.equal(cancelledOnClose([at("shop", "running")], []), 0);
-});
-
-test("the sidebar keeps workspaces at work first, then the paused ones, by creation; closed apart", () => {
-    const { open, closed } = orderSpaces([
+test("the sidebar keeps workspaces at work first, then the paused ones, by creation", () => {
+    const ordered = orderSpaces([
         space({ id: "c", createdAt: at(3), state: "paused" }),
         space({ id: "b", createdAt: at(2) }),
-        space({ id: "x", createdAt: at(0), state: "closed" }),
         space({ id: "a", createdAt: at(1), state: "paused" }),
         space({ id: "d", createdAt: at(4) }),
     ]);
     assert.deepEqual(
-        open.map((s) => s.id),
+        ordered.map((s) => s.id),
         ["b", "d", "a", "c"],
-    );
-    assert.deepEqual(
-        closed.map((s) => s.id),
-        ["x"],
     );
 });
 
@@ -628,8 +604,7 @@ test("a workspace's preview says its rest, then what waits, its work, or the man
         createdAt: at(0),
         text,
     });
-    assert.deepEqual(spacePreview(space({ state: "closed", openQuestions: 1 })), { key: "closed" });
-    assert.deepEqual(spacePreview(space({ state: "paused" })), { key: "paused" });
+    assert.deepEqual(spacePreview(space({ state: "paused", openQuestions: 1 })), { key: "paused" });
     assert.deepEqual(spacePreview(space({ openQuestions: 2, pendingCards: 1 })), {
         key: "questions",
         count: 2,
@@ -687,4 +662,57 @@ test("a workspace notifies by its setting: decisions, also messages for everythi
         space({ id: "e", name: "E", notify: "everything", ...message(3, "person") }),
     ]);
     assert.deepEqual(after.alerts, []);
+});
+
+test("an answer marked important tells of itself even when the workspace is off, once", () => {
+    const important = (seq: number, goal: string | null = GOAL) => ({
+        important: { seq, goal, headline: `Headline ${seq}`, notice: null },
+        latest: { seq, role: "manager" as const, notice: null, createdAt: at(0), text: "Long" },
+    });
+    const first = spaceAlerts(null, [
+        space({ id: "o", name: "O", notify: "off", ...important(1) }),
+        space({ id: "e", name: "E", notify: "everything", ...important(1, null) }),
+    ]);
+    const next = spaceAlerts(first.snapshot, [
+        space({ id: "o", name: "O", notify: "off", ...important(2) }),
+        space({ id: "e", name: "E", notify: "everything", ...important(2, null) }),
+    ]);
+    // The important answer of "everything" is not told twice, as a message too.
+    assert.deepEqual(next.alerts, [
+        { space: "o", name: "O", kind: "important", goal: GOAL, text: "Headline 2", notice: null },
+        { space: "e", name: "E", kind: "important", goal: null, text: "Headline 2", notice: null },
+    ]);
+    // A status card OLIMP marked (a failed task) is worded by the panel from its notice.
+    const failed = {
+        seq: 3,
+        goal: null,
+        headline: null,
+        notice: { kind: "task" as const, text: "failed" },
+    };
+    assert.deepEqual(
+        spaceAlerts(next.snapshot, [space({ id: "o", name: "O", important: failed })]).alerts,
+        [
+            {
+                space: "o",
+                name: "O",
+                kind: "important",
+                goal: null,
+                text: null,
+                notice: failed.notice,
+            },
+        ],
+    );
+    assert.deepEqual(spaceAlerts(next.snapshot, [space({ id: "o", ...important(2) })]).alerts, []);
+});
+
+test("a follow-up the manager was handed is no line of the chat", () => {
+    const entries = chatEntries({
+        goal: null,
+        messages: [message(1, "person", 1), message(2, "followup", 2), message(3, "manager", 3)],
+        cards: [],
+        questions: [],
+        tasks: [],
+        complete: true,
+    });
+    assert.deepEqual(ids(entries), ["m1", "m3"]);
 });

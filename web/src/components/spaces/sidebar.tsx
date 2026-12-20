@@ -1,8 +1,6 @@
 import {
-    ArchiveIcon,
     BoxesIcon,
     CheckCheckIcon,
-    ChevronRightIcon,
     CircleDotIcon,
     FolderGit2Icon,
     MessageSquarePlusIcon,
@@ -13,7 +11,6 @@ import {
     RepeatIcon,
     SettingsIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 import { CharacterAvatar } from "@/components/character-avatar";
@@ -400,17 +397,7 @@ function SpaceRowMenu({ space, close }: { space: SpaceView; close: () => void })
                 ) : (
                     <DropdownMenuItem onSelect={() => update.mutate({ state: "active" })}>
                         <PlayIcon />
-                        {t(
-                            space.state === "closed"
-                                ? "spaces.lifecycle.reopen"
-                                : "spaces.lifecycle.resume",
-                        )}
-                    </DropdownMenuItem>
-                )}
-                {space.state !== "closed" && (
-                    <DropdownMenuItem onSelect={() => update.mutate({ state: "closed" })}>
-                        <ArchiveIcon />
-                        {t("spaces.lifecycle.close")}
+                        {t("spaces.lifecycle.resume")}
                     </DropdownMenuItem>
                 )}
             </DropdownMenuContent>
@@ -419,20 +406,13 @@ function SpaceRowMenu({ space, close }: { space: SpaceView; close: () => void })
 }
 
 // The workspaces view, as Cezar's: For you with its count, then the workspaces at work and the
-// paused ones in a fixed order (the open one with its goals under it), and the closed ones under
-// a fold with their count.
+// paused ones in a fixed order (the open one with its goals under it).
 export function SpacesNav({ close }: { close: () => void }) {
     const t = useTranslations("web");
     const { pathname } = useLocation();
     const spaces = useSpaces();
     const here = spaceIdOf(pathname);
-    const { open, closed } = orderSpaces(spaces.data ?? []);
-    const hereClosed = closed.some((s) => s.id === here);
-    const [showClosed, setShowClosed] = useState(hereClosed);
-    // Opening a closed workspace elsewhere (a link, For you) unfolds its section.
-    useEffect(() => {
-        if (hereClosed) setShowClosed(true);
-    }, [hereClosed]);
+    const open = orderSpaces(spaces.data ?? []);
     return (
         <>
             <SidebarGroup>
@@ -471,36 +451,6 @@ export function SpacesNav({ close }: { close: () => void }) {
                             close={close}
                         />
                     ))}
-                    {closed.length > 0 && (
-                        <SidebarMenuItem>
-                            <SidebarMenuButton
-                                aria-expanded={showClosed}
-                                tooltip={t("spaces.row.closedList")}
-                                onClick={() => setShowClosed(!showClosed)}
-                                className="text-muted-foreground"
-                            >
-                                <ChevronRightIcon
-                                    className={cn(
-                                        "transition-transform",
-                                        showClosed && "rotate-90",
-                                    )}
-                                />
-                                <span>{t("spaces.row.closedList")}</span>
-                            </SidebarMenuButton>
-                            <SidebarMenuBadge className="text-muted-foreground">
-                                {closed.length}
-                            </SidebarMenuBadge>
-                        </SidebarMenuItem>
-                    )}
-                    {showClosed &&
-                        closed.map((space) => (
-                            <SpaceRow
-                                key={space.id}
-                                space={space}
-                                here={here === space.id}
-                                close={close}
-                            />
-                        ))}
                 </SidebarMenu>
                 {spaces.data && !spaces.data.length && (
                     <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">

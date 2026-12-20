@@ -4,7 +4,7 @@ import type { Config } from "../config.ts";
 import { HttpError } from "../http.ts";
 import { type Locale, t } from "../i18n.ts";
 import { MANAGER_GOAL_MAX, MANAGER_OPTION_MAX, TITLE_MAX } from "../limits.ts";
-import { DEFAULT_CHARACTER, tellMoved } from "../managers.ts";
+import { tellMoved } from "../managers.ts";
 import { planSay, type SayGoal, type SayPlan, sayTitle } from "../say.ts";
 import type {
     Goal,
@@ -174,8 +174,10 @@ async function newGoal(ctx: Ctx, title: string, text: string): Promise<Outcome> 
     const goal = await ctx.store.createGoal(ctx.space.id, {
         title: title.slice(0, TITLE_MAX),
         purpose: text.slice(0, MANAGER_GOAL_MAX),
-        instructions: "",
-        character: DEFAULT_CHARACTER,
+        kind: "ongoing",
+        autonomy: null,
+        merges: null,
+        notify: null,
     });
     await passTo(ctx, goal, text);
     return { kind: "goal", goal: goal.id, task: null };
@@ -332,8 +334,10 @@ export async function moveRoute(
         target = await store.createGoal(space.id, {
             title: sayTitle(route.text),
             purpose: route.text.slice(0, MANAGER_GOAL_MAX),
-            instructions: "",
-            character: DEFAULT_CHARACTER,
+            kind: "ongoing",
+            autonomy: null,
+            merges: null,
+            notify: null,
         });
         kind = "goal";
     } else if (body.goal === null && body.newGoal === undefined) kind = "task";

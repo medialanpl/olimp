@@ -278,33 +278,42 @@ The task `error` and `log` fields are raw output too.
   see [Managers](#managers)). No foreign keys: deleting a workspace or a goal deletes its rows in
   one transaction.
   - `spaces`, a workspace: `id`, `name`, `instructions`, `projects` (JSON list of `{repo, access}`,
-    `access` `write` or `read`), `cadence` (minutes), `agent`, `model`, `effort`, `author` (the
-    owner), `session_id` (the session of its own chat and looks), `seen_keys` (JSON list of the Now
-    keys its last look saw), `failures` (failed looks in a row), `next_check_at`, `checked_at`,
-    `turn_kind` (`chat` or `check`), `turn_goal` (the goal whose chat the turn answers, null for
+    `access` `write` or `read`), `agent`, `model`, `effort`, `author` (the owner), `session_id`
+    (the session of its own chat and checks), `seen_keys` (JSON list of the Now keys its last
+    check saw), `failures` (failed checks in a row), `checked_at`, `follow_up` and `cancel_any`
+    (migration 40), `turn_kind` (`chat`, `check` or `followup`), `turn_goal` (the goal whose chat
+    the turn answers, null for
     the workspace's own), `turn_started_at` and `turn_messages` (JSON list of the messages the
     turn took; the four only while a turn runs), `created_at`, `updated_at`. No token: each turn
-    makes its own, see below.
-  - `goals`: `id`, `space`, `title`, `purpose`, `instructions`, `character` (an id of
-    `web/src/lib/characters.ts`), `state` (`open`, `paused`, `done`, `closed`),
-    `session_id` (its chat's session), `state_changed_at`, `created_at`, `updated_at`.
+    makes its own, see below. `cadence` and `next_check_at` stay, unused, since migration 40:
+    no clock wakes a workspace.
+  - `goals`: `id`, `space`, `title`, `purpose`, `kind` (`once` or `ongoing`), `autonomy`,
+    `merges` and `notify` (the goal's own setting, null to follow the workspace; these four since
+    migration 40), `state` (`open`, `paused`, `done`), `session_id` (its chat's session),
+    `state_changed_at`, `created_at`, `updated_at`. `instructions` and `character` stay, unused:
+    migration 40 put a goal's instructions at the end of its purpose and made a `closed` goal
+    `done` (and a `closed` workspace `paused`, with their cards and notices).
   - `goal_memory`: primary key `goal` and `key`, `text`, `author` (the person, null for the agent),
     `by_agent`, `updated_at`; at most 40 entries a goal (`GOAL_MEMORY_MAX`), checked in the
     transaction that writes one.
   - `space_messages`: `seq` (integer primary key, the order), `id`, `space`, `goal` (null for the
-    workspace's own chat), `role` (`person`, `manager`, `answer`, `event`, `notice`), `text`,
-    `notice` (`failed`, `stopped`, `interrupted`, `quiet`, `unanswered`, `state` and `agentState`
-    for a goal's new state, the text), `ref` (the question an answer answers, the card an event is
-    about, the card whose approval changed the state), `author`, `status` (`queued` until a turn takes it, then
+    workspace's own chat), `role` (`person`, `manager`, `answer`, `event`, `followup`, `notice`),
+    `text`, `notice` (`failed`, `stopped`, `interrupted`, `quiet`, `unanswered`, `state` and
+    `agentState` for a goal's new state, the text, `brief`, `task`, `watch`), `ref` (the question
+    an answer answers, the card an event is about, the card whose approval changed the state, the
+    task or watch a follow-up is about), `author`, `status` (`queued` until a turn takes it, then
     `taken`; null for what the agent and OLIMP write), the turn's `cost_usd`, `input_tokens`,
     `output_tokens`, `duration_ms` and `tools` (a JSON list of its tool calls) on an answer,
-    `created_at`.
-  - `space_cards`: `id`, `space`, `goal`, `kind` (`merge`, `automation`, `goal`, `move`), `repo`
-    (`""` for a goal or a move), `target` (the pull request's `owner/name#n` in lower case,
-    `automation:<id>`, `goal:<id>` or `task:<id>`), `title`, `reason`, for a merge `number`,
-    `url`, `sha` and `method`, for an automation `automation` and `version` (its settings'
-    fingerprint), for a goal `state` (`paused`, `done` or `closed`), for a move `task` and `to_goal` (null:
-    under none; these three since migration 37), `status` (`pending`, `approved` while OLIMP
+    `important` and `headline` (migration 40: an answer the agent marked to notify), `created_at`.
+  - `space_cards`: `id`, `space`, `goal`, `kind` (`merge`, `automation`, `goal`, `move`,
+    `cleanup`, `handoff`), `repo` (`""` for a goal or a move), `target` (the pull request's
+    `owner/name#n` in lower case, `automation:<id>`, `goal:<id>`, `task:<id>`, `split:<goal>`,
+    `cleanup:<goals>` or `handoff:<from>:<to>`), `title`, `reason`, for a merge `number`, `url`,
+    `sha` and `method`, for an automation `automation` and `version` (its settings' fingerprint),
+    for a goal `state` (`paused` or `done`), for a move `task` and `to_goal` (null: under none;
+    these three since migration 37), and since migration 40 `new_goal`, `message` and `body` (a
+    split's new goal and the request it passes on, a hand-off's goal and first message), `goals`
+    and `mode` (a clean-up's), `to_space` (a hand-off's), `status` (`pending`, `approved` while OLIMP
     carries it out, `rejected`, `dismissed`, `done`, `failed`), `closed` (why it closed by itself:
     `merged`, `closed`, `headChanged`, `changed`, `gone`, `replaced`, `settled` when it is so
     already), `error`, `decided_by`, timestamps; a
@@ -313,7 +322,12 @@ The task `error` and `log` fields are raw output too.
   - `space_questions`: `id`, `space`, `goal`, `question`, `options` (JSON list of `{label,
     description}`), `answer`, `answered_by`, `answered_at`, `created_at`.
   - `space_tasks`: primary key `space` and `task`, `goal` (null: followed, not filed under a goal
-    yet), `started` (1 for a task its agent started, 0 for one it follows), `created_at`.
+    yet), `started` (1 for a task its agent started, 0 for one it follows), `told` (migration 40:
+    the settled state the workspace was last told of, so each end is told once; the migration and
+    a new row start from the task's state now), `created_at`.
+  - `space_watches` (migration 40): a pull request the agent watches, `id`, `space`, `goal`,
+    `repo`, `number`, `conditions` (JSON list), `fired` (JSON map of each condition to the head it
+    fired at), `checked_at`, `created_at`; unique on `space`, `repo` and `number`.
   - `goal_automations`: primary key `automation` (migration 35: an automation serves one goal, so
     pausing a goal never reaches another workspace's; of earlier links the oldest stayed, and one
     to a goal that is not open turned its automation off), `space`, `goal`, `paused_with_goal` (1
@@ -1204,15 +1218,19 @@ undone (Stop) only when they go, also when the page is left.
 A manager is a long-lived agent of an account that looks after projects and talks with its owner.
 Its unit is a **workspace** (`Space` in the code and `space` in the API, since `Workspace` already
 names where a task works): an owner (`author`), projects with `write` or `read` access, an agent,
-model and effort level, standing instructions and a `cadence`. One agent runs per workspace. What
-it works towards are the workspace's **goals**: a title, a purpose, the goal's own instructions and
-character, a state (`open`, `paused`, `done`, `closed`), a memory, the tasks filed under it and the
-automations that serve it. The turns live in the API process (`src/managers.ts`); the chats,
+model and effort level, standing instructions and the settings of what it does alone, what
+notifies and what it merges. One agent runs per workspace, as in Cezar (open-mercato/cezar, whose
+managers OLIMP follows): no clock wakes it, only a message, an answer, a follow-up or "Check now".
+What it works towards are the workspace's **goals**: a title, a purpose, a kind (`once` or
+`ongoing`), its own autonomy, merges and notifications or the workspace's (`effective` in
+`src/manager-prompts.ts`), a state (`open`, `paused`, `done`), a memory, the tasks filed under it
+and the automations that serve it. The turns live in the API process (`src/managers.ts`, with the
+prompts in `src/manager-prompts.ts`); the chats,
 cards, questions and what the agent remembers between turns (its sessions, the keys it saw, a
 goal's memory) are in the store.
 
 **Chats.** Every message, card and question belongs to a workspace and to a goal, or to none:
-`goal` null is the workspace's own chat, where its looks report. `ChatScope` reads them: `{goal:
+`goal` null is the workspace's own chat, where its checks report. `ChatScope` reads them: `{goal:
 id}` one goal's chat, `{goal: null}` the workspace's, `{}` all of them, and `shared: true` adds the
 workspace's own to a goal's. A message is filed by its `goal`
 column, a task by `space_tasks.goal`, which may be null and may change (`trackSpaceTask`), so
@@ -1222,18 +1240,42 @@ chat and gains, per request, the goal it went to (`space_routes`, see "Say somet
 **A turn** is one call of the agent's CLI in one chat. Each workspace has at most one loop
 (`wakeSpace`), which takes turns one at a time: first the chat whose waking message (`person`, and
 `answer` to a question) waited longest (`nextQueuedChat`), all of that chat's messages at once in
-one turn, answered in that chat; then a look when it is due or was asked for. A message sent while
-a turn runs waits and `wakeSpace` marks the loop to look again before it ends; the check and the
-end of the loop fall in one tick, so no wake is lost. `event` messages (what happened to a card)
-wake nothing and ride along with the next turn in their chat or the next look, which takes those
-of every chat but no person's message, so one sent meanwhile gets a chat turn of its own; a turn
-that fails or is stopped puts them back.
+one turn, answered in that chat; then the chat whose `followup` messages settled (15 seconds
+with no new one, `dueFollowups`; the loop sets a timer for one still settling), all of them in
+one follow-up turn; then a check when it was asked for. A message sent while a turn runs waits and
+`wakeSpace` marks the loop to look again before it ends; the check and the end of the loop fall in
+one tick, so no wake is lost. `event` messages (what happened to a card) wake nothing and ride
+along with the next turn in their chat or the next check, which takes those of every chat but no
+person's message, so one sent meanwhile gets a chat turn of its own; a turn that fails or is
+stopped puts them and the follow-ups back.
+
+**Follow-ups.** When a task a workspace follows settles (`done`, `failed`, `cancelled`), the event
+bus calls `followTask` at once and the clock (every 30 seconds) catches what no event brought.
+`tellSpaceTask` moves `space_tasks.told` to that state in one conditional `UPDATE`, so each end is
+told once, then a `task` notice goes to the chat of the task's goal (the workspace's while the goal
+is not open), a failure `important`. Unless the workspace's `followUp` is off, the task was
+cancelled, the workspace rests or the brake holds (5 follow-ups a task an hour), a `followup`
+message with the task's last answer (its last 4000 characters) is queued there and wakes the
+loop; otherwise the same text is an `event`, which the next turn there reads. A task event that
+is not settled resets `told` (`untellTask`), so a continued task is told of when it ends again,
+in the same state too. A follow-up turn that fails or is stopped puts its follow-ups back as
+`event`s, so it is not run again at once. With `autonomy` `ask` a follow-up turn, which runs
+without the person, starts and continues no task (`manager.autonomyAsk`), and a goal the agent
+makes outside a chat turn takes no request of the person's; the agent never sets a goal's own
+autonomy, merges or notifications. A pull request watch (`space_watches`, put by `PUT /api/manager/watches`) is read on the
+clock at most once a minute (`checkWatches`, `gh pr view` through `readWatched`); each condition
+(`conditionsOf`: CI green or failing, mergeable or conflicting, a review in, merged or closed)
+that holds at a head it has not fired at (a review: at a time of its newest review) leaves a `watch` notice and a `followup`. What holds
+when the watch is put is recorded as fired and returned to the agent, so it is not told twice.
+A watch ends when its pull request merges or closes, after 7 days or once its project leaves the
+workspace (a task of such a project is not told of either); at most 30 a workspace. A task the
+agent cancels is cancelled in no one's name, not the person's.
 Stop aborts the running turn's `AbortController`, so its process group gets SIGTERM and SIGKILL as
 a job's does; the messages that waited still get their turn. A turn is cut after 30 minutes or the
 task timeout, whichever is less. Deleting a workspace (or its account) ends its loop, waits up to
 15 seconds for the turn to stop and then deletes its rows and its folder; `forgetSpace` keeps it
 from being woken again, and nothing is written after. Deleting a goal stops a turn in its chat
-(a look goes on), deletes its chat, cards, questions, memory and automation links, and leaves its
+(a check goes on), deletes its chat, cards, questions, memory and automation links, and leaves its
 tasks followed without a goal. A workspace made before accounts (no `author`) rests once accounts
 exist: it has no login to run on, and only an admin sees it, to delete it. A restart ends the turns
 that ran: `recoverSpaces` puts the `event` messages the turn had taken (`turn_messages`) back in
@@ -1250,46 +1292,49 @@ under an `unanswered` notice, so no turn answers a goal that rests; going back t
 the automations on again only when asked (`resumeAutomations`), since what they would do may have
 changed meanwhile. Every change of state leaves a notice in the goal's chat (`state` with the
 person who made it and the card approved; `agentState`, a pause by the agent at once, is only in
-chats from before stage 4), and closing a
-goal cancels the tasks under it that the workspace started, in a project it may still write to,
-while queued or running (`cancelled: goal closed`); a task it only follows is left alone, and
-finishing a goal lets them end. The agent cannot take a task out of a goal by itself either:
+chats from before stage 4); its tasks are left to end. The agent cannot change a goal's state:
+finishing one is a `goal` card it proposes with the evidence. Nor can it take a task out of a goal:
 untracking one filed under a goal is a `move` card to none. What waits counts only in an open goal's chat or the workspace's
 (`queuedSpaceMessages`, `nextQueuedChat`), so a message that slips in after the change waits
 without a turn until the goal opens again. An automation serves one goal: `linkGoalAutomation`
 moves it between goals of one workspace and refuses another workspace's or a goal that is not
 open, in the statement that writes the link, and `mayServe` refuses
 linking, a card's approval or the agent's proposal that would turn it on for another workspace
-or for a goal that is not open (`goal.automationElsewhere`, `goal.notOpen`). A `closed` goal is left out of the goals the agent is shown.
+or for a goal that is not open (`goal.automationElsewhere`, `goal.notOpen`).
 
 **The session.** Every chat has its own session: a goal's in `goals.session_id`, the workspace's
-own (its chat and its looks) in `spaces.session_id`. Each runs in a folder of its own,
+own (its chat and its checks) in `spaces.session_id`. Each runs in a folder of its own,
 `OLIMP_HOME/spaces/<id>/goals/<goal>` and `OLIMP_HOME/spaces/<id>/work`, since Claude keys its
 sessions by the folder. A turn resumes its chat's session (`--resume`) when it has one. When the
 CLI says the session is gone (no conversation, or too long a prompt), or the agent cannot resume,
 the turn starts a new session whose prompt has the preamble (who it is, which chat it is in, the
-goal's purpose and instructions and the workspace's, how it works and that what it reads is
-data; a new title, purpose or instructions therefore drop the goal's session in `updateGoal`, and
+goal's purpose and kind and the workspace's instructions, how it works and that what it reads is
+data; a new title or purpose therefore drops the goal's session in `updateGoal`, and
 a new name, instructions or agent every session of the workspace in `updateSpace`) and the last 8
 earlier messages of the chat (each cut at 600 characters, at most 4000), as data. Every turn,
 resumed or not, starts with the head (a session made by a turn during which the person changed
-what its preamble told is not kept): the projects and access as they are now, the goals that are
-not closed (id, title, state) and, in a goal's chat, the goal's memory between data markers.
+what its preamble told is not kept): the projects and access as they are now, the goals not done
+(id, title, kind, state), the rules as set now and, in a goal's chat, the goal's memory between data
+markers.
 
-**The look.** `look` first sets the next look (so a look that throws is not repeated at once),
-then closes stale cards, then reads the Now page of every attached project as the owner sees it
-(`projectNow`, the owner's dismissals and snoozes included). Only the `needs` items count: their
-keys are compared with `seen_keys`, and with no new one (and no "Check now") the model is not
-called, only `seen_keys` and the time move: the cost brake. Otherwise the turn's prompt holds up to
-100 items, one line each (key, section and kind, job, status, pull request, first line of an
-error, a waiting question, the trace's last line), `NEW` before the unseen ones, between
-`<<olimp-data-<random>` markers the text cannot close, and asks for `OLIMP:QUIET` alone when
-nothing deserves the person. The marker's lines are cut from every answer, a chat turn's too, and
-only an answer with nothing left is quiet: it posts nothing (a forced look leaves a `quiet` notice).
-A failed look counts in `failures`, which multiplies the cadence by 2, 4, 8 and at most 16, and
-posts a `failed` notice at the third failure in a row (at once for a forced look). A look runs in
-the workspace's own chat; the events it takes name their goal, so the agent can file what it does
-about them.
+**The check.** "Check now" (`POST /api/spaces/:id/check`) is the only look, as Cezar's forced
+check: `look` notes the time, closes stale cards, then reads the Now page of every attached
+project as the owner sees it (`projectNow`, the owner's dismissals and snoozes included). The
+turn's prompt holds up to 100 `needs` items, one line each (key, section and kind, job, status,
+pull request, first line of an error, a waiting question, the trace's last line), `NEW` before
+those not in `seen_keys`, between `<<olimp-data-<random>` markers the text cannot close. A check
+turn is read-only: `spaceAgentRoute` refuses every write but a question and the memory
+(`manager.lookReadOnly`). It runs in the workspace's own chat; the events it takes name their
+goal.
+
+**Quiet and important.** Every turn ends with `judged` (`src/manager-prompts.ts`): an answer whose
+first line is `OLIMP:QUIET` and nothing else is quiet and posts nothing (a check leaves a `quiet`
+notice), and a first line `OLIMP:IMPORTANT <headline>` is cut and the answer saved `important`
+with the headline. What the agent is told to mark follows the notify setting of its chat
+(`rulesText`). `GET /api/spaces` carries each workspace's latest important answer whose goal's
+(or workspace's) notifications are not off (`latestImportant`), or a status card OLIMP marked
+(a failed task, failing CI, a conflict), and the panel notifies with its headline, or its own
+words for the card, when it is new. A bare `OLIMP:IMPORTANT` takes the answer's first line.
 
 **Tools and the token.** A manager runs only on Claude (`MANAGER_AGENTS`): with `--tools ""`
 (no built-in tool: no shell, no reading or editing files) and `--allowedTools mcp__olimp`, in its
@@ -1302,19 +1347,24 @@ database has no token at all, and a token that leaked is worth nothing after its
 `spaceAgentRoute` acts as the owner and lets the agent read the Now pages, pull requests, tasks
 and automations of its projects and the workspace's goals, start and continue a plain task (no
 variants or subtasks, always in a worktree of its own) where it has `write`, at most 5 a turn
-(`countTurnTask`), follow tasks and file them under goals, move a task it follows to another open
-goal or under none (`olimp_move_task`, a `move` card the person approves), create goals, at most
-3 a turn (`countTurnGoal`), propose to pause, finish or close one (`olimp_set_goal_state`: a
-`goal` card for `paused`, `done` and `closed` alike, as in Cezar; reopening and turning
-automations on again stay the person's), keep the memory of a goal or, with `shared`, of the
-workspace (`olimp_remember`, `olimp_forget`), propose
-cards and ask questions; everything else is `403 manager.toolForbidden`. The workspace's
-settings bend this: with `autonomy` `ask` a look starts no task (`manager.autonomyAsk`), with
-`all` a move and a goal's state apply at once instead of a card; `merges` `off` refuses a merge
-proposal (`manager.mergesOff`) and `auto` approves it at once as the owner, which only an admin's
-workspace may choose. The rules a turn follows (`rulesText` in `src/managers.ts`) and the shared
-memory go into the head of every prompt, so a changed setting holds from the next turn without a
-new session.
+(`countTurnTask`), cancel a task it started (any it follows with `cancelAny`;
+`olimp_cancel_task`), follow tasks and file them under goals, watch pull requests
+(`olimp_watch_pull_request`), move a task it follows to another open goal or under none
+(`olimp_move_task`, a `move` card the person approves), create goals with a kind and an opening
+brief, at most 3 a turn (`countTurnGoal`), propose to finish one with the evidence
+(`olimp_propose_goal_completion`; pausing, reopening and turning automations on again stay the
+person's), propose a split, a clean-up or a hand-off (`olimp_propose_split`,
+`olimp_propose_cleanup`, `olimp_propose_handoff`), keep the memory of a goal or, with `shared`, of
+the workspace (`olimp_remember`, `olimp_forget`), propose cards and ask questions; everything else
+is `403 manager.toolForbidden`. The settings in force for the turn's chat (`effective`: the
+goal's, else the workspace's) bend this: `autonomy` is told to the agent (`ask` asks before any
+task, `all` moves tasks at once instead of a card), `merges` `off` refuses a merge proposal
+(`manager.mergesOff`) and `auto` approves it at once as the owner, which only an admin's
+workspace may choose; a merge takes the stricter of the turn's chat and the goal the agent names,
+so naming a goal that merges at once gets around nothing. The rules a turn follows (`rulesText`
+in `src/manager-prompts.ts`) and the
+shared memory go into the head of every prompt, so a changed setting holds from the next turn
+without a new session.
 
 **Agent chain.** A workspace runs on its first agent and login, then up to 3 `backups`. A turn
 that stops on the agent's limits or credits (`accountFailure` in `src/trace.ts`) or a missing
@@ -1323,8 +1373,8 @@ with a `switched` notice. `failback` `auto` starts every turn at the first slot 
 at `agentSlot`. A chat keeps one session: a slot whose login does not have it starts a new one
 told of the chat so far, as after a lost session.
 
-**Rest.** `state` `paused` or `closed` (`setSpaceState`, one transaction with its `spaceState`
-notice) stops the turn at work, the drain and the clock for the workspace, and `runDue` skips the
+**Rest.** `state` `paused` (`setSpaceState`, one transaction with its `spaceState` notice) stops
+the turn at work, the drain, follow-ups and watches for the workspace, and `runDue` skips the
 automations linked to its goals; messages, answers and the agent's writes of a turn that outlived
 it are refused, card decisions are not. `active` again wakes it. A goal or task of
 another workspace is not found, and a task outside its projects is `manager.projectForbidden`. What it files goes under the goal it names, else under the goal of
@@ -1344,14 +1394,19 @@ second decision gets `manager.cardDecided`), OLIMP reads GitHub or the automatio
 a stale card (`dismissed` with `closed`), else merges with `gh api … /merge` pinned to `sha`
 (GitHub refuses another head) or saves the automation turned on, links it to the card's goal, and
 the card ends `done` or `failed` with the reason. A `goal` card's approval sets the goal's state
-and a `move` card's moves the task (`changeGoalState`, `moveTask` in `src/managers.ts`), so
-pausing, closing or finishing a goal and moving a task stay a person's decision, as in Cezar; a goal card
+and a `move` card's moves the task (`changeGoalState`, `moveTask` in `src/managers.ts`); a split
+(`carrySplit`) makes its new goal if it has one, then passes the request on as the person's
+message there or files the task, a clean-up (`carryCleanup`) files the goals' tasks and
+automations under the goal kept and marks them done or deletes them (leaving a goal whose chat a
+turn is answering, and in `delete` mode one that is not empty), and a hand-off (`carryHandoff`)
+makes a `once` goal in the other workspace with the body as the person's first message, which
+wakes it. So finishing a goal and moving work stay a person's decision, as in Cezar; a goal card
 whose goal is already in that state, or a move whose task is already there, closes as `settled`,
 one whose goal or task is gone as `gone`. Every outcome is an `event` message in the
 card's chat for the agent's next turn there or its next look, naming the card by id and target, never by a title someone else
-wrote; when the card's goal is not open (paused, finished or closed, perhaps by that very card)
+wrote; when the card's goal is not open (paused or finished, perhaps by that very card)
 or is gone, it goes to the workspace's own chat instead (`tellCard`), since such a goal's chat
-gets no turn. Each look closes the pending cards that went stale.
+gets no turn. Each check closes the pending cards that went stale.
 
 **Questions** carry two to six options with distinct labels; `answerSpaceQuestion` writes the
 answer only while there is none, and the answer becomes an `answer` message in the question's
@@ -1360,7 +1415,7 @@ chat that wakes the agent there, with the question quoted in its prompt.
 **From managers to goals.** Migration 34 replaced the tables of one manager each with workspaces
 and goals and moved the rows in the same transaction (`managersToGoals`, a migration's `run` step
 after its SQL). Managers of one owner with the same projects and access share a workspace, named
-by those projects, whose agent, model, level, cadence and look state are the oldest one's; each
+by those projects, whose agent, model, level and look state are the oldest one's; each
 manager becomes a goal with its id, its name as the title, its goal as the purpose, its
 instructions and character, `open`. Its messages (with their `seq`), questions, tasks and cards
 move into the goal's chat; of two undecided cards of one target in a shared workspace the newer

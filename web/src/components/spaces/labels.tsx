@@ -1,18 +1,9 @@
-import { CheckCircle2Icon, CircleDotIcon, CircleSlashIcon, PauseCircleIcon } from "lucide-react";
+import { CheckCircle2Icon, CircleDotIcon, PauseCircleIcon } from "lucide-react";
 import { useNow, useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
-import { ageParts, cadenceParts, type SpaceState, spaceState } from "@/lib/spaces";
+import { ageParts, type SpaceState, spaceState } from "@/lib/spaces";
 import type { GoalState, SpaceView } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
-// "Every 15 min", "Every 4 h", "Once a day".
-export function useCadenceLabel() {
-    const t = useTranslations("web");
-    return (minutes: number) => {
-        const { unit, count } = cadenceParts(minutes);
-        return t(`spaces.cadence.${unit}`, { count });
-    };
-}
 
 // A short age beside a name: "now", "5 min", "3 h", "2 d".
 export function Age({ iso, className }: { iso: string; className?: string }) {
@@ -43,7 +34,7 @@ export function SpaceStateText({
 }) {
     const t = useTranslations("web");
     const state = spaceState(space);
-    // A paused or closed workspace says so unless something waits: it takes no turns until resumed.
+    // A paused workspace says so unless something waits: it takes no turns until resumed.
     if (space.state !== "active" && state !== "waiting")
         return (
             <span className={cn("text-muted-foreground", className)}>
@@ -63,7 +54,6 @@ const GOAL_ICON: Record<GoalState, typeof CircleDotIcon> = {
     open: CircleDotIcon,
     paused: PauseCircleIcon,
     done: CheckCircle2Icon,
-    closed: CircleSlashIcon,
 };
 
 export function GoalStateIcon({ state, className }: { state: GoalState; className?: string }) {
@@ -75,7 +65,6 @@ const GOAL_BADGE: Record<GoalState, "info" | "secondary" | "constructive" | "out
     open: "info",
     paused: "secondary",
     done: "constructive",
-    closed: "outline",
 };
 
 export function GoalStateBadge({ state }: { state: GoalState }) {

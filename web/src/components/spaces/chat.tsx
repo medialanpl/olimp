@@ -1,5 +1,6 @@
 import {
     ArrowDownIcon,
+    BellRingIcon,
     MessageSquareIcon,
     PauseCircleIcon,
     PlayIcon,
@@ -19,6 +20,7 @@ import {
     NoticeLine,
     QuestionCard,
     TaskCard,
+    TaskUpdateCard,
     ToolRuns,
 } from "@/components/spaces/cards";
 import { RouteLines } from "@/components/spaces/routes";
@@ -64,6 +66,7 @@ function AgentAnswer({
     avatar: ReactNode;
     name: string;
 }) {
+    const t = useTranslations("web");
     const format = useFormat();
     return (
         <div className="flex gap-3">
@@ -73,6 +76,17 @@ function AgentAnswer({
                     <span className="font-medium text-foreground">{name}</span> ·{" "}
                     {format.dateTime(message.createdAt)}
                 </p>
+                {message.important && (
+                    <p className="flex flex-wrap items-center gap-2 text-sm">
+                        <Badge variant="destructive">
+                            <BellRingIcon />
+                            {t("spaces.chat.important")}
+                        </Badge>
+                        {message.headline && (
+                            <span className="font-medium wrap-anywhere">{message.headline}</span>
+                        )}
+                    </p>
+                )}
                 <ToolRuns tools={message.tools} />
                 <Markdown>{message.text}</Markdown>
             </div>
@@ -187,6 +201,13 @@ export function ChatView({
         const { message } = item;
         if (message.role === "manager")
             return <AgentAnswer message={message} avatar={avatar} name={name} />;
+        if (message.notice === "task")
+            return (
+                <TaskUpdateCard
+                    message={message}
+                    task={tasks.find((t) => t.task === message.ref)}
+                />
+            );
         if (message.role === "notice") return <NoticeLine message={message} />;
         return (
             <UserTurn text={message.text} author={message.author} createdAt={message.createdAt}>
@@ -298,8 +319,8 @@ export function ChatView({
 }
 
 // The message box of a chat: the workspace's model and effort beside it, and Stop while a turn
-// of this chat runs. `closed` says why it takes no message (a goal that is not open); a paused or
-// closed workspace takes none either, and offers to resume it.
+// of this chat runs. `closed` says why it takes no message (a goal that is not open); a paused
+// workspace takes none either, and offers to resume it.
 export function ChatComposer({
     space,
     goal,
@@ -330,11 +351,7 @@ export function ChatComposer({
                     onClick={() => update.mutate({ state: "active" })}
                 >
                     {update.isPending ? <Spinner /> : <PlayIcon />}
-                    {t(
-                        space.state === "closed"
-                            ? "spaces.lifecycle.reopen"
-                            : "spaces.lifecycle.resume",
-                    )}
+                    {t("spaces.lifecycle.resume")}
                 </Button>
                 <FormError error={update.error} />
             </AlertDescription>

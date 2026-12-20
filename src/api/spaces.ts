@@ -4,13 +4,11 @@ import type { Config } from "../config.ts";
 import { HttpError, readJson, requireAdmin, text } from "../http.ts";
 import { type Locale, localeFrom } from "../i18n.ts";
 import {
+    GOAL_KINDS,
     GOAL_MEMORY_KEY,
     GOAL_MEMORY_MAX,
     GOAL_MEMORY_TEXT_MAX,
     GOAL_STATES,
-    MANAGER_CADENCE_DEFAULT,
-    MANAGER_CADENCE_MAX,
-    MANAGER_CADENCE_MIN,
     MANAGER_CHARACTER,
     MANAGER_GOAL_MAX,
     MANAGER_INSTRUCTIONS_MAX,
@@ -77,6 +75,11 @@ const GOAL_PATH = new RegExp(
 
 // ---- Input ----
 
+// The account a workspace runs for (null: no accounts).
+async function ownerOf(store: Store, space: Space): Promise<User | null> {
+    return space.author ? ((await store.user(space.author)) ?? null) : null;
+}
+
 export function projectsOf(value: unknown): SpaceProject[] {
     if (!Array.isArray(value) || value.length > MANAGER_PROJECTS_MAX)
         throw new HttpError(400, "manager.invalidProjects", { max: MANAGER_PROJECTS_MAX });
@@ -92,20 +95,6 @@ export function projectsOf(value: unknown): SpaceProject[] {
         seen.add(repo);
         return { repo, access: (access ?? "read") as SpaceAccess };
     });
-}
-
-function cadenceOf(value: unknown): number {
-    if (
-        typeof value !== "number" ||
-        !Number.isInteger(value) ||
-        value < MANAGER_CADENCE_MIN ||
-        value > MANAGER_CADENCE_MAX
-    )
-        throw new HttpError(400, "manager.invalidCadence", {
-            min: MANAGER_CADENCE_MIN,
-            max: MANAGER_CADENCE_MAX,
-        });
-    return value;
 }
 
 export function characterOf(value: unknown): string {
@@ -220,9 +209,6 @@ export async function spaceInput(
             ? text(body.instructions, "instructions", MANAGER_INSTRUCTIONS_MAX, false)
             : (current?.instructions ?? ""),
         projects,
-        cadence: has("cadence")
-            ? cadenceOf(body.cadence)
-            : (current?.cadence ?? MANAGER_CADENCE_DEFAULT),
         agent,
         model,
         effort,
@@ -245,12 +231,31 @@ export async function spaceInput(
         merges: has("merges")
             ? oneOf(body.merges, "merges", SPACE_MERGES)
             : (current?.merges ?? "card"),
+        followUp: has("followUp") ? flag(body.followUp, "followUp") : (current?.followUp ?? true),
+        cancelAny: has("cancelAny")
+            ? flag(body.cancelAny, "cancelAny")
+            : (current?.cancelAny ?? false),
     };
+}
+
+function flag(value: unknown, field: string): boolean {
+    if (typeof value !== "boolean")
+        throw new HttpError(400, "space.invalidSetting", { field, values: "true, false" });
+    return value;
+}
+
+// A goal's own setting over its workspace's, or null to follow the workspace.
+function overrideOf<T extends string>(
+    value: unknown,
+    field: string,
+    values: readonly T[],
+): T | null {
+    return value === null ? null : oneOf(value, field, values);
 }
 
 // Merging at once is an admin's, as merging is: only a workspace whose owner may merge takes it
 // (`owner` null: no accounts).
-export function mayMergeAuto(input: Pick<SpaceInput, "merges">, owner: User | null): void {
+export function mayMergeAuto(input: { merges: string | null }, owner: User | null): void {
     if (input.merges === "auto" && !ownerMerges(owner))
         throw new HttpError(403, "space.autoMergeNeedsAdmin");
 }
@@ -283,12 +288,16 @@ export function goalInput(
         purpose: has(purpose)
             ? text(body[purpose], purpose, MANAGER_GOAL_MAX, false)
             : (current?.purpose ?? ""),
-        instructions: has("instructions")
-            ? text(body.instructions, "instructions", MANAGER_INSTRUCTIONS_MAX, false)
-            : (current?.instructions ?? ""),
-        character: has("character")
-            ? characterOf(body.character)
-            : (current?.character ?? DEFAULT_CHARACTER),
+        kind: has("kind") ? oneOf(body.kind, "kind", GOAL_KINDS) : (current?.kind ?? "ongoing"),
+        autonomy: has("autonomy")
+            ? overrideOf(body.autonomy, "autonomy", SPACE_AUTONOMY)
+            : (current?.autonomy ?? null),
+        merges: has("merges")
+            ? overrideOf(body.merges, "merges", SPACE_MERGES)
+            : (current?.merges ?? null),
+        notify: has("notify")
+            ? overrideOf(body.notify, "notify", SPACE_NOTIFY)
+            : (current?.notify ?? null),
     };
 }
 
@@ -367,8 +376,24 @@ async function spaceView(store: Store, space: Space, actor: User | null, known?:
         pendingCards: all.pendingCards,
         openQuestions: all.openQuestions,
         latest: own.latest,
+        // The panel's notification of what the agent marked important, in any chat.
+        important: await importantOf(store, space.id),
         seen: seen.seq(null),
         visitedAt: seen.visitedAt,
+    };
+}
+
+// The agent's answer with its headline, or a status card OLIMP marked (a failed task, a watched
+// pull request with failing checks or a conflict), which the panel words itself.
+async function importantOf(store: Store, space: string) {
+    const found = await store.latestImportant(space);
+    if (!found) return null;
+    const notice = found.role === "notice" && found.notice ? found.notice : null;
+    return {
+        seq: found.seq,
+        goal: found.goal,
+        headline: notice ? null : found.headline || found.text.slice(0, PREVIEW_MAX),
+        notice: notice ? { kind: notice, text: found.text } : null,
     };
 }
 
@@ -517,7 +542,7 @@ async function waitingView(store: Store, actor: User | null) {
         const goalOf = (id: string | null) => {
             const goal = id ? goals.find((g) => g.id === id) : undefined;
             return goal
-                ? { id: goal.id, title: goal.title, character: goal.character, state: goal.state }
+                ? { id: goal.id, title: goal.title, character: space.character, state: goal.state }
                 : null;
         };
         for (const card of await store.spaceCards(space.id, {}, ["pending"]))
@@ -536,7 +561,7 @@ async function waitingView(store: Store, actor: User | null) {
                 goal: goalOf(question.goal),
                 question,
             });
-        for (const chat of [null, ...goals.filter((g) => g.state !== "closed").map((g) => g.id)]) {
+        for (const chat of [null, ...goals.map((g) => g.id)]) {
             const latest = await store.latestSpaceMessage(space.id, { goal: chat }, TOLD_ROLES);
             if (!latest || latest.seq <= seen.seq(chat)) continue;
             unread.push({
@@ -811,11 +836,7 @@ async function spaceRoute(
             const state =
                 body.state !== undefined ? oneOf(body.state, "state", SPACE_STATES) : null;
             const input = await spaceInput(store, cfg, home, body, space);
-            if (input.merges !== space.merges)
-                mayMergeAuto(
-                    input,
-                    space.author ? ((await store.user(space.author)) ?? null) : null,
-                );
+            if (input.merges !== space.merges) mayMergeAuto(input, await ownerOf(store, space));
             const slot = body.agentSlot !== undefined ? slotOf(body.agentSlot, input) : undefined;
             await store.updateSpace(id, input, slot);
             if (state) {
@@ -870,7 +891,9 @@ async function spaceRoute(
             return [200, await Promise.all(goals.map((g) => goalView(store, g, seen)))];
         }
         if (method === "POST") {
-            const goal = await store.createGoal(id, goalInput(await readJson(req)));
+            const input = goalInput(await readJson(req));
+            if (input.merges) mayMergeAuto(input, await ownerOf(store, space));
+            const goal = await store.createGoal(id, input);
             return [201, await goalView(store, goal, await seenOf(store, id, actor))];
         }
         return undefined;
@@ -923,7 +946,7 @@ async function sayNew(
                 a.projects.length - b.projects.length || b.updatedAt.localeCompare(a.updatedAt),
         );
     const found = own.find((s) => s.state === "active");
-    // A paused workspace of the project is resumed, not doubled; a closed one is put away.
+    // A paused workspace of the project is resumed, not doubled.
     const paused = own.find((s) => s.state === "paused");
     if (!found && paused) mustBeActive(paused);
     const space =
@@ -975,6 +998,7 @@ async function goalRoute(
             const body = await readJson(req);
             const state = body.state !== undefined ? stateOf(body.state) : undefined;
             const input = goalInput(body, goal);
+            if (input.merges !== goal.merges) mayMergeAuto(input, await ownerOf(store, space));
             await store.updateGoal(id, input);
             const changed =
                 state && state !== goal.state

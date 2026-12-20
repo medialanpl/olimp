@@ -4,6 +4,7 @@ import { Link, Outlet, useLocation, useMatch, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 import { AppSidebar } from "@/components/app-sidebar";
 import { OlimpLogo } from "@/components/logo";
+import { useNoticeLine } from "@/components/spaces/cards";
 import { SpacesTabBar } from "@/components/spaces/phone";
 import { openSay, SayDialog, useSayShortcut } from "@/components/spaces/say";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import { NEW_TASK, useCurrentRepo } from "@/lib/nav";
 import { notifyEnabled } from "@/lib/notify";
 import { useSpaces } from "@/lib/space-queries";
 import {
+    goalPath,
     isChatPage,
     isSpacesPath,
     type SpaceSnapshot,
@@ -47,6 +49,7 @@ function useSpaceNotifications() {
     const navigate = useNavigate();
     const spaces = useSpaces();
     const last = useRef<SpaceSnapshot | null>(null);
+    const noticeLine = useNoticeLine();
     useEffect(() => {
         if (!spaces.data) return;
         const { alerts, snapshot } = spaceAlerts(last.current, spaces.data);
@@ -57,15 +60,21 @@ function useSpaceNotifications() {
                 body:
                     alert.kind === "decisions"
                         ? t("spaces.needsYou", { count: alert.count })
-                        : alert.text,
+                        : alert.kind === "important" && alert.notice
+                          ? noticeLine(alert.notice)
+                          : (alert.text ?? ""),
                 tag: `space-${alert.space}`,
             });
             note.onclick = () => {
                 window.focus();
-                void navigate(spacePath(alert.space));
+                void navigate(
+                    alert.kind === "important" && alert.goal
+                        ? goalPath(alert.space, alert.goal)
+                        : spacePath(alert.space),
+                );
             };
         }
-    }, [spaces.data, t, navigate]);
+    }, [spaces.data, t, navigate, noticeLine]);
 }
 
 // Below lg the sidebar is a sheet, so the bar keeps what its header shows: the logo and the new task.

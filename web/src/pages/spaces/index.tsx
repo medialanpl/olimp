@@ -14,7 +14,7 @@ import { agentLabel } from "@/components/agent-mark";
 import { CharacterAvatar } from "@/components/character-avatar";
 import { ErrorState, FormError, Loading, PageHeader } from "@/components/page";
 import { PageHeaderSkeleton, TableSkeleton } from "@/components/skeletons";
-import { SpaceStateText, useCadenceLabel } from "@/components/spaces/labels";
+import { SpaceStateText } from "@/components/spaces/labels";
 import { PhoneSpaceList, PhoneSpaceListSkeleton, usePhone } from "@/components/spaces/phone";
 import { openSay } from "@/components/spaces/say";
 import { ColumnHead, useTableLabels } from "@/components/table-labels";
@@ -47,7 +47,7 @@ import {
 } from "@/lib/spaces";
 import type { SpaceView } from "@/lib/types";
 
-const COLUMN_NAMES = ["space", "projects", "goals", "waiting", "cadence", "model"] as const;
+const COLUMN_NAMES = ["space", "projects", "goals", "waiting", "model"] as const;
 
 function Head<TValue extends CellData>({
     column,
@@ -60,11 +60,6 @@ function Head<TValue extends CellData>({
 }) {
     const t = useTranslations("web");
     return <ColumnHead column={column} title={t(`spaces.all.columns.${name}`)} end={end} />;
-}
-
-function CadenceCell({ minutes }: { minutes: number }) {
-    const cadence = useCadenceLabel();
-    return <span className="text-sm whitespace-nowrap">{cadence(minutes)}</span>;
 }
 
 function ModelCell({ space }: { space: SpaceView }) {
@@ -156,12 +151,6 @@ function columns(onDelete: (s: SpaceView) => void): DataTableColumnDef<SpaceView
             cell: ({ row }) => (
                 <span className="text-sm tabular-nums">{waitingOf(row.original) || "–"}</span>
             ),
-        },
-        {
-            id: "cadence",
-            accessorKey: "cadence",
-            header: ({ column }) => <Head column={column} name="cadence" />,
-            cell: ({ row }) => <CadenceCell minutes={row.original.cadence} />,
         },
         {
             id: "model",

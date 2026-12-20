@@ -8,7 +8,6 @@ import type {
     SpaceCard,
     SpaceDetail,
     SpaceMessage,
-    SpaceProject,
     SpaceQuestion,
     SpaceView,
     TrackedTask,
@@ -69,7 +68,7 @@ type Waits = Pick<SpaceView, "pendingCards" | "openQuestions">;
 // What waits for the person: cards to decide and questions to answer.
 export const waitingOf = (item: Waits) => item.pendingCards + item.openQuestions;
 
-export const isFinished = (state: GoalState) => state === "done" || state === "closed";
+export const isFinished = (state: GoalState) => state === "done";
 
 // The goals the sidebar and the workspace list: open ones first, then paused, each the oldest
 // first (a goal keeps its place); finished ones go to their own page.
@@ -92,29 +91,24 @@ export function finishedGoals<T extends Pick<GoalView, "state" | "stateChangedAt
 export const byCreation = <T extends Pick<SpaceView, "createdAt">>(list: T[]) =>
     [...list].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
-// A paused or closed workspace rests: its agent starts nothing and it takes no messages.
+// A paused workspace rests: its agent starts nothing and it takes no messages.
 export const isResting = (space: Pick<SpaceView, "state">) => space.state !== "active";
 
 // The sidebar's order, as Cezar's: the workspaces at work, then the paused ones, each the oldest
-// first; the closed ones apart, under their own fold.
-export function orderSpaces<T extends Pick<SpaceView, "state" | "createdAt">>(
-    list: T[],
-): { open: T[]; closed: T[] } {
+// first.
+export function orderSpaces<T extends Pick<SpaceView, "state" | "createdAt">>(list: T[]): T[] {
     const sorted = byCreation(list);
-    return {
-        open: [
-            ...sorted.filter((s) => s.state === "active"),
-            ...sorted.filter((s) => s.state === "paused"),
-        ],
-        closed: sorted.filter((s) => s.state === "closed"),
-    };
+    return [
+        ...sorted.filter((s) => s.state === "active"),
+        ...sorted.filter((s) => s.state === "paused"),
+    ];
 }
 
 // The line under a workspace in the sidebar (Cezar's managerRowPreview): that it rests, what
 // waits for the person, that its agent works, else the start of the latest it wrote. A catalog
 // key under web.spaces.row, or the text itself.
 export type SpacePreview =
-    | { key: "closed" | "paused" | "working" | "empty" | "notice" }
+    | { key: "paused" | "working" | "empty" | "notice" }
     | { key: "questions" | "cards"; count: number }
     | { text: string };
 
@@ -124,7 +118,6 @@ export function spacePreview(
         "state" | "openQuestions" | "pendingCards" | "turn" | "queued" | "latest"
     >,
 ): SpacePreview {
-    if (space.state === "closed") return { key: "closed" };
     if (space.state === "paused") return { key: "paused" };
     if (space.openQuestions > 0) return { key: "questions", count: space.openQuestions };
     if (space.pendingCards > 0) return { key: "cards", count: space.pendingCards };
@@ -151,28 +144,55 @@ export function plainLine(markdown: string): string {
         .trim();
 }
 
-// What the workspaces had when the panel last looked: what waited and their own chat's latest.
-export type SpaceSnapshot = Map<string, { waiting: number; seq: number }>;
+// What the workspaces had when the panel last looked: what waited, their own chat's latest and
+// the latest answer marked important.
+export type SpaceSnapshot = Map<string, { waiting: number; seq: number; important: number }>;
 
 export type SpaceAlert =
     | { space: string; name: string; kind: "decisions"; count: number }
+    | {
+          space: string;
+          name: string;
+          kind: "important";
+          goal: string | null;
+          // The agent's headline, or null for a status card the panel words from `notice`.
+          text: string | null;
+          notice: { kind: string; text: string } | null;
+      }
     | { space: string; name: string; kind: "message"; text: string };
 
-// What to tell the person of, by each workspace's setting (notify): more cards and questions
-// for "decisions" and "everything", a new message of the manager also for "everything". The
+// What to tell the person of, by each workspace's setting (notify), as in Cezar: an answer its
+// agent marked important (the server leaves out a goal whose notifications are off) and more
+// cards and questions unless it is off, a new message of the manager also for "everything". The
 // first look only takes the snapshot, and a workspace new since tells of nothing yet.
 export function spaceAlerts(
     previous: SpaceSnapshot | null,
-    list: Pick<SpaceView, "id" | "name" | "notify" | "pendingCards" | "openQuestions" | "latest">[],
+    list: Pick<
+        SpaceView,
+        "id" | "name" | "notify" | "pendingCards" | "openQuestions" | "latest" | "important"
+    >[],
 ): { alerts: SpaceAlert[]; snapshot: SpaceSnapshot } {
     const snapshot: SpaceSnapshot = new Map(
-        list.map((s) => [s.id, { waiting: waitingOf(s), seq: s.latest?.seq ?? 0 }]),
+        list.map((s) => [
+            s.id,
+            { waiting: waitingOf(s), seq: s.latest?.seq ?? 0, important: s.important?.seq ?? 0 },
+        ]),
     );
     const alerts: SpaceAlert[] = [];
     for (const space of previous ? list : []) {
         const before = previous?.get(space.id);
         const now = snapshot.get(space.id);
-        if (!before || !now || space.notify === "off") continue;
+        if (!before || !now) continue;
+        if (space.important && now.important > before.important)
+            alerts.push({
+                space: space.id,
+                name: space.name,
+                kind: "important",
+                goal: space.important.goal,
+                text: space.important.headline,
+                notice: space.important.notice,
+            });
+        if (space.notify === "off") continue;
         if (now.waiting > before.waiting)
             alerts.push({
                 space: space.id,
@@ -183,6 +203,7 @@ export function spaceAlerts(
         else if (
             space.notify === "everything" &&
             now.seq > before.seq &&
+            now.seq !== now.important &&
             space.latest?.role === "manager"
         ) {
             const text = plainLine(space.latest.text ?? "");
@@ -212,17 +233,20 @@ export function isUnread(item: Pick<SpaceView, "latest" | "seen">): boolean {
     );
 }
 
-// The catalog key of a card's kind: a goal card is named by the state it proposes.
+// The catalog key of a card's kind: a goal card is named by the state it proposes, a move that
+// splits work off a goal is a split.
 export type CardKindKey =
     | "merge"
     | "automation"
     | "goal.done"
-    | "goal.closed"
     | "goal.paused"
-    | "move";
-export function cardKindKey(card: Pick<SpaceCard, "kind" | "state">): CardKindKey {
+    | "move"
+    | "split"
+    | "cleanup"
+    | "handoff";
+export function cardKindKey(card: Pick<SpaceCard, "kind" | "state" | "target">): CardKindKey {
+    if (card.kind === "move") return card.target.startsWith("split:") ? "split" : "move";
     if (card.kind !== "goal") return card.kind;
-    if (card.state === "closed") return "goal.closed";
     return card.state === "paused" ? "goal.paused" : "goal.done";
 }
 
@@ -236,13 +260,16 @@ export type ChatEntry =
 
 const ORDER: Record<ChatEntry["kind"], number> = { message: 0, task: 1, card: 2, question: 3 };
 
+const HIDDEN_ROLES = new Set<SpaceMessage["role"]>(["event", "answer", "followup"]);
+
 const isOpenCard = (card: SpaceCard) => card.status === "pending" || card.status === "approved";
 
 // One chat as one line in time: the messages a person reads, and the cards, questions and tasks
 // of that chat (`goal`, null for the workspace's own) where they appeared. `complete` says the
 // oldest message is loaded; until then what is older than the loaded messages waits for "Load
 // earlier", except a card or question that still waits for the person, which is always there.
-// An answer shows in its question, and OLIMP's events to the agent are not the person's to read.
+// An answer shows in its question, and OLIMP's events and follow-ups to the agent are not the
+// person's to read (the status card OLIMP posted with a follow-up is).
 export function chatEntries({
     goal,
     messages,
@@ -262,7 +289,7 @@ export function chatEntries({
     const shown = (at: string, open = false) => open || at >= from;
     const entries: ChatEntry[] = [
         ...messages
-            .filter((m) => m.goal === goal && m.role !== "event" && m.role !== "answer")
+            .filter((m) => m.goal === goal && !HIDDEN_ROLES.has(m.role))
             .map((message) => ({ kind: "message" as const, at: message.createdAt, message })),
         ...cards
             .filter((card) => card.goal === goal && shown(card.createdAt, isOpenCard(card)))
@@ -395,19 +422,6 @@ export function changesSince(
 
 // ---- Time ----
 
-// The cadences the panel offers, in minutes (the API takes 5 to 1440).
-export const CADENCES = [5, 15, 30, 60, 240, 1440] as const;
-
-// A cadence as the panel says it: in minutes, whole hours or days.
-export function cadenceParts(minutes: number): {
-    unit: "minutes" | "hours" | "days";
-    count: number;
-} {
-    if (minutes % 1440 === 0) return { unit: "days", count: minutes / 1440 };
-    if (minutes % 60 === 0) return { unit: "hours", count: minutes / 60 };
-    return { unit: "minutes", count: minutes };
-}
-
 // How long ago, as a short age beside a name: now, minutes, hours, days.
 export function ageParts(
     iso: string,
@@ -420,8 +434,8 @@ export function ageParts(
     return { unit: "days", count: Math.floor(minutes / (24 * 60)) };
 }
 
-// How the last look at the projects went: at work now, never yet, failed (the failures in a row
-// space the next ones out), told something in the chat since, or found nothing worth it.
+// How the last look at the projects the person asked for (Check now) went: at work now, never
+// yet, failed, told something in the chat since, or found nothing worth it.
 export type CheckResult = "running" | "never" | "failed" | "reported" | "quiet";
 
 export function lastCheck(
@@ -433,21 +447,6 @@ export function lastCheck(
     if (item.latest?.role === "manager" && item.latest.createdAt >= item.checkedAt)
         return "reported";
     return "quiet";
-}
-
-// The tasks closing a goal cancels, as `changeGoalState` in src/managers.ts does: those the
-// workspace started, queued or running, in a project it may write to today.
-export function cancelledOnClose(
-    tasks: Pick<TrackedTask, "started" | "status" | "repo">[],
-    projects: Pick<SpaceProject, "repo" | "access">[],
-): number {
-    const writes = new Set(projects.filter((p) => p.access === "write").map((p) => p.repo));
-    return tasks.filter(
-        (task) =>
-            task.started &&
-            (task.status === "queued" || task.status === "running") &&
-            writes.has(task.repo),
-    ).length;
 }
 
 // ---- The first run ----

@@ -189,7 +189,6 @@
     },
     "manager": {
         "invalidProjects": "projects: expected at most {max} projects, each once, with its repo and access write or read.",
-        "invalidCadence": "cadence: expected whole minutes from {min} to {max}.",
         "invalidCharacter": "character: expected the id of a character, such as zeus.",
         "agentUnsupported": "A manager cannot run on {agent}: only {agents} can be held to OLIMP's tools and resume its session.",
         "invalidPage": "Expected before as a message number and limit as at most {max} messages.",
@@ -198,7 +197,7 @@
         "cardDecided": "This card was already decided (it is {status}).",
         "invalidAnswer": "answer: expected one of the options: {options}.",
         "questionAnswered": "This question already has an answer.",
-        "toolForbidden": "A manager may not do this: it reads its projects, starts and continues tasks, keeps its workspace's goals in order, proposes cards and asks questions.",
+        "toolForbidden": "A manager may not do this: it reads its projects, starts, continues and cancels tasks, keeps its workspace's goals in order, proposes cards and asks questions.",
         "invalidToken": "The manager's token is invalid or its turn has ended.",
         "projectForbidden": "The manager has no access to project {repo} for this.",
         "invalidOptions": "options: expected {min} to {max} options with different labels.",
@@ -216,9 +215,18 @@
         "turnGoalsLimit": "One turn of a manager creates at most {max} goals.",
         "taskNotFollowed": "The workspace does not follow task {task}: follow it first.",
         "taskThere": "Task {task} is filed there already.",
-        "autonomyAsk": "This workspace asks before it starts work: in a look, ask the person with a question instead of starting or continuing a task.",
         "mergesOff": "This workspace does not propose merges: say in the chat that the pull request is ready.",
-        "spaceResting": "Workspace is {state}: the person paused or closed it, so start, change or propose nothing more; only reading is open until it is resumed."
+        "spaceResting": "Workspace is {state}: the person paused it, so start, change or propose nothing more; only reading is open until it is resumed.",
+        "autonomyAsk": "This workspace asks before it starts work: in a follow-up, ask the person with a question instead of starting or continuing a task.",
+        "lookReadOnly": "A look is read-only: ask the person with a question or keep memory, and start, change or propose nothing.",
+        "splitNeedsGoal": "A split is proposed only in an open goal's chat, about its latest request or a task filed under it.",
+        "splitSameGoal": "The work is already in that goal: name another goal or a title for a new one.",
+        "splitNothing": "This goal's chat has no request from the person to split off.",
+        "goalNotEmpty": "Goal {goal} still has tasks or automations: merge it into another goal instead of deleting it.",
+        "handoffCanWrite": "This workspace can write to {repo}: start the task here instead of handing it over.",
+        "handoffNoWorkspace": "No other active workspace of the same person can write to {repo}.",
+        "watchesLimit": "A workspace watches at most {max} pull requests: drop a watch first.",
+        "cancelOwnOnly": "This workspace may cancel only tasks it started: task {task} is not one of them."
     },
     "space": {
         "notFound": "Workspace {space} does not exist.",
@@ -248,7 +256,9 @@
         "outsideSpace": "Project {repo} is not one of this workspace's.",
         "taskNotFiled": "Task {task} is not filed under this goal.",
         "automationNotLinked": "Automation {automation} does not serve this goal.",
-        "automationElsewhere": "Automation {automation} already serves a goal of another workspace: unlink it there first."
+        "automationElsewhere": "Automation {automation} already serves a goal of another workspace: unlink it there first.",
+        "invalidBrief": "{field}: expected at most {max} lines, each one line of at most {length} characters.",
+        "invalidKind": "kind: expected once or ongoing."
     },
     "say": {
         "question": "Where should “{title}” go?",
@@ -2872,7 +2882,8 @@
             },
             "turn": {
                 "chat": "Answering",
-                "check": "Looking at the projects"
+                "check": "Looking at the projects",
+                "followup": "Following up"
             },
             "access": {
                 "write": "Can start tasks",
@@ -2888,11 +2899,6 @@
                 "hours": "{count} h",
                 "days": "{count} d"
             },
-            "cadence": {
-                "minutes": "Every {count} min",
-                "hours": "{count, plural, one {Every hour} other {Every # hours}}",
-                "days": "{count, plural, one {Once a day} other {Every # days}}"
-            },
             "check": {
                 "running": "Looking now",
                 "never": "Not yet",
@@ -2903,43 +2909,37 @@
             "goalState": {
                 "open": "Open",
                 "paused": "Paused",
-                "done": "Done",
-                "closed": "Closed"
+                "done": "Done"
             },
             "goalAction": {
                 "open": "Open",
                 "paused": "Pause",
                 "done": "Mark done",
-                "closed": "Close goal",
                 "resume": "Resume",
                 "reopen": "Reopen",
                 "more": "More states"
             },
             "goalConfirm": {
                 "open": "{title} takes messages and new work again.",
-                "paused": "{title} waits and its automations turn off.",
-                "done": "{title} is reached: it takes no more messages or work, and its automations turn off. It moves to the finished goals.",
-                "closed": "{title} is dropped: {count, plural, =0 {no task the manager started for it is at work} one {# task the manager started for it is cancelled} other {# tasks the manager started for it are cancelled}}, its automations turn off and it moves to the finished goals.",
+                "paused": "{title} waits and its automations turn off; its tasks go on.",
+                "done": "{title} is reached: it takes no more messages, its automations turn off and its tasks go on. It moves to the finished goals.",
                 "resumeAutomations": "{count, plural, one {Turn its automation on again} other {Turn its # automations on again}}"
             },
             "goalClosed": {
                 "open": "The goal is open.",
                 "paused": "The goal is paused: resume it to write to it.",
-                "done": "The goal is done: its chat stays to read. Reopen it to go on.",
-                "closed": "The goal is closed: its chat stays to read. Reopen it to go on."
+                "done": "The goal is done: its chat stays to read. Reopen it to go on."
             },
             "stateNotice": {
                 "person": {
                     "open": "Goal reopened",
                     "paused": "Goal paused",
-                    "done": "Goal marked done",
-                    "closed": "Goal closed"
+                    "done": "Goal marked done"
                 },
                 "agent": {
                     "open": "The manager reopened the goal",
                     "paused": "The manager paused the goal",
-                    "done": "The manager marked the goal done",
-                    "closed": "The manager closed the goal"
+                    "done": "The manager marked the goal done"
                 }
             },
             "notice": {
@@ -2952,8 +2952,7 @@
                 "agentState": "The manager changed the goal's state",
                 "spaceState": {
                     "active": "The workspace is active again",
-                    "paused": "The workspace was paused",
-                    "closed": "The workspace was closed"
+                    "paused": "The workspace was paused"
                 },
                 "switched": "Backup {slot} answers now: {agent}",
                 "switchedBack": "The first agent answers again: {agent}"
@@ -2980,23 +2979,33 @@
                     "merge": "Merge of a pull request",
                     "automation": "Turning an automation on",
                     "goal": {
-                        "done": "Marking a goal done",
-                        "closed": "Closing a goal",
+                        "done": "Goal completion",
                         "paused": "Pausing a goal"
                     },
-                    "move": "Moving a task"
+                    "move": "Moving a task",
+                    "split": "Belongs elsewhere?",
+                    "cleanup": "Clean up goals",
+                    "handoff": "Hand work to another workspace"
                 },
                 "approve": {
                     "merge": "Approve and merge",
                     "automation": "Approve and turn on",
                     "goal": {
                         "done": "Mark done",
-                        "closed": "Close goal",
                         "paused": "Pause goal"
                     },
-                    "move": "Move"
+                    "move": "Move",
+                    "split": {
+                        "own": "Make it its own goal",
+                        "to": "Move to “{goal}”"
+                    },
+                    "cleanup": {
+                        "merge": "Merge goals",
+                        "merge-and-delete": "Merge and delete",
+                        "delete": "Delete goals"
+                    },
+                    "handoff": "Hand it over"
                 },
-                "closeNote": "Closing cancels the tasks at work that the manager started for this goal.",
                 "method": "Method",
                 "methods": {
                     "squash": "Squash",
@@ -3013,7 +3022,17 @@
                 "proposed": "Proposed",
                 "reject": "Reject",
                 "dismiss": "Set aside",
-                "pauseNote": "Pausing turns the goal's automations off; its chat takes no messages until it is open again."
+                "pauseNote": "Pausing turns the goal's automations off; its chat takes no messages until it is open again.",
+                "request": "Request",
+                "newGoal": "A new goal: {title}",
+                "goals": "Goals",
+                "into": "Into",
+                "workspace": "Workspace",
+                "decline": {
+                    "keep": "Keep it here",
+                    "keepOpen": "Keep open",
+                    "notNow": "Not now"
+                }
             },
             "question": {
                 "title": "Question",
@@ -3045,8 +3064,6 @@
                 "toNewGoal": "New goal"
             },
             "chat": {
-                "next": "Next check {when}",
-                "nextSoon": "Next check soon",
                 "checkNow": "Check now",
                 "details": "Details",
                 "waiting": "Waiting for you: {cards, plural, one {# approval} other {# approvals}}, {questions, plural, one {# question} other {# questions}}",
@@ -3062,7 +3079,8 @@
                 "placeholder": "Say something to {name}",
                 "busy": "The manager is answering; your message waits for the next turn",
                 "stop": "Stop",
-                "toEnd": "Go to the latest"
+                "toEnd": "Go to the latest",
+                "important": "Important"
             },
             "goalChat": {
                 "emptyTitle": "Nothing about {title} yet",
@@ -3157,7 +3175,7 @@
                 "open": "Open {name}"
             },
             "all": {
-                "hint": "A manager never merges, turns an automation on, finishes or closes a goal, or moves a task by itself: it proposes, and you decide in the chat.",
+                "hint": "A manager never merges, turns an automation on or finishes a goal by itself: it proposes, and you decide in the chat.",
                 "search": "Search workspaces…",
                 "actions": "Actions of {name}",
                 "columns": {
@@ -3165,7 +3183,6 @@
                     "projects": "Projects",
                     "goals": "Open goals",
                     "waiting": "Waiting",
-                    "cadence": "Cadence",
                     "model": "Model"
                 }
             },
@@ -3187,8 +3204,6 @@
                 "projectsHint": "With write access the manager may start and continue tasks; read-only lets it look and propose.",
                 "accessOf": "Access to {repo}",
                 "noRepos": "No projects in OLIMP yet.",
-                "cadence": "Check the projects",
-                "cadenceHint": "A scheduled check calls the model only when something new waits for you.",
                 "agent": "Agent and model",
                 "agentOnly": "A manager runs on {agent} for now: only it can be held to OLIMP's tools.",
                 "gone": "No longer in OLIMP",
@@ -3199,7 +3214,7 @@
             "settings": {
                 "nav": "Workspace settings",
                 "title": "Settings of {name}",
-                "description": "Its name and character, projects, how much it does alone, notifications, merges, the agent with its backups, shared memory and workflows.",
+                "description": "Its name and character, projects, how much it does alone, notifications, merges, workflows, the agent with its backups and shared memory.",
                 "saved": "Saved",
                 "openChat": "Open chat",
                 "delete": "Delete workspace",
@@ -3213,21 +3228,21 @@
                 "autonomy": "How much it does alone",
                 "autonomyHint": "What the manager may do without asking you.",
                 "autonomyOptions": {
-                    "ask": "Ask me first",
-                    "askHint": "It reports and proposes; it starts no task and changes no goal by itself.",
-                    "routine": "Routine work alone",
-                    "routineHint": "It starts and continues tasks; moving work between goals and closing goals wait for you.",
-                    "all": "Everything within the rules",
-                    "allHint": "It also moves work between goals and changes their state, then tells you."
+                    "ask": "Ask before starting work",
+                    "askHint": "It plans and proposes; it starts and continues tasks only after you agree.",
+                    "routine": "Handle routine work, ask before big changes",
+                    "routineHint": "It starts and follows up on routine work; it asks before significant changes or work outside the goal.",
+                    "all": "Handle everything within its rules",
+                    "allHint": "It works through its goals on its own as far as project access and approvals allow, and moves tasks between goals."
                 },
-                "locked": "New automations always wait for your approval, and the manager works only in the workspace's projects.",
+                "locked": "Never merge, turn on a routine or finish a goal without me.",
                 "notify": "Notifications",
                 "notifyHint": "What this browser tells you of while OLIMP is in the background.",
                 "notifyOptions": {
-                    "decisions": "Decisions",
-                    "decisionsHint": "New cards and questions that wait for you.",
+                    "decisions": "Decisions only",
+                    "decisionsHint": "Cards, questions and answers the manager marks important.",
                     "everything": "Everything",
-                    "everythingHint": "Decisions and every new message of the manager in the workspace's chat.",
+                    "everythingHint": "Decisions and every new answer of the manager in the workspace's chat.",
                     "off": "Off",
                     "offHint": "Nothing from this workspace; the sidebar still marks what waits."
                 },
@@ -3237,11 +3252,11 @@
                 "mergesHint": "What becomes of a pull request that is ready.",
                 "mergesOptions": {
                     "off": "Don't propose",
-                    "offHint": "The manager tells you a pull request is ready; you merge it yourself.",
-                    "card": "Ask with a card",
-                    "cardHint": "The manager proposes the merge as a card for you to approve.",
-                    "auto": "Merge at once",
-                    "autoHint": "A proposed merge goes through right away, as if you approved it."
+                    "offHint": "The pull request just shows as ready; you merge it yourself.",
+                    "card": "Ask first",
+                    "cardHint": "The goal asks with a card in its chat before a ready pull request merges.",
+                    "auto": "Merge automatically",
+                    "autoHint": "A ready pull request it proposes merges right away, as you."
                 },
                 "mergesAdminOnly": "Merging at once is for an administrator's workspace only.",
                 "agent": "Agent and accounts",
@@ -3254,22 +3269,36 @@
                 "workflowsEmpty": "No workflows in these projects yet.",
                 "newWorkflow": "New workflow",
                 "lifecycle": "Pause or delete",
-                "lifecycleHint": "A paused or closed workspace takes no turns and checks nothing; resuming wakes it."
+                "lifecycleHint": "A paused workspace takes no turns; resuming wakes it.",
+                "followUp": "Follow up on its tasks",
+                "followUpHint": "Reply on its own when a task it started or follows settles.",
+                "cancelAny": "Cancel any task",
+                "cancelAnyHint": "Let it cancel tasks it did not start in its write projects."
             },
             "goalSettings": {
                 "nav": "Goal settings",
                 "pageTitle": "Settings of {title}",
-                "description": "What the goal is, what it should achieve and how the manager should work on it.",
+                "description": "What the goal is, how much its manager does alone, its merges and notifications, its memory and its state.",
                 "general": "Goal",
-                "generalHint": "A new title, purpose or instructions start the goal's chat on a new session.",
+                "generalHint": "A new title or purpose starts the goal's chat on a new session.",
                 "title": "Title",
                 "purpose": "What it should achieve",
-                "purposePlaceholder": "How to tell it is reached",
-                "instructionsPlaceholder": "How to work on this goal",
-                "instructionsHint": "Added to the workspace's instructions in this goal's chat.",
+                "purposePlaceholder": "Notes or scope for this goal…",
                 "delete": "Delete goal",
                 "deleteHint": "Its chat, cards, questions and memory go with it; its tasks stay in the workspace under no goal.",
-                "deleteQuestion": "Delete {title} with its chat?"
+                "deleteQuestion": "Delete {title} with its chat?",
+                "kind": "Kind",
+                "autonomy": "Does alone",
+                "autonomyHint": "How much the manager does in this goal without asking you.",
+                "merges": "Merges",
+                "mergesHint": "Ask first: the goal asks in its chat before a ready pull request merges. Automatic: it merges as you. Off: the pull request just shows as ready.",
+                "notify": "Notify me",
+                "notifyHint": "What this browser tells you of from this goal.",
+                "follow": "Follow {name} ({choice})",
+                "memory": "Memory",
+                "memoryHint": "Rules for this goal: its manager reads them at the start of every turn.",
+                "status": "Status",
+                "workspace": "Workspace settings for {name}"
             },
             "setup": {
                 "steps": "Setup steps",
@@ -3370,23 +3399,18 @@
                 "newIn": "New automation in {repo}"
             },
             "row": {
-                "closed": "Closed",
                 "paused": "Paused",
                 "working": "At work…",
                 "empty": "No messages yet",
                 "notice": "OLIMP wrote in the chat",
                 "questions": "{count, plural, one {Waiting for your answer} other {Waiting for # answers}}",
                 "cards": "{count, plural, one {# approval waiting} other {# approvals waiting}}",
-                "menu": "More for {name}",
-                "closedList": "Closed workspaces"
+                "menu": "More for {name}"
             },
             "lifecycle": {
                 "pause": "Pause workspace",
                 "resume": "Resume",
-                "close": "Close workspace",
-                "reopen": "Reopen",
                 "pausedTitle": "This workspace is paused",
-                "closedTitle": "This workspace is closed",
                 "activeTitle": "This workspace is active",
                 "restingHint": "Its manager starts nothing new and takes no messages; tasks already running finish. Resume it to talk to it again."
             },
@@ -3406,6 +3430,29 @@
                 "failback": "After a switch",
                 "failbackAuto": "Try the first agent again every turn",
                 "failbackManual": "Stay on the backup until I switch back"
+            },
+            "update": {
+                "task": "Task update",
+                "watch": "PR watch",
+                "condition": {
+                    "ci-green": "Checks passed",
+                    "ci-failed": "Checks failed",
+                    "mergeable": "Ready to merge",
+                    "conflicting": "Has conflicts",
+                    "review-submitted": "A review came in",
+                    "merged-or-closed": "Merged or closed"
+                }
+            },
+            "brief": {
+                "title": "Goal brief",
+                "goal": "Goal",
+                "plan": "Plan",
+                "asks": "I'll ask you to",
+                "done": "Done when"
+            },
+            "goalKind": {
+                "once": "One-off",
+                "ongoing": "Recurring"
             }
         }
     }
