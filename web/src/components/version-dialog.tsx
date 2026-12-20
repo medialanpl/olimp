@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { DownloadIcon, LoaderCircleIcon, RefreshCwIcon, StarIcon } from "lucide-react";
+import { DownloadIcon, LoaderCircleIcon, PowerIcon, RefreshCwIcon, StarIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { GITHUB_MARK } from "@/components/integrations/integration-logo";
@@ -69,13 +69,22 @@ export function VersionDialog({
         },
         onError: () => setRestarting(false),
     });
+    const restart = useMutation({
+        mutationFn: async () => {
+            await api("/api/version/restart", { method: "POST" });
+            setRestarting(true);
+            await waitForRestart();
+        },
+        onError: () => setRestarting(false),
+    });
+    const pending = update.isPending || restart.isPending;
     const v = version.data;
     const git = v?.git;
     const npm = v?.install === "global" || v?.install === "npx";
     const updatable = Boolean(git) || npm;
     const behind = v?.update?.behind ?? 0;
     return (
-        <Dialog open={open} onOpenChange={(next) => !update.isPending && onOpenChange(next)}>
+        <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
             <DialogContent>
                 <DialogHeader>
                     <div className="flex flex-wrap items-end justify-between gap-2">
@@ -191,10 +200,10 @@ export function VersionDialog({
                     {restarting && (
                         <p className="flex items-center gap-2 text-muted-foreground">
                             <LoaderCircleIcon className="size-4 animate-spin" />
-                            {t("version.restarting")}
+                            {t(restart.isPending ? "version.restartingOnly" : "version.restarting")}
                         </p>
                     )}
-                    <FormError error={check.error ?? update.error} />
+                    <FormError error={check.error ?? update.error ?? restart.error} />
                     {updatable && admin && (
                         <p className="text-xs text-muted-foreground">
                             {t(npm ? "version.updateHintNpm" : "version.updateHint", {
@@ -202,26 +211,41 @@ export function VersionDialog({
                             })}
                         </p>
                     )}
+                    {admin && (
+                        <p className="text-xs text-muted-foreground">{t("version.restartHint")}</p>
+                    )}
                 </DialogBody>
-                {updatable && admin && (
+                {admin && (
                     <DialogFooter>
                         <Button
                             variant="outline"
-                            disabled={check.isPending || update.isPending}
-                            onClick={() => check.mutate()}
+                            disabled={pending}
+                            onClick={() => restart.mutate()}
                         >
-                            <RefreshCwIcon
-                                className={check.isPending ? "animate-spin" : undefined}
-                            />
-                            {t("version.check")}
+                            <PowerIcon />
+                            {t("version.restart")}
                         </Button>
-                        <Button
-                            disabled={behind === 0 || git?.dirty || update.isPending}
-                            onClick={() => update.mutate()}
-                        >
-                            <DownloadIcon />
-                            {t("version.update")}
-                        </Button>
+                        {updatable && (
+                            <>
+                                <Button
+                                    variant="outline"
+                                    disabled={check.isPending || pending}
+                                    onClick={() => check.mutate()}
+                                >
+                                    <RefreshCwIcon
+                                        className={check.isPending ? "animate-spin" : undefined}
+                                    />
+                                    {t("version.check")}
+                                </Button>
+                                <Button
+                                    disabled={behind === 0 || git?.dirty || pending}
+                                    onClick={() => update.mutate()}
+                                >
+                                    <DownloadIcon />
+                                    {t("version.update")}
+                                </Button>
+                            </>
+                        )}
                     </DialogFooter>
                 )}
             </DialogContent>

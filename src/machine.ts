@@ -317,6 +317,14 @@ export async function update(cfg: Config): Promise<UpdateRefusal | undefined> {
     return undefined;
 }
 
+// Restarts OLIMP as it is (a new .env or agent config); like an update, refused while jobs run.
+export function restartNow(cfg: Config): "busy" | undefined {
+    if (runningJobs() > 0) return "busy";
+    pauseWorker(true);
+    setTimeout(() => restart(cfg), 300);
+    return undefined;
+}
+
 // The service's systemd starts the new version itself; otherwise a detached copy takes over, logging
 // to OLIMP_HOME/olimp.log.
 function restart(

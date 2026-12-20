@@ -147,6 +147,7 @@ const replies: Record<string, { status: number; body: string }> = {
     "GET /api/version": { status: 200, body: '{"version":"0.0.1"}' },
     "POST /api/version/check": { status: 200, body: '{"behind":0}' },
     "POST /api/version/update": { status: 202, body: '{"restarting":true}' },
+    "POST /api/version/restart": { status: 202, body: '{"restarting":true}' },
     "GET /api/settings": { status: 200, body: '{"saved":[]}' },
     "PUT /api/settings": { status: 200, body: '{"saved":["maxParallel"]}' },
     "GET /api/tasks/0123456789ab/trace": { status: 200, body: '{"events":[]}' },
@@ -506,6 +507,7 @@ test("account, token, machine and settings tools call their endpoints", async ()
         ["olimp_get_version", {}, "GET", "/api/version", null],
         ["olimp_check_update", {}, "POST", "/api/version/check", {}],
         ["olimp_update", {}, "POST", "/api/version/update", {}],
+        ["olimp_restart", {}, "POST", "/api/version/restart", {}],
         ["olimp_get_settings", {}, "GET", "/api/settings", null],
         [
             "olimp_update_settings",
@@ -706,6 +708,7 @@ test("every API capability has a tool", async () => {
         "olimp_remove_worktree",
         "olimp_reset_mail",
         "olimp_reset_two_factor",
+        "olimp_restart",
         "olimp_restore_now_item",
         "olimp_resume_workflow_run",
         "olimp_retry_task",

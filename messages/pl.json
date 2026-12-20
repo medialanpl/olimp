@@ -313,6 +313,7 @@
     "version": {
         "updateFailed": "Aktualizacja przerwana: {error}. Żadne zadanie nie ruszy, dopóki się nie uda albo OLIMP nie uruchomi się ponownie.",
         "busy": "Teraz pracują zadania albo runy workflowów: zaktualizuj, gdy się skończą.",
+        "restartBusy": "Teraz pracują zadania albo runy workflowów: uruchom ponownie, gdy się skończą.",
         "dirty": "Kopia, z której działa OLIMP, ma niezatwierdzone zmiany: najpierw je zatwierdź albo odrzuć.",
         "ahead": "Kopia ma commity, których nie ma origin: najpierw je wypchnij albo usuń.",
         "upToDate": "OLIMP jest aktualny.",
@@ -2186,6 +2187,9 @@
             "updateHint": "Aktualizacja pobiera origin, uruchamia pnpm install i pnpm build, potem startuje OLIMP ponownie w tle (log: {log}). Pracujące zadania muszą się najpierw skończyć.",
             "check": "Sprawdź ponownie",
             "update": "Aktualizuj i uruchom ponownie",
+            "restart": "Uruchom ponownie",
+            "restartingOnly": "Ponowne uruchamianie…",
+            "restartHint": "Ponowne uruchomienie startuje OLIMP-a jeszcze raz bez zmian, np. żeby wczytał zmieniony .env. Pracujące zadania muszą się najpierw skończyć.",
             "installed": "Instalacja",
             "global": "Globalnie przez npm",
             "npx": "Uruchomiony przez npx",

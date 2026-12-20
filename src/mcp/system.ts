@@ -66,6 +66,16 @@ export function registerSystemTools(
         () => call("POST", "/api/version/update", {}),
     );
     server.registerTool(
+        "olimp_restart",
+        {
+            description:
+                "Restart OLIMP as it is (admin only), e.g. to read a changed .env or agent " +
+                "configuration. Refused while jobs run. The API is down for a few seconds; " +
+                "ongoing MCP calls fail meanwhile.",
+        },
+        () => call("POST", "/api/version/restart", {}),
+    );
+    server.registerTool(
         "olimp_get_settings",
         {
             description:

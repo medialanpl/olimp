@@ -313,6 +313,7 @@
     "version": {
         "updateFailed": "The update stopped: {error}. No job starts until it succeeds or OLIMP restarts.",
         "busy": "Tasks or workflow runs are working now: update once they finish.",
+        "restartBusy": "Tasks or workflow runs are working now: restart once they finish.",
         "dirty": "The checkout OLIMP runs from has uncommitted changes: commit or discard them first.",
         "ahead": "The checkout has commits that origin does not: push or drop them first.",
         "upToDate": "OLIMP is up to date.",
@@ -2186,6 +2187,9 @@
             "updateHint": "Update pulls origin, runs pnpm install and pnpm build, then starts OLIMP again in the background (log: {log}). Running jobs must finish first.",
             "check": "Check again",
             "update": "Update & restart",
+            "restart": "Restart",
+            "restartingOnly": "Restarting…",
+            "restartHint": "Restart starts OLIMP again as it is, e.g. to read a changed .env. Running jobs must finish first.",
             "installed": "Installed",
             "global": "Globally with npm",
             "npx": "Run by npx",

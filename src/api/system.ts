@@ -12,7 +12,7 @@ import {
     TEMPLATES_BYTES_MAX,
     TEMPLATES_MAX,
 } from "../limits.ts";
-import { checkUpdate, machine, update, version } from "../machine.ts";
+import { checkUpdate, machine, restartNow, update, version } from "../machine.ts";
 import { mailView, resetMail, saveMail } from "../mail.ts";
 import { openApi } from "../openapi.ts";
 import { globalInstructions, saveSettings, settingsView } from "../settings.ts";
@@ -45,6 +45,11 @@ export async function systemRoute(
             throw new HttpError(500, "version.updateFailed", { error: error.message });
         });
         if (refusal) throw new HttpError(409, `version.${refusal}`);
+        return [202, { restarting: true }];
+    }
+    if (path === "/api/version/restart" && method === "POST") {
+        requireAdmin(actor);
+        if (restartNow(cfg)) throw new HttpError(409, "version.restartBusy");
         return [202, { restarting: true }];
     }
     if (path === "/api/settings") {
