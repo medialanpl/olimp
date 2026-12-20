@@ -1325,16 +1325,22 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
   - turning an automation on, pinned to its settings;
   - finishing a goal (`kind: goal`, `state` `done`, with the evidence in `reason`; older chats
     may hold one that pauses it);
-  - moving a task (`kind: move`, `task`, and `toGoal`, null for under none);
-  - a split (`kind: move` with `target` `split:<goal>`): in a goal's chat, your latest request or a
-    task filed there belongs to another goal (`toGoal`) or a new one (`newGoal`); approving it
-    passes the request on to that goal's chat (`message`, `body`) or files the task there;
+  - moving a task out of a goal (`kind: move`, `task`): approving it files the task in the
+    workspace's own chat, the manager's, or with `toSpace` hands it to that workspace, which
+    follows it in its own chat;
+  - a split (`kind: move` with `target` `split:<goal or workspace>`): your latest request or a
+    task belongs elsewhere; from a goal's chat, in the workspace's own chat, or with `toSpace` in
+    another active workspace of yours (one that may write the task's project); approving it passes
+    the request on to that chat as yours (`message`, `body`), which starts a turn there, or moves
+    the task. A card never opens or names a goal: an older card with `toGoal` or `newGoal` goes to
+    the workspace's own chat too;
   - a clean-up (`kind: cleanup`, `goals`, `mode`): `merge` files their tasks and automations under
     `toGoal` and marks them done, `merge-and-delete` deletes them after, `delete` deletes goals
     with no task or automation (`409 manager.goalNotEmpty`);
   - a hand-off (`kind: handoff`): work in a project the workspace may only read, for another
     active workspace of yours that may write there (`toSpace`; `409 manager.handoffCanWrite`,
-    `409 manager.handoffNoWorkspace`); approving it opens the goal `newGoal` there with `body` as
+    `409 manager.handoffNoWorkspace`); approving it posts `body` in that workspace's own chat as
+    your message, after an `event` saying where it came from, and wakes its agent.
     your first message.
 
   `POST /api/spaces/:id/cards/:card/approve` reads GitHub again and merges at that head with that
@@ -1349,17 +1355,19 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
 - Questions: the manager asks with two to six options; `POST
   /api/spaces/:id/questions/:question/answer` with `answer`, one option's label, answers it once
   (`409 manager.questionAnswered`) and starts a turn in the question's chat. A question OLIMP
+  asked before it stopped filing requests into goals (see Say something below) hands the request
+  to the manager in its own chat with what you picked.
   asked itself about where a request goes (see below) starts no turn: OLIMP does what you picked.
-- Goals by the manager: its agent may create goals in its workspace (at most 3 a turn), each
-  with its `kind` and an opening brief (`steps`, `asks`, `done`, at most 8 lines of 300
-  characters each, `400 goal.invalidBrief`) posted as the `brief` notice; your latest request
-  goes with it into the new goal's chat. Finishing a goal, moving a task it follows to another
-  open goal or under none, splitting, cleaning up and handing off are cards you approve, as merges
-  are (pausing and reopening are yours), always in its own workspace and its projects
-  (`429 manager.turnGoalsLimit`, `404 manager.taskNotFollowed`, `409 manager.taskThere` for a task
-  already there). It is told to propose them when you say it, and to ask when it is unclear what
-  you mean. A task that moves is announced in the chat it lands in, and the request that started
-  it follows it.
+- Goals and the manager: the panel shows no goal, so the manager's agent creates none
+  (`olimp_create_goal` is not among its tools; `POST /api/manager/goals` is
+  `403 manager.toolForbidden`) and names no goal other than the chat it talks in
+  (`409 manager.goalsHidden`): it starts and follows work in its own chat. Finishing a goal that
+  was there before, moving a task out of it into the workspace's own chat, splitting, cleaning up
+  and handing off are cards you approve, as merges are (pausing and reopening are yours), always
+  in its own workspace and its projects (`404 manager.taskNotFollowed`, `409 manager.taskThere`
+  for a task already there). Moving a task at once, with no card, needs `autonomy` `all` both in
+  the goal's chat and in the workspace's own. It is told to propose them when you say it, and to
+  ask when it is unclear what you mean. A task that moves is announced in the chat it lands in.
 - Every change is published as `event: space` with the workspace's `id`, the `goal` it concerns
   (null for the workspace as a whole), its owner (`user`) and `what` changed (`space`, `deleted`,
   `goal`, `goalDeleted`, `turn`, `messages`, `cards`, `questions`, `tasks`, `memory`,
@@ -1385,56 +1393,33 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
 
 #### Say something
 
-What you write in a workspace's own chat goes where it belongs at once, without first deciding
-where yourself. OLIMP reads each request of the message against the workspace's open goals with
-local rules (no model call, English and Polish) and does the move it is sure of:
+What you write in a workspace's own chat goes whole to its manager, as in Cezar's Classic view:
+OLIMP files nothing into goals, starts nothing itself and asks nothing about where it goes. The
+manager's agent answers and starts the work as tasks in that chat.
 
-| You write | What happens | `kind` |
-| --- | --- | --- |
-| Work a goal clearly owns: the message says the goal's whole title, or every topic word of it with at most one more ("Ship the checkout redesign: the coupon field rejects lowercase codes") | A task starts in that goal and is filed under it | `added` |
-| A small task no goal owns, said in at most nine words and starting with fix, bump, add, remove, update… or napraw, popraw, podbij, dodaj, usuń… ("Bump vite in storefront") | A task starts under no goal | `task` |
-| Bigger work no goal owns ("We should support invoices in several currencies") | A new open goal named after the request (its first sentence, at most 70 characters, cut at a word), with the whole request in its chat: its agent plans the steps | `goal` |
-| A note for work a goal does ("For search, try caching the facet counts too") | The request goes into that goal's chat, for its agent | `passed` |
-| A question, a rule, a reply, or something about a goal as a whole: how things stand, closing, pausing, finishing, resuming, archiving or deleting a goal ("Close the checkout redesign", "Wznów przebudowę koszyka"), moving its tasks | The workspace's agent answers and acts with its own tools | `answer` |
-| Bigger work that shares a topic word of a goal's title, but is not clearly it | A question in the chat: New goal, Add to that goal, or Quick task; OLIMP does what you pick | `asked` |
-
-A task starts in the project the request names among those the workspace may write to, else the
-one where the goal's newest task runs, else the only one it may write to; when OLIMP cannot tell,
-or the project refuses the task, the request goes into the goal's chat instead (and a quick task
-to the workspace's agent). A message with several requests ("Bump vite in storefront. What is
-blocking search?", sentences, `;`, or "…, and fix…") is split and each is routed on its own; one
-message never starts two goals, so a description of one piece of work in several sentences stays
-whole, and so does text of several lines. The message stays in the workspace's chat and is queued
-for the agent's turn only when some of it is the agent's; that turn is told what OLIMP already
-did with the rest.
-
-- `POST /api/spaces/:id/messages` answers with the message, its `status` (`queued` when the agent
-  answers some of it) and `routes`: one per request, in order, each with `part`, `text`, `kind`,
-  the `goal` it went to with `goalTitle` and `goalState` (for `answer`, the goal it seems to be
-  about), the `task` it started, the `question` of an `asked` one, and `moved`. `"route": false`
-  sends the whole message to the agent, as before. `GET /api/spaces/:id/messages` carries the
-  `routes` of the page's messages beside them.
-- `POST /api/spaces/:id/routes/:route/move` moves the task a request started (the quiet Move under
-  its line): `{"goal": "<id>"}` to another open goal of the workspace, `{"goal": null}` under no
-  goal, `{"newGoal": true}` into a new goal named after the request. The route follows the task
-  (`moved: true`, its `kind` and `goal` as they are now) and the agent of the chat it lands in is
-  told; a new goal's agent reads the request in that note, with the task that already does it, so
-  it starts no second one. What OLIMP told about the task in the chat it left and no turn read
-  yet is dropped from that chat's queue. A request that started no task, or whose task the workspace no longer follows, does not
+- `POST /api/spaces/:id/messages` with `text` queues the message for the next turn and answers
+  with it (`held: true` while the workspace is paused). `GET /api/spaces/:id/messages` carries the
+  `routes` of messages OLIMP filed before it stopped doing so (migration 36 to this change): each
+  with `part`, `text`, `kind`, the `goal` it went to with `goalTitle` and `goalState`, the `task`
+  it started, the `question` of an `asked` one, and `moved`.
+- `POST /api/spaces/:id/routes/:route/move` with `{"goal": null}` takes the task such an old
+  request started out of its goal, into the workspace's own chat; any other target is
+  `400 space.invalidMove`. The route follows the task (`moved: true`) and the manager is told;
+  what OLIMP told about the task in the goal's chat and no turn read yet is dropped from that
+  queue. A request that started no task, or whose task the workspace no longer follows, does not
   move (`409 space.routeNotMovable`).
-- `POST /api/spaces/say` with `text` and `repo` is Say something with no workspace open: your
-  workspace for that project (an active one first, then a paused one; among them the one with the
-  fewest projects, then the newest) takes the message, or a new one named after the project is
-  made with `write` access (`access: "read"` for a workspace that only looks,
-  `400 space.invalidAccess` for anything else), and the message is routed there. A paused
-  workspace holds it unrouted for its agent until you resume it (`held: true` on the message), as
-  Cezar does; a workspace that was closed before workspaces stopped closing (its `closedAt` is
-  set until you resume it) is passed by. It answers with the `space`, `created`, and the
-  `message` with its routes.
+- `POST /api/spaces/say` with `text` and `repo` is Say something with no workspace open: a manager
+  of yours for that project (an active one first, then a paused one; among them the one with the
+  fewest projects, then the newest) takes the message in its own chat, or a new one named after
+  the project is made with `write` access (`access: "read"` for one that only looks,
+  `400 space.invalidAccess` for anything else). A paused one holds it for its agent until you
+  resume it (`held: true` on the message), as Cezar does; a workspace that was closed before
+  workspaces stopped closing (its `closedAt` is set until you resume it) is passed by. It answers
+  with the `space`, `created` and the `message`.
 
 ```sh
 curl -X POST localhost:4850/api/spaces/say -H 'content-type: application/json' \
-  -d '{"repo":"demo","text":"Bump vite in storefront. What is blocking search?"}'
+  -d '{"repo":"demo","text":"Bump vite in storefront"}'
 ```
 
 The older `/api/managers`, its MCP tools and `event: manager` are gone: read workspaces and goals
@@ -1490,14 +1475,13 @@ editing files) in a folder of each chat, `OLIMP_HOME/spaces/<id>/work` for the w
 `OLIMP_HOME/spaces/<id>/goals/<goal>` for a goal's, and reaches OLIMP only through an MCP server
 of its own, signed with a token made for that one turn: it reads its projects' Now pages, pull
 requests, tasks and automations and the workspace's goals, starts, continues and cancels tasks
-where it has write access, follows tasks and files them under goals, watches pull requests, keeps
-the memory of the goal it talks in, proposes cards and asks questions; one turn starts or
-continues at most 5 tasks
-(`429 manager.turnTasksLimit`), always on a branch of their own. A goal it creates, splits off or
-hands over gets a short title, at most 160 characters, with the request in its purpose (a longer
-one it creates is `400 goal.titleLong`). Anything else, merging included, is
-`403 manager.toolForbidden`, another project `403 manager.projectForbidden`, a goal that is not
-open `409 goal.notOpen`, and the token is refused once its turn is over. Everything it reads from
+where it has write access, follows tasks in the chat it talks in, watches pull requests, keeps
+the memory of that chat (the workspace's shared memory in its own chat), proposes cards and asks
+questions; one turn starts or continues at most 5 tasks
+(`429 manager.turnTasksLimit`), always on a branch of their own. Anything else, creating a goal
+and merging included, is `403 manager.toolForbidden`, another project
+`403 manager.projectForbidden`, a goal other than its chat's `409 manager.goalsHidden`, a goal
+that is not open `409 goal.notOpen`, and the token is refused once its turn is over. Everything it reads from
 the projects reaches its prompt as data between markers it cannot guess, never as instructions.
 
 ### Composer

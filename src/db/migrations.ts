@@ -645,8 +645,8 @@ export const MIGRATIONS: Migration[] = [
             "goal_automations WHERE goal IN (SELECT id FROM goals WHERE state != 'open'));",
     },
     // "Say something": what became of each request of a person's message in a workspace's own
-    // chat (src/say.ts), one row per request; the message keeps its chat and gains the goal the
-    // request went to.
+    // chat, one row per request, while OLIMP filed requests into goals (none is written since
+    // goals left the panel); the message keeps its chat and gains the goal the request went to.
     {
         version: 36,
         sql:

@@ -212,28 +212,29 @@
         "cardBusy": "OLIMP is carrying out card {card} for the same target right now.",
         "turnTasksLimit": "One turn of a manager starts or continues at most {max} tasks.",
         "mergeNeedsAdmin": "Only an admin merges in OLIMP and this manager's owner is not one: say in the chat that the pull request is ready, or ask with a question.",
-        "turnGoalsLimit": "One turn of a manager creates at most {max} goals.",
         "taskNotFollowed": "The workspace does not follow task {task}: follow it first.",
         "taskThere": "Task {task} is filed there already.",
         "mergesOff": "This workspace does not propose merges: say in the chat that the pull request is ready.",
         "spaceResting": "Workspace is {state}: the person paused it, so start, change or propose nothing more; only reading is open until it is resumed.",
         "autonomyAsk": "This workspace asks before it starts work: in a follow-up, ask the person with a question instead of starting or continuing a task.",
         "lookReadOnly": "A look is read-only: ask the person with a question or keep memory, and start, change or propose nothing.",
-        "splitNeedsGoal": "A split is proposed only in an open goal's chat, about its latest request or a task filed under it.",
-        "splitSameGoal": "The work is already in that goal: name another goal or a title for a new one.",
-        "splitNothing": "This goal's chat has no request from the person to split off.",
+        "splitNeedsGoal": "A split is proposed in an open goal's chat, about its latest request or a task filed under it, or with space, to another workspace.",
+        "splitSameGoal": "The work is already in that goal: name another goal.",
+        "splitNothing": "This chat has no request from the person to split off.",
         "goalNotEmpty": "Goal {goal} still has tasks or automations: merge it into another goal instead of deleting it.",
         "handoffCanWrite": "This workspace can write to {repo}: start the task here instead of handing it over.",
         "handoffNoWorkspace": "No other active workspace of the same person can write to {repo}.",
         "watchesLimit": "A workspace watches at most {max} pull requests: drop a watch first.",
-        "cancelOwnOnly": "This workspace may cancel only tasks it started: task {task} is not one of them."
+        "cancelOwnOnly": "This workspace may cancel only tasks it started: task {task} is not one of them.",
+        "goalsHidden": "Goals are hidden in the panel: the goal {goal} is not this chat's, so work, cards and questions stay in this chat.",
+        "spaceNotFound": "No other workspace of the same person has the id {space}.",
+        "invalidMove": "Expected goal null (the workspace's own chat) or space (another workspace's own chat)."
     },
     "space": {
         "notFound": "Workspace {space} does not exist.",
-        "invalidRoute": "route: expected true to route the message or false to send it all to the agent.",
         "routeNotFound": "Nothing said in this workspace's chat has the id {route}.",
         "routeNotMovable": "Only a request that started a task the workspace still follows can be moved.",
-        "invalidMove": "Expected goal (an open goal's id, or null for no goal) or newGoal true.",
+        "invalidMove": "Expected goal null: a task moves only into the workspace's own chat.",
         "invalidAccess": "access: expected write or read.",
         "invalidSeen": "seq: expected the seq of a message, a whole number from 0; goal: the id of one of the workspace's goals, or null for its own chat.",
         "invalidSetting": "{field}: expected one of {values}.",
@@ -257,18 +258,7 @@
         "taskNotFiled": "Task {task} is not filed under this goal.",
         "automationNotLinked": "Automation {automation} does not serve this goal.",
         "automationElsewhere": "Automation {automation} already serves a goal of another workspace: unlink it there first.",
-        "invalidBrief": "{field}: expected at most {max} lines, each one line of at most {length} characters.",
-        "invalidKind": "kind: expected once or ongoing.",
-        "titleLong": "title: a goal's title is short, at most {max} characters: put the rest in purpose."
-    },
-    "say": {
-        "question": "Where should “{title}” go?",
-        "newGoal": "New goal",
-        "newGoalNote": "A goal named “{title}” plans the work and tracks it.",
-        "addTo": "Add to “{goal}”",
-        "addToNote": "A task starts in that goal.",
-        "quickTask": "Quick task",
-        "quickTaskNote": "One task, under no goal."
+        "invalidKind": "kind: expected once or ongoing."
     },
     "integration": {
         "invalidName": "name: use 1 to {max} letters, digits, _ or -.",
@@ -2958,10 +2948,9 @@
                         "done": "Mark done",
                         "paused": "Pause goal"
                     },
-                    "move": "Move",
                     "split": {
-                        "own": "Make it its own goal",
-                        "to": "Move to “{goal}”"
+                        "chat": "Move to the manager's chat",
+                        "space": "Move to “{space}”"
                     },
                     "cleanup": {
                         "merge": "Merge goals",
@@ -2988,7 +2977,6 @@
                 "dismiss": "Set aside",
                 "pauseNote": "Pausing turns the goal's automations off; its chat takes no messages until it is open again.",
                 "request": "Request",
-                "newGoal": "A new goal: {title}",
                 "goals": "Goals",
                 "into": "Into",
                 "workspace": "Manager",
@@ -2996,7 +2984,8 @@
                     "keep": "Keep it here",
                     "keepOpen": "Keep open",
                     "notNow": "Not now"
-                }
+                },
+                "managerChat": "The manager's chat"
             },
             "question": {
                 "title": "Question",

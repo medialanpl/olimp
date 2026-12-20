@@ -4,8 +4,6 @@ import type { Config } from "../config.ts";
 import { ghJson, METHODS, type MergeMethod } from "../github.ts";
 import { HttpError, readJson, text } from "../http.ts";
 import {
-    GOAL_BRIEF_LINE_MAX,
-    GOAL_BRIEF_LINES_MAX,
     GOAL_MEMORY_KEY,
     GOAL_TITLE_MAX,
     MANAGER_MESSAGE_MAX,
@@ -15,7 +13,6 @@ import {
     MANAGER_OPTIONS_MIN,
     MANAGER_QUESTION_MAX,
     MANAGER_REASON_MAX,
-    MANAGER_TURN_GOALS_MAX,
     MANAGER_TURN_TASKS_MAX,
     TITLE_MAX,
 } from "../limits.ts";
@@ -25,7 +22,6 @@ import {
     automationRepo,
     automationVersion,
     conditionsOf,
-    countTurnGoal,
     countTurnTask,
     decideCard,
     mayServe,
@@ -53,7 +49,7 @@ import type {
 import { userHome } from "../users.ts";
 import { githubRoute } from "./github.ts";
 import { type Answer, cancel, oneLineText } from "./shared.ts";
-import { goalInput, memoryRoute, spaceMemoryRoute, trackedTasks } from "./spaces.ts";
+import { memoryRoute, spaceMemoryRoute, trackedTasks } from "./spaces.ts";
 import { tasksRoute } from "./tasks.ts";
 
 // The request again, with a body the agent's route already read and checked.
@@ -142,9 +138,9 @@ export async function spaceAgentRoute(
         may(task.repo, write);
         return task;
     };
-    // The goal named in a body, which must be an open goal of this space; left out, the goal of
-    // the turn's chat while it is open (null in the space's own, or once it is not).
-    const goalOf = async (value: unknown): Promise<Goal | null> => {
+    // An open goal of this space named in a body; left out, the goal of the turn's chat while
+    // it is open (null in the space's own, or once it is not).
+    const openGoalOf = async (value: unknown): Promise<Goal | null> => {
         if (value === undefined || value === null) {
             const own = chat ? await store.goal(chat) : undefined;
             return own?.state === "open" ? own : null;
@@ -155,6 +151,24 @@ export async function spaceAgentRoute(
         if (goal.state !== "open")
             throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
         return goal;
+    };
+    // Where work, a card or a question of the turn goes: its own chat. Goals are hidden in the
+    // panel (Cezar's Classic Manager mode), so naming another goal, from the workspace's own chat
+    // or a goal's, is refused: what lands there nobody sees.
+    const goalOf = async (value: unknown): Promise<Goal | null> => {
+        const goal = await openGoalOf(value);
+        if (goal && goal.id !== chat)
+            throw new HttpError(409, "manager.goalsHidden", { goal: goal.id });
+        return goal;
+    };
+    // Another workspace of the same owner, active, that takes work in its own chat.
+    const otherSpace = async (value: unknown): Promise<Space> => {
+        const other = typeof value === "string" ? await store.space(value) : undefined;
+        if (!other || other.id === space.id || other.author !== space.author)
+            throw new HttpError(404, "manager.spaceNotFound", { space: String(value) });
+        if (other.state !== "active")
+            throw new HttpError(409, "space.notActive", { space: other.name, state: other.state });
+        return other;
     };
     // Where a task the turn starts, continues or follows is filed: the goal named, else where it
     // already is, else the turn's own.
@@ -260,18 +274,15 @@ export async function spaceAgentRoute(
             await store.trackSpaceTask(space.id, (answer[1] as Task).id, true, goal?.id ?? null);
         return answer ?? forbidden();
     }
-    // A move of a task the workspace follows, to an open goal or under none, is a card the
-    // person approves, in the turn's chat (the workspace's own once the goal of the chat is not
-    // open).
-    // A workspace that handles everything moves it at once.
-    const proposeMove = async (
-        found: Task,
-        goal: Goal | null,
-        reason: unknown,
-    ): Promise<Answer> => {
+    // A move of a task the workspace follows, into the workspace's own chat (`to` null) or
+    // another workspace's (`to`), is a card the person approves, in the turn's chat (the
+    // workspace's own once the goal of the chat is not open). Never into a goal: the panel shows
+    // none. A move within the workspace happens at once only when both the chat and where it goes
+    // handle everything, the stricter of the two as `asks` reads it; to another workspace never.
+    const proposeMove = async (found: Task, to: Space | null, reason: unknown): Promise<Answer> => {
         const own = chat ? await store.goal(chat) : undefined;
-        if (effective(space, own ?? null).autonomy === "all") {
-            await moveTask(store, space.id, found.id, goal?.id ?? null, "agent");
+        if (!to && [own ?? null, null].every((g) => effective(space, g).autonomy === "all")) {
+            await moveTask(store, space.id, found.id, null, "agent");
             return [200, await trackedTasks(store, space.id)];
         }
         return created(
@@ -283,7 +294,7 @@ export async function spaceAgentRoute(
                 title: found.title,
                 reason: text(reason ?? "", "reason", MANAGER_REASON_MAX, false),
                 task: found.id,
-                toGoal: goal?.id ?? null,
+                toSpace: to?.id ?? null,
             }),
         );
     };
@@ -293,11 +304,12 @@ export async function spaceAgentRoute(
         if (method === "PUT") {
             const body = await readJson(req);
             const filed = (await store.spaceTasks(space.id)).find((t) => t.task === found.id);
-            // A task the workspace follows already, under another goal or under none: filing it
-            // elsewhere is a move, which the person approves.
+            // A task the workspace follows already stays where it is: filing it under a goal
+            // would take it out of the chat the person reads.
             if (filed && body.goal !== undefined && body.goal !== null) {
                 const goal = await goalOf(body.goal);
-                if (goal && goal.id !== filed.goal) return proposeMove(found, goal, body.reason);
+                if (goal && goal.id !== filed.goal)
+                    throw new HttpError(409, "manager.goalsHidden", { goal: goal.id });
             }
             await file(found.id, false, body.goal);
         } else {
@@ -310,54 +322,23 @@ export async function spaceAgentRoute(
     }
     const move = /^\/api\/manager\/tasks\/([0-9a-f]{12})\/move$/.exec(path);
     if (move && method === "POST") {
-        // Only a task the workspace follows, of a project it has, to an open goal or under none:
-        // a card the person approves, in the turn's chat (the workspace's own once the goal of
-        // the chat is not open).
+        // Only a task the workspace follows, of a project it has, into the workspace's own chat
+        // (`goal` null) or another workspace's (`space`).
         const found = await taskIn(move[1] as string);
         const followed = (await store.spaceTasks(space.id)).find((t) => t.task === found.id);
         if (!followed) throw new HttpError(404, "manager.taskNotFollowed", { task: found.id });
         const body = await readJson(req);
-        if (body.goal !== null && typeof body.goal !== "string")
-            throw new HttpError(400, "goal.required");
-        const goal = body.goal === null ? null : await goalOf(body.goal);
-        if (followed.goal === (goal?.id ?? null))
+        if (typeof body.goal === "string") await goalOf(body.goal);
+        if (body.space !== undefined && body.space !== null) {
+            const to = await otherSpace(body.space);
+            if (!accessOf(to, found.repo))
+                throw new HttpError(403, "manager.projectForbidden", { repo: found.repo });
+            return proposeMove(found, to, body.reason);
+        }
+        if (body.goal !== null) throw new HttpError(400, "manager.invalidMove");
+        if (followed.goal === null)
             throw new HttpError(409, "manager.taskThere", { task: found.id });
-        return proposeMove(found, goal, body.reason);
-    }
-    if (path === "/api/manager/goals" && method === "POST") {
-        unasked();
-        const body = await readJson(req);
-        // Short, as Cezar's: the person's whole message belongs in the purpose.
-        if (typeof body.title === "string" && body.title.trim().length > GOAL_TITLE_MAX)
-            throw new HttpError(400, "goal.titleLong", { max: GOAL_TITLE_MAX });
-        // Its own autonomy, merges and notifications are the person's to set, not the agent's.
-        const input = { ...goalInput(body), autonomy: null, merges: null, notify: null };
-        const brief = {
-            purpose: input.purpose,
-            steps: briefLines(body.steps, "steps"),
-            asks: briefLines(body.asks, "asks"),
-            done: briefLines(body.done, "done"),
-        };
-        if (!countTurnGoal(space.id))
-            throw new HttpError(429, "manager.turnGoalsLimit", { max: MANAGER_TURN_GOALS_MAX });
-        const goal = await store.createGoal(space.id, input);
-        // As in Cezar: its chat opens with the person's request that led to it, when the turn
-        // answers one (a follow-up or a check answers none), and the brief OLIMP writes from what
-        // the agent said of it.
-        const request = kind === "chat" ? await lastRequest(store, space.id, chat) : null;
-        if (request)
-            await store.addSpaceMessage(space.id, goal.id, {
-                role: "person",
-                text: request.text,
-                author: request.author,
-                ref: request.id,
-            });
-        await store.addSpaceMessage(space.id, goal.id, {
-            role: "notice",
-            notice: "brief",
-            text: JSON.stringify(brief),
-        });
-        return [201, goal];
+        return proposeMove(found, null, body.reason);
     }
     const completion = /^\/api\/manager\/goals\/([0-9a-f]{12})\/completion$/.exec(path);
     if (completion && method === "POST") {
@@ -381,38 +362,43 @@ export async function spaceAgentRoute(
         );
     }
     if (path === "/api/manager/splits" && method === "POST") {
-        // Only in a goal's chat: the person's latest message there, or a task filed under it,
-        // may belong to another goal or one of its own. One open split per goal.
+        // The person's latest message in this chat, or a task filed under its goal, belongs
+        // elsewhere: from a goal's chat, the workspace's own (the manager's); with `space`,
+        // another workspace's own chat. Never a goal, which the panel does not show. One open
+        // split per chat.
         const own = chat ? await store.goal(chat) : undefined;
-        if (own?.state !== "open") throw new HttpError(409, "manager.splitNeedsGoal");
+        const open = own?.state === "open" ? own : null;
         const body = await readJson(req);
-        const to = body.to === undefined || body.to === null ? null : await goalOf(body.to);
-        if (to?.id === own.id) throw new HttpError(409, "manager.splitSameGoal");
-        const title = to ? null : oneLineText(body.title, "title", GOAL_TITLE_MAX);
+        if (body.to !== undefined && body.to !== null && (await goalOf(body.to))?.id === open?.id)
+            throw new HttpError(409, "manager.splitSameGoal");
+        const to =
+            body.space === undefined || body.space === null ? null : await otherSpace(body.space);
+        if (!open && !to) throw new HttpError(409, "manager.splitNeedsGoal");
         let task: Task | null = null;
         let message: { id: string; text: string } | null = null;
         if (body.task !== undefined && body.task !== null) {
             task = await taskIn(String(body.task));
             const filed = (await store.spaceTasks(space.id)).find((t) => t.task === task?.id);
-            if (filed?.goal !== own.id)
+            if (!filed || filed.goal !== (open?.id ?? null))
                 throw new HttpError(404, "manager.taskNotFollowed", { task: task.id });
+            if (to && !accessOf(to, task.repo))
+                throw new HttpError(403, "manager.projectForbidden", { repo: task.repo });
         } else {
-            message = await lastRequest(store, space.id, own.id);
+            message = await lastRequest(store, space.id, open?.id ?? null);
             if (!message) throw new HttpError(409, "manager.splitNothing");
         }
         return created(
-            await store.proposeSpaceCard(space.id, own.id, {
+            await store.proposeSpaceCard(space.id, open?.id ?? null, {
                 ...NO_CARD,
                 kind: "move",
                 repo: task?.repo ?? "",
-                target: `split:${own.id}`,
+                target: `split:${open?.id ?? space.id}`,
                 title: task?.title ?? oneLine(message?.text ?? "", TITLE_MAX),
                 reason: text(body.reason, "reason", MANAGER_REASON_MAX),
                 task: task?.id ?? null,
-                toGoal: to?.id ?? null,
-                newGoal: title,
                 message: message?.id ?? null,
                 body: message?.text ?? null,
+                toSpace: to?.id ?? null,
             }),
         );
     }
@@ -435,7 +421,7 @@ export async function spaceAgentRoute(
         }
         if (mode !== "delete" && (body.into === undefined || body.into === null))
             throw new HttpError(400, "goal.required");
-        const into = mode === "delete" ? null : await goalOf(body.into);
+        const into = mode === "delete" ? null : await openGoalOf(body.into);
         if (into && goals.some((g) => g.id === into.id))
             throw new HttpError(409, "manager.splitSameGoal");
         if (mode === "delete")
@@ -488,7 +474,6 @@ export async function spaceAgentRoute(
                 title: oneLineText(body.title, "title", GOAL_TITLE_MAX),
                 reason: text(body.reason, "reason", MANAGER_REASON_MAX),
                 task: task?.id ?? null,
-                newGoal: oneLineText(body.title, "title", GOAL_TITLE_MAX),
                 body: text(body.body, "body", MANAGER_MESSAGE_MAX),
                 toSpace: to.id,
             }),
@@ -589,13 +574,20 @@ export async function spaceAgentRoute(
         const key = memory[1] as string;
         if (!GOAL_MEMORY_KEY.test(key)) throw new HttpError(400, "goal.invalidKey");
         const body = await readJson(req);
-        if (body.shared === true)
+        // In the workspace's own chat, the manager's, its memory is the workspace's shared one. A
+        // goal's chat whose goal left `open` during the turn keeps no memory: it never falls
+        // through to the shared one, which every chat of the workspace reads.
+        const goal = body.shared === true ? null : await goalOf(body.goal);
+        if (!goal && body.shared !== true && chat) {
+            const own = await store.goal(chat);
+            if (!own) throw new HttpError(404, "goal.notFound", { goal: chat });
+            throw new HttpError(409, "goal.notOpen", { goal: own.id, state: own.state });
+        }
+        if (!goal)
             return (
                 (await spaceMemoryRoute(store, replay(req, body), space, key, owner, true)) ??
                 forbidden()
             );
-        const goal = await goalOf(body.goal);
-        if (!goal) throw new HttpError(400, "goal.required");
         return (await memoryRoute(store, replay(req, body), goal, key, owner, true)) ?? forbidden();
     }
     return forbidden();
@@ -607,18 +599,6 @@ const oneLine = (value: string, max: number) => {
     const flat = value.replace(/\s+/g, " ").trim();
     return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
-
-// A goal's brief lines from the agent: a few short lines, each one line.
-function briefLines(value: unknown, field: string): string[] {
-    if (value === undefined || value === null) return [];
-    if (!Array.isArray(value) || value.length > GOAL_BRIEF_LINES_MAX)
-        throw new HttpError(400, "goal.invalidBrief", {
-            field,
-            max: GOAL_BRIEF_LINES_MAX,
-            length: GOAL_BRIEF_LINE_MAX,
-        });
-    return value.map((line) => oneLineText(line, field, GOAL_BRIEF_LINE_MAX));
-}
 
 // The person's latest message in a chat, which the turn answers.
 async function lastRequest(store: Store, space: string, chat: string | null) {

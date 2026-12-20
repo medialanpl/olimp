@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { topicWords } from "./say.ts";
 import type {
     Goal,
     GoalMemoryEntry,
@@ -9,6 +8,7 @@ import type {
     SpaceNotify,
     User,
 } from "./store.ts";
+import { topicWords } from "./topics.ts";
 
 // What a workspace's agent is told, ported from Cezar's manager prompts (its system prompt, the
 // chat, follow-up and watch turns, and the guidance of a goal's chat) with OLIMP's names: a
@@ -131,30 +131,26 @@ export function rulesText(space: Space, goal: Goal | null, owner: User | null): 
 const routingGuidance = (who: string) =>
     `This chat is where ${who} talks to you and follows your work. Everything they ask you to ` +
     "do you start yourself in the same turn: continue the task that already does it " +
-    "(olimp_continue_task), or start a new task with no goal (olimp_create_task), so it " +
-    "reports back in this chat. Do not file their work into goals and do not create goals: " +
-    `the panel shows ${who} only this chat. Never leave their work unstarted or ask them ` +
-    "where it belongs. When OLIMP " +
-    "already sent a request of their message somewhere itself, it tells you what went where: " +
-    "the rest is yours.";
+    "(olimp_continue_task), or start a new task (olimp_create_task), so it reports back in " +
+    `this chat. Goals are hidden: the panel shows ${who} only this chat, so their work stays ` +
+    "here. Never leave their work unstarted or ask them where it belongs.";
 
 // A fix this workspace cannot write goes to one that can, only through the person's card.
 const handoffGuidance = (who: string) =>
     "When this goal needs a fix in a project this workspace cannot write to (read-only, or not " +
     "in the workspace), offer it to a workspace that can, as part of your reply: " +
-    "olimp_propose_handoff with the project, what you found and what the fix is, a short goal " +
-    `title and why. ${Who(who)} approves it on the card; you cannot. When OLIMP refuses because no ` +
+    "olimp_propose_handoff with the project, what you found and what the fix is, a short " +
+    `title and why; approved, it lands in that workspace's own chat. ${Who(who)} approves it on the card; you cannot. When OLIMP refuses because no ` +
     "workspace can write there, say so in this chat instead; when it refuses because this " +
     "workspace can, do the fix yourself.";
 
-// The person's work stays in the goal they asked in; a move needs their answer first.
+// The person's work stays in the chat they asked in; a move needs their answer first.
 const filingGuidance = (who: string) =>
-    `A task you start for ${who}'s message here stays in this goal: start it with no goal. ` +
-    `When ${who} asks in this message for the work to be its own new goal, create it with ` +
-    "olimp_create_goal and start the work there with olimp_create_task and its id: that " +
-    "request is the approval, so never also propose a split for it. If it only seems to " +
-    "belong to another goal, propose a split with olimp_propose_split and create no goal " +
-    `yourself: only once ${who} approves does it move.`;
+    `A task you start for ${who}'s message here stays in this goal. Goals are hidden in the ` +
+    `panel: ${who} reads only the workspace's own chat, so create no goal and file nothing ` +
+    "under another one. When the work is not this goal's, propose a split with " +
+    "olimp_propose_split: approved, it goes to the workspace's own chat, or with space to " +
+    `another workspace's. Only once ${who} approves does it move.`;
 
 const completionGuidance = (who: string) =>
     "When you have concrete evidence that this goal's done-when criteria are met, propose to " +
@@ -220,9 +216,9 @@ function splitGuidance(nudge: SplitNudge, who: string): string {
         : "it reads like a separate piece of work";
     return (
         `Split check: a quick word match says ${who}'s message may not belong to this goal: ` +
-        `${why}. Decide for yourself. If it is another goal's work or its own piece of work, ` +
-        "propose a split with olimp_propose_split as part of this reply, then say in one " +
-        `sentence why; ${who} answers on the card (its own goal, move it, or keep it here). If ` +
+        `${why}. Decide for yourself. If it is not this goal's work, propose a split with ` +
+        "olimp_propose_split as part of this reply, so it goes to the workspace's own chat, " +
+        `then say in one sentence why; ${who} answers on the card (move it, or keep it here). If ` +
         "it fits this goal after all, propose nothing and do not mention the check. One open " +
         "split per goal at most.\n\n"
     );

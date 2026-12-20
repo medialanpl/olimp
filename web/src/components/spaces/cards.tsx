@@ -107,6 +107,14 @@ function SpaceName({ id }: { id: string | null }) {
     );
 }
 
+// Where an approved move or split takes the work: another workspace's own chat, else this one's,
+// the manager's. Never a goal: an older card that names one goes to the manager's chat too.
+function MoveTarget({ card }: { card: SpaceCard }) {
+    const t = useTranslations("web");
+    if (card.toSpace) return <SpaceName id={card.toSpace} />;
+    return <span>{t("spaces.card.managerChat")}</span>;
+}
+
 function Fact({ label, children }: { label: string; children: ReactNode }) {
     return (
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
@@ -145,13 +153,7 @@ function CardFacts({ card }: { card: SpaceCard }) {
                     <span className="whitespace-pre-wrap wrap-anywhere">{card.body}</span>
                 </Fact>
                 <Fact label={t("spaces.card.to")}>
-                    {card.newGoal ? (
-                        <span className="wrap-anywhere">
-                            {t("spaces.card.newGoal", { title: card.newGoal })}
-                        </span>
-                    ) : (
-                        <GoalName id={card.toGoal} />
-                    )}
+                    <MoveTarget card={card} />
                 </Fact>
                 {proposed}
             </dl>
@@ -202,7 +204,7 @@ function CardFacts({ card }: { card: SpaceCard }) {
                     </Link>
                 </Fact>
                 <Fact label={t("spaces.card.to")}>
-                    <GoalName id={card.toGoal} />
+                    <MoveTarget card={card} />
                 </Fact>
                 <Fact label={t("fields.project")}>
                     <code className="font-mono text-xs break-all">{card.repo}</code>
@@ -246,17 +248,17 @@ function CardFacts({ card }: { card: SpaceCard }) {
     );
 }
 
-// What approving a card says: a split names where the work goes, a clean-up what it does.
+// What approving a card says: a move or split names where the work goes, a clean-up what it does.
 function useApproveLabel() {
     const t = useTranslations("web");
-    const goals = useContext(SpaceGoals);
+    const spaces = useSpaces();
     return (card: SpaceCard, kind: CardKindKey) => {
-        if (kind === "split")
-            return card.newGoal
-                ? t("spaces.card.approve.split.own")
-                : t("spaces.card.approve.split.to", {
-                      goal: goals.find((g) => g.id === card.toGoal)?.title ?? "–",
-                  });
+        if (kind === "split" || kind === "move")
+            return card.toSpace
+                ? t("spaces.card.approve.split.space", {
+                      space: spaces.data?.find((s) => s.id === card.toSpace)?.name ?? "–",
+                  })
+                : t("spaces.card.approve.split.chat");
         if (kind === "cleanup") return t(`spaces.card.approve.cleanup.${card.mode ?? "merge"}`);
         return t(`spaces.card.approve.${kind}`);
     };
