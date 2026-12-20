@@ -132,7 +132,8 @@ const routingGuidance = (who: string) =>
     `turn: in one of this workspace's goals only when ${who} named it or it is clearly that ` +
     "goal's work, its title near word for word (olimp_create_task with that goal); sharing a " +
     "few words with a goal is not enough; in a task that already does it " +
-    "(olimp_continue_task); or otherwise in a new goal you create (olimp_create_goal, then " +
+    "(olimp_continue_task); or otherwise in a new goal you create (olimp_create_goal with a " +
+    "short title of a few words and the request in purpose, then " +
     "olimp_create_task with its id). A small one-off request gets a small goal (kind once), " +
     `never a catch-all goal. Decide where it goes yourself and start it; do not ask ${who} ` +
     `where work belongs. You can create goals: never tell ${who} to create one, and never ` +

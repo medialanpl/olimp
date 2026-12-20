@@ -268,7 +268,10 @@ const POLITE = new RegExp(
 
 // A title from what the person said: its first line without the handoff and the politeness.
 export function sayTitle(raw: string): string {
+    // The title keeps at most TITLE_MAX characters of the line: the rest never reaches the regexes,
+    // whose backtracking on a 20,000-character line would block the API for a while.
     const cleaned = (raw.trim().split(/\r?\n/, 1)[0] ?? "")
+        .slice(0, TITLE_MAX * 4)
         .replace(HANDOFF, "")
         .replace(POLITE, "")
         .trim()
@@ -276,6 +279,30 @@ export function sayTitle(raw: string): string {
     if (!cleaned) return "New work";
     const capped = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
     return capped.length > TITLE_MAX ? `${capped.slice(0, TITLE_MAX - 1).trimEnd()}…` : capped;
+}
+
+// A goal's name is short, as Cezar's (tidyTitle there): its first sentence, cut at a word.
+export const GOAL_TITLE_SHORT = 70;
+
+// A goal's title from what the person said: `shortTitle` of the first line without the handoff
+// and the politeness. The whole request stays in the goal's purpose and its chat.
+export function goalTitle(raw: string): string {
+    return shortTitle(sayTitle(raw));
+}
+
+// A line's first sentence (a stop after a word of three letters or more and a capital; "e.g. EUR"
+// and "np. Allegro" go on) without its closing stop, at most GOAL_TITLE_SHORT characters and never
+// cut inside a word; a line of stops alone stays as it is.
+export function shortTitle(line: string): string {
+    const sentence = (line.split(/(?<=[\p{L}\d]{3}[.!?])\s+(?=\p{Lu})/u)[0] ?? line)
+        .replace(/[.!?…]+$/u, "")
+        .trimEnd();
+    if (!sentence.trim()) return line;
+    if (sentence.length <= GOAL_TITLE_SHORT) return sentence;
+    const cut = sentence.slice(0, GOAL_TITLE_SHORT);
+    const word = cut.lastIndexOf(" ");
+    const kept = word > GOAL_TITLE_SHORT / 2 ? cut.slice(0, word) : cut.slice(0, -1);
+    return `${kept.replace(/[\s,;:(-]+$/u, "")}…`;
 }
 
 const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
@@ -388,5 +415,7 @@ export function planOne(goals: readonly SayGoal[], raw: string): SayPlan {
     if (clear) return { kind: "add", goal: clear.id, title, body: text };
     if (SMALL_TASK.test(text) && wordCount(text) <= SMALL_WORDS)
         return { kind: "task", title, body: text };
-    return hit ? { kind: "ask", title, body: text, goal: hit.id } : { kind: "goal", title };
+    return hit
+        ? { kind: "ask", title, body: text, goal: hit.id }
+        : { kind: "goal", title: goalTitle(text) };
 }

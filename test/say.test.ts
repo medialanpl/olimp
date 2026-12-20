@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
     clearGoalMatch,
+    GOAL_TITLE_SHORT,
+    goalTitle,
     planOne,
     planSay,
     type SayGoal,
@@ -233,4 +235,42 @@ test("a title is the request without its politeness and handoff", () => {
     assert.equal(sayTitle("Proszę dodaj eksport do CSV"), "Dodaj eksport do CSV");
     assert.equal(sayTitle("Chcę, żeby faktury miały kod QR"), "Faktury miały kod QR");
     assert.equal(sayTitle("x".repeat(300)).length, 100);
+});
+
+test("a new goal gets a short name, as Cezar's: the first sentence, cut at a word", () => {
+    const said =
+        "Od tygodnia wypuszczenia portalu żaden użytkownik nie dodał ogłoszenia. Mimo kampanii " +
+        "reklamowej na Facebooku i Google Ads ruch jest, ale nikt nie przechodzi przez formularz.";
+    assert.equal(
+        goalTitle(said),
+        "Od tygodnia wypuszczenia portalu żaden użytkownik nie dodał ogłoszenia",
+    );
+    assert.equal(
+        goalTitle("please support invoices in several currencies."),
+        "Support invoices in several currencies",
+    );
+    // An abbreviation is no end of a sentence.
+    assert.equal(
+        goalTitle("Add invoices in EUR, e.g. EUR and USD. Then a report."),
+        "Add invoices in EUR, e.g. EUR and USD",
+    );
+    assert.equal(
+        goalTitle("Zrób migrację, np. Allegro i OLX. Potem raport."),
+        "Zrób migrację, np. Allegro i OLX",
+    );
+    const long = goalTitle(`Przebuduj koszyk ${"razem z kuponami rabatowymi ".repeat(8)}`);
+    assert.ok(long.length <= GOAL_TITLE_SHORT && long.endsWith("…"), long);
+    assert.ok(
+        !/\s…$/.test(long) &&
+            "Przebuduj koszyk razem z kuponami rabatowymi".startsWith(long.slice(0, 20)),
+    );
+    for (const word of long.slice(0, -1).split(" "))
+        assert.ok(
+            ["Przebuduj", "koszyk", "razem", "z", "kuponami", "rabatowymi"].includes(word),
+            long,
+        );
+    // A new goal from Say something is named so, its whole request in purpose and chat.
+    const plan = planSay([], said);
+    assert.equal(plan[0]?.plan.kind, "goal");
+    assert.equal((plan[0]?.plan as { title: string } | undefined)?.title, goalTitle(said));
 });

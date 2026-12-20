@@ -1,9 +1,31 @@
 import { CheckCircle2Icon, CircleDotIcon, PauseCircleIcon } from "lucide-react";
+import { useState } from "react";
 import { useNow, useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
 import { ageParts, type SpaceState, spaceState } from "@/lib/spaces";
 import type { GoalState, SpaceView } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+// A goal's title where it heads a page: two lines at most, as Cezar's phone header, and the whole
+// title one tap away. It wraps between words; only a word wider than the line breaks.
+export function ClampedTitle({ text, className }: { text: string; className?: string }) {
+    const [open, setOpen] = useState(false);
+    return (
+        <button
+            type="button"
+            aria-expanded={open}
+            title={open ? undefined : text}
+            onClick={() => setOpen((was) => !was)}
+            className={cn(
+                "block w-full cursor-pointer text-left wrap-anywhere outline-none focus-visible:rounded-sm focus-visible:ring-3 focus-visible:ring-ring/50",
+                !open && "line-clamp-2",
+                className,
+            )}
+        >
+            {text}
+        </button>
+    );
+}
 
 // A short age beside a name: "now", "5 min", "3 h", "2 d".
 export function Age({ iso, className }: { iso: string; className?: string }) {

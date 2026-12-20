@@ -279,7 +279,11 @@ export function GoalSettingsPage() {
     return (
         <div className="mx-auto max-w-4xl">
             <PageHeader
-                title={t("spaces.goalSettings.pageTitle", { title: goal.data.title })}
+                title={
+                    <span className="line-clamp-2 wrap-anywhere" title={goal.data.title}>
+                        {t("spaces.goalSettings.pageTitle", { title: goal.data.title })}
+                    </span>
+                }
                 description={t("spaces.goalSettings.description")}
                 actions={
                     <Button asChild variant="outline">

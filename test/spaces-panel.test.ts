@@ -485,15 +485,39 @@ test("a new workspace is named by its repository, the owner most share, or the f
     });
 });
 
-test("a first goal's title is the first line of what the person wrote, without its period", () => {
+test("a first goal's title is short: the first sentence of what the person wrote, cut at a word", () => {
     assert.equal(
         goalTitleFrom("  Ship the checkout.\nWith tests and a review."),
         "Ship the checkout",
     );
     assert.equal(goalTitleFrom("Fix it!!"), "Fix it");
     assert.equal(goalTitleFrom("..."), "...");
-    const long = goalTitleFrom("x".repeat(500));
-    assert.ok(long.length <= 200 && long.endsWith("…"), long);
+    assert.equal(goalTitleFrom("…"), "…");
+    // Typed in the panel, the title is the person's own words: no "it to" is taken out of it.
+    assert.equal(
+        goalTitleFrom("Dodaj to do panelu wykres sprzedaży"),
+        "Dodaj to do panelu wykres sprzedaży",
+    );
+    assert.equal(
+        goalTitleFrom(
+            "Od tygodnia wypuszczenia portalu żaden użytkownik nie dodał ogłoszenia. Mimo " +
+                "kampanii reklamowej ruch jest, ale nikt nie przechodzi przez formularz.",
+        ),
+        "Od tygodnia wypuszczenia portalu żaden użytkownik nie dodał ogłoszenia",
+    );
+    const long = goalTitleFrom(`Przebuduj ${"koszyk ".repeat(40)}`);
+    assert.ok(long.length <= 70 && long.endsWith("…") && !long.includes(" …"), long);
+    assert.ok(
+        long
+            .slice(0, -1)
+            .split(" ")
+            .every((w) => w === "Przebuduj" || w === "koszyk"),
+        long,
+    );
+    assert.equal(
+        goalTitleFrom("Add invoices in EUR, e.g. EUR and USD."),
+        "Add invoices in EUR, e.g. EUR and USD",
+    );
 });
 
 const routine = (

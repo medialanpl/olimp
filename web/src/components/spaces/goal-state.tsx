@@ -143,15 +143,37 @@ const NEXT: Record<GoalState, GoalState[]> = {
     done: ["open"],
 };
 
-// Changing a goal's state: pausing at once, the rest after a word of what follows.
-export function StateActions({ goal, space }: { goal: GoalDetail; space: string }) {
-    const t = useTranslations("web");
-    const label = useStateLabel();
+// The changes of state a person makes from the goal's own: pausing at once, the rest after a word
+// of what follows, in the dialog it gives to render.
+export function useGoalStates(goal: GoalDetail, space: string) {
+    const stateLabel = useStateLabel();
     const pause = useUpdateGoal(space, goal.id);
     const [asked, setAsked] = useState<GoalState | null>(null);
-    const pick = (state: GoalState) =>
-        state === "paused" ? pause.mutate({ state }) : setAsked(state);
-    const [first, ...rest] = NEXT[goal.state];
+    return {
+        next: NEXT[goal.state],
+        label: (to: GoalState) => stateLabel(goal.state, to),
+        pick: (state: GoalState) =>
+            state === "paused" ? pause.mutate({ state }) : setAsked(state),
+        pending: pause.isPending,
+        dialog: (
+            <>
+                <GoalStateDialog
+                    space={space}
+                    goal={goal}
+                    asked={asked}
+                    onClose={() => setAsked(null)}
+                />
+                <FormError error={pause.error} />
+            </>
+        ),
+    };
+}
+
+// Changing a goal's state: its next state as a button, the others in its menu.
+export function StateActions({ goal, space }: { goal: GoalDetail; space: string }) {
+    const t = useTranslations("web");
+    const { next, label, pick, pending, dialog } = useGoalStates(goal, space);
+    const [first, ...rest] = next;
     if (!first) return null;
     return (
         <>
@@ -159,13 +181,13 @@ export function StateActions({ goal, space }: { goal: GoalDetail; space: string 
                 <Button
                     variant="outline"
                     size="sm"
-                    disabled={pause.isPending}
+                    disabled={pending}
                     onClick={() => pick(first)}
                     className={rest.length ? "rounded-r-none" : undefined}
                 >
-                    {pause.isPending ? <Spinner /> : <StateIcon from={goal.state} to={first} />}
-                    <span className="hidden sm:inline">{label(goal.state, first)}</span>
-                    <span className="sr-only sm:hidden">{label(goal.state, first)}</span>
+                    {pending ? <Spinner /> : <StateIcon from={goal.state} to={first} />}
+                    <span className="hidden sm:inline">{label(first)}</span>
+                    <span className="sr-only sm:hidden">{label(first)}</span>
                 </Button>
                 {rest.length > 0 && (
                     <DropdownMenu>
@@ -183,20 +205,14 @@ export function StateActions({ goal, space }: { goal: GoalDetail; space: string 
                             {rest.map((state) => (
                                 <DropdownMenuItem key={state} onSelect={() => pick(state)}>
                                     <StateIcon from={goal.state} to={state} />
-                                    {label(goal.state, state)}
+                                    {label(state)}
                                 </DropdownMenuItem>
                             ))}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 )}
             </div>
-            <GoalStateDialog
-                space={space}
-                goal={goal}
-                asked={asked}
-                onClose={() => setAsked(null)}
-            />
-            <FormError error={pause.error} />
+            {dialog}
         </>
     );
 }

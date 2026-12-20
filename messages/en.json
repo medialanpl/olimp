@@ -258,7 +258,8 @@
         "automationNotLinked": "Automation {automation} does not serve this goal.",
         "automationElsewhere": "Automation {automation} already serves a goal of another workspace: unlink it there first.",
         "invalidBrief": "{field}: expected at most {max} lines, each one line of at most {length} characters.",
-        "invalidKind": "kind: expected once or ongoing."
+        "invalidKind": "kind: expected once or ongoing.",
+        "titleLong": "title: a goal's title is short, at most {max} characters: put the rest in purpose."
     },
     "say": {
         "question": "Where should “{title}” go?",
@@ -2923,7 +2924,8 @@
                 "done": "Mark done",
                 "resume": "Resume",
                 "reopen": "Reopen",
-                "more": "More states"
+                "more": "More states",
+                "menu": "Goal actions"
             },
             "goalConfirm": {
                 "open": "{title} takes messages and new work again.",
@@ -3091,7 +3093,7 @@
             "goalChat": {
                 "emptyTitle": "Nothing about {title} yet",
                 "empty": "Write what this goal needs; the manager answers here, with the cards and questions only you decide.",
-                "placeholder": "Write about {title}"
+                "placeholder": "Write to this goal"
             },
             "aside": {
                 "waiting": "Waiting for you",
@@ -3152,12 +3154,12 @@
             "finished": {
                 "nav": "Finished goals",
                 "title": "Finished goals",
-                "description": "The goals of {name} that are done or closed. Their chats stay to read; reopen one to go on.",
+                "description": "The goals of {name} that are done. Their chats stay to read; reopen one to go on.",
                 "count": "{count, plural, one {# finished goal} other {# finished goals}}",
                 "search": "Search goals…",
                 "actions": "Actions of {title}",
                 "emptyTitle": "No finished goals",
-                "empty": "Goals marked done or closed show up here.",
+                "empty": "Goals marked done show up here.",
                 "columns": {
                     "goal": "Goal",
                     "state": "State",
@@ -3460,7 +3462,8 @@
             "goalKind": {
                 "once": "One-off",
                 "ongoing": "Recurring"
-            }
+            },
+            "spaceActions": "Workspace actions"
         }
     }
 }

@@ -1,4 +1,4 @@
-import { TITLE_MAX } from "../../../src/limits.ts";
+import { shortTitle } from "../../../src/say.ts";
 import type {
     AgentName,
     GoalState,
@@ -473,11 +473,10 @@ export function spaceNameFor(projects: Project[]): {
     return { name: first.id, why: "first" };
 }
 
-// A goal's title from what the person wrote first: its first line without the closing period.
+// A goal's title from what the person wrote first, short as the server names one: the first
+// sentence of its first line, as written (`shortTitle`), cut at a word.
 export function goalTitleFrom(text: string): string {
-    const line = text.trim().split("\n")[0]?.trim() ?? "";
-    const title = line.replace(/[.!]+$/, "").trimEnd() || line;
-    return title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1).trimEnd()}…` : title;
+    return shortTitle(text.trim().split("\n")[0]?.trim() ?? "");
 }
 
 // ---- Routines ----

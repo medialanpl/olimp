@@ -32,7 +32,7 @@ import { goalPath, goalTitleFrom, SPACES_HOME, spaceNameFor, spacePath } from "@
 import type { AgentInfo, GoalView, SpaceProject } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ConnectDialog } from "@/pages/settings/agent-login";
-import { MANAGER_GOAL_MAX, NAME_MAX, TITLE_MAX } from "../../../../src/limits.ts";
+import { MANAGER_GOAL_MAX, NAME_MAX } from "../../../../src/limits.ts";
 
 // The first run step by step, as in Cezar: the agent and its login, the projects with their
 // access and base branch, then the workspace's name (from its repository) and a first goal. The
@@ -259,13 +259,13 @@ function SpaceStep({
             const space = made.space;
             const text = goal.trim();
             if (text && !made.goal) {
+                // A short name, as Cezar's; the whole request is its purpose when it says more.
+                const title = goalTitleFrom(text);
                 made.goal = await api<GoalView>(`/api/spaces/${space.id}/goals`, {
                     method: "POST",
                     body: {
-                        title: goalTitleFrom(text),
-                        ...(text.length > TITLE_MAX || text.includes("\n")
-                            ? { purpose: text.slice(0, MANAGER_GOAL_MAX) }
-                            : {}),
+                        title,
+                        ...(title !== text ? { purpose: text.slice(0, MANAGER_GOAL_MAX) } : {}),
                     },
                 });
             }

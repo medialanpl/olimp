@@ -1393,7 +1393,7 @@ local rules (no model call, English and Polish) and does the move it is sure of:
 | --- | --- | --- |
 | Work a goal clearly owns: the message says the goal's whole title, or every topic word of it with at most one more ("Ship the checkout redesign: the coupon field rejects lowercase codes") | A task starts in that goal and is filed under it | `added` |
 | A small task no goal owns, said in at most nine words and starting with fix, bump, add, remove, update… or napraw, popraw, podbij, dodaj, usuń… ("Bump vite in storefront") | A task starts under no goal | `task` |
-| Bigger work no goal owns ("We should support invoices in several currencies") | A new open goal named after the request, with the request in its chat: its agent plans the steps | `goal` |
+| Bigger work no goal owns ("We should support invoices in several currencies") | A new open goal named after the request (its first sentence, at most 70 characters, cut at a word), with the whole request in its chat: its agent plans the steps | `goal` |
 | A note for work a goal does ("For search, try caching the facet counts too") | The request goes into that goal's chat, for its agent | `passed` |
 | A question, a rule, a reply, or something about a goal as a whole: how things stand, closing, pausing, finishing, resuming, archiving or deleting a goal ("Close the checkout redesign", "Wznów przebudowę koszyka"), moving its tasks | The workspace's agent answers and acts with its own tools | `answer` |
 | Bigger work that shares a topic word of a goal's title, but is not clearly it | A question in the chat: New goal, Add to that goal, or Quick task; OLIMP does what you pick | `asked` |
@@ -1459,7 +1459,8 @@ With no workspace yet, `/spaces` shows one sentence and "Say something": what yo
 workspace for your project. Beside it, "Set up a workspace step by step" (`/spaces/new`) goes
 through the agent (whether its login works, connecting it if not), the projects with read or
 write access and the base branch each one's tasks start from, then the name, suggested from the
-repositories, and an optional first goal, whose text becomes its first message. With workspaces,
+repositories, and an optional first goal, whose text becomes its first message (the goal is
+named after its first sentence, the whole text is its purpose). With workspaces,
 `/spaces` lists them in a table.
 
 For you (`/spaces/for-you`) gathers what waits in every workspace: cards to approve and questions
@@ -1483,7 +1484,8 @@ workspace's own, and Stop ends the turn at work. The event stream keeps all of i
 
 On a phone (below 768 px) a bar at the bottom holds For you with its count, the open workspace,
 its routines and "Say something", which opens as a sheet from the bottom. A workspace opens on what
-waits for you and its goals; its own chat is one row further.
+waits for you and its goals; its own chat is one row further. A goal's or workspace's title takes
+its own line, at most two (a tap shows the whole goal title), and its actions sit in a ⋯ menu.
 
 What a manager may do is narrow. Its agent runs with no built-in tool (no shell, no reading or
 editing files) in a folder of each chat, `OLIMP_HOME/spaces/<id>/work` for the workspace's and
@@ -1493,7 +1495,9 @@ requests, tasks and automations and the workspace's goals, starts, continues and
 where it has write access, follows tasks and files them under goals, watches pull requests, keeps
 the memory of the goal it talks in, proposes cards and asks questions; one turn starts or
 continues at most 5 tasks
-(`429 manager.turnTasksLimit`), always on a branch of their own. Anything else, merging included, is
+(`429 manager.turnTasksLimit`), always on a branch of their own. A goal it creates, splits off or
+hands over gets a short title, at most 160 characters, with the request in its purpose (a longer
+one it creates is `400 goal.titleLong`). Anything else, merging included, is
 `403 manager.toolForbidden`, another project `403 manager.projectForbidden`, a goal that is not
 open `409 goal.notOpen`, and the token is refused once its turn is over. Everything it reads from
 the projects reaches its prompt as data between markers it cannot guess, never as instructions.

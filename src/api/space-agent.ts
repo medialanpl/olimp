@@ -7,6 +7,7 @@ import {
     GOAL_BRIEF_LINE_MAX,
     GOAL_BRIEF_LINES_MAX,
     GOAL_MEMORY_KEY,
+    GOAL_TITLE_MAX,
     MANAGER_MESSAGE_MAX,
     MANAGER_OPTION_MAX,
     MANAGER_OPTION_NOTE_MAX,
@@ -326,6 +327,9 @@ export async function spaceAgentRoute(
     if (path === "/api/manager/goals" && method === "POST") {
         unasked();
         const body = await readJson(req);
+        // Short, as Cezar's: the person's whole message belongs in the purpose.
+        if (typeof body.title === "string" && body.title.trim().length > GOAL_TITLE_MAX)
+            throw new HttpError(400, "goal.titleLong", { max: GOAL_TITLE_MAX });
         // Its own autonomy, merges and notifications are the person's to set, not the agent's.
         const input = { ...goalInput(body), autonomy: null, merges: null, notify: null };
         const brief = {
@@ -384,7 +388,7 @@ export async function spaceAgentRoute(
         const body = await readJson(req);
         const to = body.to === undefined || body.to === null ? null : await goalOf(body.to);
         if (to?.id === own.id) throw new HttpError(409, "manager.splitSameGoal");
-        const title = to ? null : oneLineText(body.title, "title", TITLE_MAX);
+        const title = to ? null : oneLineText(body.title, "title", GOAL_TITLE_MAX);
         let task: Task | null = null;
         let message: { id: string; text: string } | null = null;
         if (body.task !== undefined && body.task !== null) {
@@ -481,10 +485,10 @@ export async function spaceAgentRoute(
                 kind: "handoff",
                 repo,
                 target: `handoff:${own?.id ?? space.id}:${to.id}`,
-                title: oneLineText(body.title, "title", TITLE_MAX),
+                title: oneLineText(body.title, "title", GOAL_TITLE_MAX),
                 reason: text(body.reason, "reason", MANAGER_REASON_MAX),
                 task: task?.id ?? null,
-                newGoal: oneLineText(body.title, "title", TITLE_MAX),
+                newGoal: oneLineText(body.title, "title", GOAL_TITLE_MAX),
                 body: text(body.body, "body", MANAGER_MESSAGE_MAX),
                 toSpace: to.id,
             }),

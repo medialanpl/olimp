@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, PanelRightIcon, PlayIcon, SettingsIcon } from "lucide-react";
+import { ArrowLeftIcon, EllipsisIcon, PanelRightIcon, PlayIcon, SettingsIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useTranslations } from "use-intl";
@@ -8,10 +8,22 @@ import { SpaceChatSkeleton } from "@/components/skeletons";
 import { AutomationsList, Block, MemoryBlock, TasksList } from "@/components/spaces/aside";
 import { SpaceGoals } from "@/components/spaces/cards";
 import { ChatComposer, ChatView } from "@/components/spaces/chat";
-import { GoalStateDialog, StateActions } from "@/components/spaces/goal-state";
-import { GoalStateBadge } from "@/components/spaces/labels";
+import {
+    GoalStateDialog,
+    StateActions,
+    StateIcon,
+    useGoalStates,
+} from "@/components/spaces/goal-state";
+import { ClampedTitle, GoalStateBadge } from "@/components/spaces/labels";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
     Sheet,
     SheetBody,
@@ -20,10 +32,60 @@ import {
     SheetHeader,
     SheetTitle,
 } from "@/components/ui/sheet";
+import { Spinner } from "@/components/ui/spinner";
 import { rememberSpace, useGoal, useGoalChat, useSpace } from "@/lib/space-queries";
 import { goalSettingsPath, isResting, spacePath } from "@/lib/spaces";
 import type { GoalDetail, SpaceDetail } from "@/lib/types";
 
+// On a phone the goal's actions are one menu, as Cezar's ⋯: its next states, the details beside
+// the chat and its settings.
+function GoalMenu({
+    goal,
+    space,
+    onDetails,
+}: {
+    goal: GoalDetail;
+    space: string;
+    onDetails: () => void;
+}) {
+    const t = useTranslations("web");
+    const states = useGoalStates(goal, space);
+    return (
+        <>
+            <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label={t("spaces.goalAction.menu")}>
+                        {states.pending ? <Spinner /> : <EllipsisIcon />}
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                    {states.next.map((state) => (
+                        <DropdownMenuItem key={state} onSelect={() => states.pick(state)}>
+                            <StateIcon from={goal.state} to={state} />
+                            {states.label(state)}
+                        </DropdownMenuItem>
+                    ))}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={onDetails}>
+                        <PanelRightIcon />
+                        {t("spaces.chat.details")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild>
+                        <Link to={goalSettingsPath(space, goal.id)}>
+                            <SettingsIcon />
+                            {t("spaces.goalSettings.nav")}
+                        </Link>
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+            {states.dialog}
+        </>
+    );
+}
+
+// The workspace, the goal's state and its actions on the first line; the title below on the whole
+// width, two lines at most and whole one tap away, so a long title never squeezes into a column
+// beside the buttons (Cezar's phone header).
 function Header({
     goal,
     space,
@@ -36,7 +98,7 @@ function Header({
     const t = useTranslations("web");
     return (
         <header className="shrink-0 border-b px-4 py-3 md:px-6">
-            <div className="flex items-center gap-3">
+            <div className="flex items-start gap-3">
                 <Button
                     asChild
                     variant="ghost"
@@ -48,39 +110,60 @@ function Header({
                         <ArrowLeftIcon />
                     </Link>
                 </Button>
-                <CharacterAvatar id={space.character} size="lg" resting={isResting(space)} />
+                <CharacterAvatar
+                    id={space.character}
+                    size="lg"
+                    resting={isResting(space)}
+                    className="max-md:hidden"
+                />
                 <div className="min-w-0 flex-1">
-                    <p className="hidden text-xs text-muted-foreground sm:block">
-                        <Link to={spacePath(space.id)} className="wrap-anywhere hover:underline">
+                    <div className="flex min-h-8 items-center gap-2">
+                        <CharacterAvatar
+                            id={space.character}
+                            size="sm"
+                            resting={isResting(space)}
+                            className="md:hidden"
+                        />
+                        <Link
+                            to={spacePath(space.id)}
+                            className="min-w-0 text-xs text-muted-foreground wrap-anywhere hover:underline"
+                        >
                             {space.name}
                         </Link>
-                    </p>
-                    <h1 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-lg font-semibold">
-                        <span className="wrap-anywhere">{goal.title}</span>
                         <GoalStateBadge state={goal.state} />
+                        <div className="ml-auto flex shrink-0 items-center gap-1">
+                            <div className="flex items-center gap-1 max-md:hidden">
+                                <StateActions goal={goal} space={space.id} />
+                                <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    className="xl:hidden"
+                                    aria-label={t("spaces.chat.details")}
+                                    onClick={onDetails}
+                                >
+                                    <PanelRightIcon />
+                                </Button>
+                                <Button
+                                    asChild
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={t("spaces.goalSettings.nav")}
+                                    title={t("spaces.goalSettings.nav")}
+                                >
+                                    <Link to={goalSettingsPath(space.id, goal.id)}>
+                                        <SettingsIcon />
+                                    </Link>
+                                </Button>
+                            </div>
+                            <div className="md:hidden">
+                                <GoalMenu goal={goal} space={space.id} onDetails={onDetails} />
+                            </div>
+                        </div>
+                    </div>
+                    <h1 className="mt-1 text-base font-semibold md:text-lg">
+                        <ClampedTitle text={goal.title} />
                     </h1>
                 </div>
-                <StateActions goal={goal} space={space.id} />
-                <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="xl:hidden"
-                    aria-label={t("spaces.chat.details")}
-                    onClick={onDetails}
-                >
-                    <PanelRightIcon />
-                </Button>
-                <Button
-                    asChild
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t("spaces.goalSettings.nav")}
-                    title={t("spaces.goalSettings.nav")}
-                >
-                    <Link to={goalSettingsPath(space.id, goal.id)}>
-                        <SettingsIcon />
-                    </Link>
-                </Button>
             </div>
         </header>
     );
@@ -152,7 +235,7 @@ function GoalView({ goal, space }: { goal: GoalDetail; space: SpaceDetail }) {
                         tasks={goal.tasks}
                         turn={turnHere}
                         avatar={<CharacterAvatar id={space.character} />}
-                        name={goal.title}
+                        name={space.name}
                         empty={{
                             title: t("spaces.goalChat.emptyTitle", { title: goal.title }),
                             description: t("spaces.goalChat.empty"),
@@ -162,9 +245,7 @@ function GoalView({ goal, space }: { goal: GoalDetail; space: SpaceDetail }) {
                                 space={space}
                                 goal={goal.id}
                                 turnHere={!!turnHere}
-                                placeholder={t("spaces.goalChat.placeholder", {
-                                    title: goal.title,
-                                })}
+                                placeholder={t("spaces.goalChat.placeholder")}
                                 closed={closed}
                             />
                         }

@@ -5,7 +5,7 @@ import { HttpError } from "../http.ts";
 import { type Locale, t } from "../i18n.ts";
 import { MANAGER_GOAL_MAX, MANAGER_OPTION_MAX, TITLE_MAX } from "../limits.ts";
 import { tellMoved } from "../managers.ts";
-import { planSay, type SayGoal, type SayPlan, sayTitle } from "../say.ts";
+import { goalTitle, planSay, type SayGoal, type SayPlan, sayTitle } from "../say.ts";
 import type {
     Goal,
     Space,
@@ -169,10 +169,11 @@ async function quickTask(ctx: Ctx, title: string, body: string, text: string) {
     return { kind: "task" as const, goal: null, task: task.id };
 }
 
-// A new open goal named after the request, which goes into its chat: its agent plans the steps.
-async function newGoal(ctx: Ctx, title: string, text: string): Promise<Outcome> {
+// A new open goal with a short name from the request (`goalTitle`), whose whole text is its
+// purpose and goes into its chat: its agent plans the steps.
+async function newGoal(ctx: Ctx, text: string): Promise<Outcome> {
     const goal = await ctx.store.createGoal(ctx.space.id, {
-        title: title.slice(0, TITLE_MAX),
+        title: goalTitle(text).slice(0, TITLE_MAX),
         purpose: text.slice(0, MANAGER_GOAL_MAX),
         kind: "ongoing",
         autonomy: null,
@@ -203,7 +204,7 @@ async function ask(
         {
             choice: "goal",
             label: label("say.newGoal"),
-            description: t(locale, "say.newGoalNote", { title: quote(plan.title, 80) }),
+            description: t(locale, "say.newGoalNote", { title: quote(goalTitle(plan.body), 80) }),
         },
         {
             choice: "add",
@@ -265,7 +266,7 @@ export async function sayInSpace(
             else if (plan.kind === "pass" && goal) outcome = await passTo(ctx, goal, text);
             else if (plan.kind === "task")
                 outcome = (await quickTask(ctx, plan.title, plan.body, text)) ?? outcome;
-            else if (plan.kind === "goal") outcome = await newGoal(ctx, plan.title, text);
+            else if (plan.kind === "goal") outcome = await newGoal(ctx, text);
             else if (plan.kind === "ask" && goal) {
                 asked = await ask(ctx, locale, plan, goal, text);
                 outcome = { kind: "asked", goal: goal.id, task: null };
@@ -307,7 +308,7 @@ export async function settleAsked(
     const outcome =
         (near ? await addTo(ctx, near, title, route.text, route.text) : null) ??
         (choice === "task" ? await quickTask(ctx, title, route.text, route.text) : null) ??
-        (await newGoal(ctx, title, route.text));
+        (await newGoal(ctx, route.text));
     return store.updateSpaceRoute(route.id, outcome, "asked");
 }
 
@@ -332,7 +333,7 @@ export async function moveRoute(
     let kind: SpaceRoute["kind"];
     if (body.newGoal === true && body.goal === undefined) {
         target = await store.createGoal(space.id, {
-            title: sayTitle(route.text),
+            title: goalTitle(route.text),
             purpose: route.text.slice(0, MANAGER_GOAL_MAX),
             kind: "ongoing",
             autonomy: null,
