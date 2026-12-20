@@ -250,7 +250,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/repos/:id/branches` | `{base, branches}`: the project's branches (local and origin's, without `olimp/*`) and its base; `repo.noGit` for a folder without git |
 | `POST /api/repos/:id/branches` `{name}` | create a local branch from the base (origin's for a project on GitHub) without checking it out or pushing it; `{base, branches}` as above (`repo.invalidBranch` for a name git refuses or one under `olimp/`, `repo.branchExists`) |
 | `PUT /api/repos/:id/branch` `{branch}` | set the base: new tasks start from it and their pull requests target it (`repo.unknownBranch`) |
-| `PATCH /api/repos/:id/settings` `{instructions?, workspace?, keepWorktrees?, worktreeScripts?, defaultSkill?, teamSkills?, draftPr?, prLabels?, typeLabel?, prReview?, autoMergeLabel?, memory?, areas?, agentWorkflows?}` | the project's own settings, see [Project settings](#project-settings); `prReview` only for a project on GitHub (`github.localProject`), with `prReviewAuthor` set to the caller who turns it on; `autoMergeLabel` and `worktreeScripts` admin only; `memory`: the knowledge base, off by default (see [Repository memory](#repository-memory)); `areas`: other projects whose memory is a knowledge area of this one (`project.unknownArea`); `agentWorkflows`: up to 10 workflows of the project its agent steps may queue (`project.unknownAgentWorkflow`, see [Runs an agent queues](#runs-an-agent-queues)) |
+| `PATCH /api/repos/:id/settings` `{instructions?, workspace?, keepWorktrees?, worktreeScripts?, defaultSkill?, teamSkills?, taskFinish?, prLabels?, typeLabel?, prReview?, autoMergeLabel?, memory?, areas?, agentWorkflows?}` | the project's own settings, see [Project settings](#project-settings); `prReview` only for a project on GitHub (`github.localProject`), with `prReviewAuthor` set to the caller who turns it on; `autoMergeLabel` and `worktreeScripts` admin only; `memory`: the knowledge base, off by default (see [Repository memory](#repository-memory)); `areas`: other projects whose memory is a knowledge area of this one (`project.unknownArea`); `agentWorkflows`: up to 10 workflows of the project its agent steps may queue (`project.unknownAgentWorkflow`, see [Runs an agent queues](#runs-an-agent-queues)) |
 | `GET /api/repos/:id/github/issues`, `…/github/prs` | the project's open issues or pull requests on GitHub (up to 100) with their labels and colors (`github.localProject` for a project not on GitHub, `github.unavailable` when `gh` fails) |
 | `GET /api/repos/:id/github/issues/:n`, `…/github/prs/:n` | one with its body and comments; a pull request also with `merge`: GitHub's `status`, `ready` (a person may merge), `auto` (every check passed, at least one ran), `headSha`, the repository's `methods` and each check |
 | `POST /api/repos/:id/github/prs/:n/merge` `{method, sha}` | merge with the installation's `gh` login, pinned to the head commit read before (`github.mergeRefused` when GitHub refuses, e.g. a newer commit); admin only |
@@ -276,7 +276,7 @@ curl -s localhost:4850/api/tasks
 | `GET /api/tasks/:id/pull-request` | the newest pull request of the task's thread read from GitHub now and stored: `url`, `github`, `number`, `title`, `state` (`open`, `draft`, `merged`, `closed`, `missing`), `mergedAt`, `closedAt`, `checks`, `review`, `merge`, `checkedAt` and `stale` (true when GitHub could not answer and this is the last state read; with none, `github.unavailable`) |
 | `POST /api/tasks/:id/cancel` | cancel a queued or running task; replies once it is `cancelled` (`task.notCancellable` when it has finished) |
 | `POST /api/tasks/:id/retry` | queue a finished task again as a new one with the same template, `retryOf` the first, on your behalf (`task.notFinished` while queued or running) |
-| `POST /api/tasks/:id/continue` `{body, title?, model?, effort?, attachments?}` | queue the next task of the task's thread, on the thread's branch and pull request, on your behalf; it keeps the thread's agent, model and level, and a new `model` without `effort` goes back to the agent's default level |
+| `POST /api/tasks/:id/continue` `{body, title?, agent?, model?, effort?, attachments?}` | queue the next task of the task's thread, on the thread's branch and pull request, on your behalf; it keeps the thread's agent, model and level unless given: another `agent` without `model` takes its CLI's default model, and a new agent or `model` without `effort` goes back to the agent's default level |
 | `PUT /api/tasks/:id/archive`, `DELETE …/archive` | archive a finished task (out of the active lists, `archivedAt` set; `task.notFinished` while queued or running), restore it |
 | `GET /api/pins`, `PUT /api/tasks/:id/pin`, `DELETE …/pin` | your pinned task ids in the order you pinned them (the installation's while there are no accounts); pin, unpin, each replying with the list |
 | `GET /api/reads`, `PUT /api/tasks/:id/read`, `DELETE …/read`, the same under `/api/workflow-runs/:id/read` | the tasks and runs you have read, `{ tasks, runs }` (the installation's while there are no accounts; a finished one missing is unread); mark read, mark unread, each replying with the lists |
@@ -349,26 +349,30 @@ runs as (`git config --global user.name` and `user.email`); without one a commit
 
 ### Project settings
 
-Every project has its own settings (Settings → a project in the sidebar): General
-(its folder and entry), Knowledge base (the memory, its knowledge areas and the workflows agents may
-start), Secrets, Webhooks, External integrations (its MCP servers), Agents,
-Instructions, Tasks, Agent config and Worktrees.
+Every project has its own settings (Settings → a project in the sidebar), in the pages and order
+of Cezar's project settings: General (its folder and entry), Instructions, Issue tracker (GitHub
+issues as tasks, see [GitHub issues](#github-issues)), Secrets, Webhooks, Agents, Tasks, Agent
+config, Worktrees and External integrations (its MCP servers); then OLIMP's own Knowledge base (the
+memory, its knowledge areas and the workflows agents may start).
 
 - **Instructions**: a system prompt for every agent step of the project's new tasks and runs,
   read after the global one and winning over it (up to 100,000 characters each; Claude and Codex
   then read a prompt over 128 KiB from stdin, any other agent fails the step saying so), and the
   prompt templates, shared by every project.
-- **Tasks**: where a task works when it does not say (`workspace`: `worktree` or `checkout`,
-  also the composer's default), the base branch, the skill the composer preselects
-  (`defaultSkill`), whether it offers the skill sources' skills (`teamSkills`), pull requests as
-  drafts (`draftPr`), labels on every pull request OLIMP opens (`prLabels`, made in the
+- **Tasks**, in Cezar's cards: where a task works when it does not say (`workspace`: `worktree`
+  or `checkout`, also the composer's default), the check commands and the base branch; the skill
+  the composer preselects (`defaultSkill`) and whether it offers the skill sources' skills
+  (`teamSkills`); and when a task finishes (`taskFinish`: `pr`, the default, opens a ready pull
+  request, `draft-pr` a draft; a workflow's pull request node without its own `draft` follows it;
+  settings saved with the older `draftPr: true` read back as `draft-pr`), then OLIMP's own pull
+  request settings: labels on every pull request OLIMP opens (`prLabels`, made in the
   repository when missing), the kind of change as a label (`typeLabel`: the agent ends with
   `OLIMP:TYPE fix`, `feat`, `docs`, `refactor`, `test`, `chore` or `perf`, which also starts the
   pull request's title, `fix: …`, unless the task's title has a type already), a review of every
   pull request (`prReview`, see [Pull request review](#pull-request-review)), auto-merge
   (`autoMergeLabel`, admin only: every two minutes OLIMP merges its own open pull requests with
   that label once at least one check ran and every check passed, by the repository's first merge
-  method, squash before merge before rebase), the check commands and GitHub issues.
+  method, squash before merge before rebase).
 - **Secrets** (admin): values for the `${NAME}` references of the project's integrations, stored
   encrypted with `OLIMP_HOME/auth.key` and never shown again. A secret wins over the OLIMP
   environment's variable of that name and reaches an agent only through an integration that
@@ -1047,7 +1051,9 @@ opens one. Once that pull request is merged or closed on GitHub, the next contin
 new branch, `olimp/<its own id>`, made from the current default branch, opens a new pull request
 that links the earlier one, and its agent is told the thread's earlier work is already in the
 default branch (or, after a close, stays on the old branch). When `gh` cannot tell the state, the
-continuation pushes to the thread's branch as before and says so in its log.
+continuation pushes to the thread's branch as before and says so in its log. As in Cezar, the
+continuation's chip may pick another agent: it starts a session of its own and reads the thread as
+context.
 
 A pull request takes the task's title and request unless the agent writes its own to
 `.olimp-out/pr.md`, as its prompt tells it to: the first line, `# <title>` (or `Title: <title>`,
@@ -1437,6 +1443,13 @@ files: `POST /api/uploads` stages one (base64, at most 5 MB, kept in `OLIMP_HOME
 day), and the task's `attachments` list the upload ids. OLIMP moves them to
 `OLIMP_HOME/attachments/<task>`, never into the repository, and the agent's prompt lists their
 paths; Claude also gets the folder with `--add-dir`. A retry copies its task's files.
+
+The new-task composer keeps a draft per project in the browser, as Cezar's does: the text, the
+skill and the options picked (model, variants, worktree, integrations) survive leaving the page; a
+started task clears the text and the skill and keeps the options for the project's next task, and
+switching project carries the text along unless the other project has unsent text of its own. The
+task list's Select mode picks rows for one action at a time: stop the live ones (asked twice),
+archive or restore the finished tasks, or mark them read or unread.
 
 A task can also ask for an effort level (`effort`): Claude gets it as `--effort`, Codex as
 `-c model_reasoning_effort=…`; the other agents take none, and a level for them is refused with

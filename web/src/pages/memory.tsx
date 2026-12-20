@@ -1326,7 +1326,7 @@ export function ProjectMemoryPage() {
                                 <AlertDescription>
                                     <p>{t("memory.off")}</p>
                                     <Link
-                                        to={`/project/${id}/settings/general`}
+                                        to={`/project/${id}/settings/knowledge`}
                                         className="inline-flex items-center gap-1 font-medium text-info underline decoration-info/40 underline-offset-4 transition-colors hover:decoration-info"
                                     >
                                         {t("memory.turnOn")}

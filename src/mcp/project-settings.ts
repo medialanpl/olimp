@@ -106,7 +106,9 @@ export function registerProjectSettingsTools(server: McpServer, call: Call): voi
                 "saved; replaces both lists. " +
                 "defaultSkill: the skill the panel's composer preselects (olimp_list_skills). " +
                 "teamSkills: false offers only the project's and HOME's own skills there. " +
-                "draftPr: open pull requests as drafts. prLabels: labels on every pull request " +
+                "taskFinish: when a task finishes, its pull request opens ready (pr, the " +
+                "default) or as a draft (draft-pr); a workflow's pull request step without its " +
+                "own choice follows it. prLabels: labels on every pull request " +
                 "OLIMP opens (made in the repository when missing). typeLabel: the agent names " +
                 "the kind of change (fix, feat, docs, refactor, test, chore, perf) and its task's " +
                 "pull request gets it as a label and starts its title with it (fix: …). prReview: " +
@@ -135,7 +137,7 @@ export function registerProjectSettingsTools(server: McpServer, call: Call): voi
                     .optional(),
                 defaultSkill: z.string().min(1).max(REF_MAX).nullable().optional(),
                 teamSkills: z.boolean().optional(),
-                draftPr: z.boolean().optional(),
+                taskFinish: z.enum(["pr", "draft-pr"]).optional(),
                 prLabels: z
                     .array(
                         z

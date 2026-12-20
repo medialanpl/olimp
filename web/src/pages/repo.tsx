@@ -12,6 +12,7 @@ import { Agents } from "@/pages/project/agents";
 import { General } from "@/pages/project/general";
 import { Instructions } from "@/pages/project/instructions";
 import { Integrations } from "@/pages/project/integrations";
+import { Issues } from "@/pages/project/issues";
 import { Knowledge } from "@/pages/project/knowledge";
 import { Secrets } from "@/pages/project/secrets";
 import { Tasks } from "@/pages/project/tasks";
@@ -20,15 +21,16 @@ import { Worktrees } from "@/pages/project/worktrees";
 
 const SECTIONS: Record<RepoSetting, ComponentType<{ repo: Repo }>> = {
     general: General,
-    knowledge: Knowledge,
+    instructions: Instructions,
+    issues: Issues,
     secrets: Secrets,
     webhooks: Webhooks,
-    integrations: Integrations,
     agents: Agents,
-    instructions: Instructions,
     tasks: Tasks,
     agentConfig: AgentConfig,
     worktrees: Worktrees,
+    integrations: Integrations,
+    knowledge: Knowledge,
 };
 
 export function RepoSettingsPage() {

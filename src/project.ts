@@ -22,6 +22,8 @@ import { isOlimpVariable, passedToAgents } from "./sandbox.ts";
 import type { Store } from "./store.ts";
 
 export const WORKSPACES = ["worktree", "checkout"] as const;
+// Cezar's "When a task finishes": how the pull request of a finished task or workflow run opens.
+export const TASK_FINISHES = ["pr", "draft-pr"] as const;
 export const SCRIPT_PHASES = ["afterCreate", "beforeRemove"] as const;
 
 // A Bash script of a worktree's lifecycle; null timeout is SCRIPT_TIMEOUT_DEFAULT_S.
@@ -32,6 +34,7 @@ export interface WorktreeScript {
 }
 export type WorktreeScripts = Record<(typeof SCRIPT_PHASES)[number], WorktreeScript[]>;
 export type Workspace = (typeof WORKSPACES)[number];
+export type TaskFinish = (typeof TASK_FINISHES)[number];
 
 // What a project sets for its own tasks.
 export interface RepoSettings {
@@ -47,8 +50,8 @@ export interface RepoSettings {
     defaultSkill: string | null;
     // Whether the composer offers the skill sources' skills, beside the project's and HOME's own.
     teamSkills: boolean;
-    // Pull requests open as drafts.
-    draftPr: boolean;
+    // What a finished task's pull request opens as: ready ("pr") or a draft ("draft-pr").
+    taskFinish: TaskFinish;
     // Labels on every pull request OLIMP opens, e.g. `olimp`.
     prLabels: string[];
     // The agent names the kind of change (fix, feat…), which labels its task's pull request and
@@ -77,7 +80,7 @@ export const noSettings = (): RepoSettings => ({
     worktreeScripts: { afterCreate: [], beforeRemove: [] },
     defaultSkill: null,
     teamSkills: true,
-    draftPr: false,
+    taskFinish: "pr",
     prLabels: [],
     typeLabel: false,
     prReview: false,
@@ -162,10 +165,12 @@ export async function checkScripts(scripts: WorktreeScripts): Promise<void> {
         }
 }
 
-// Settings saved before worktree scripts had plain setup commands, valid Bash as they are.
+// Settings saved before worktree scripts had plain setup commands, valid Bash as they are, and
+// before "When a task finishes" replaced the draft pull request switch.
 export function settingsFrom(json: string | null): RepoSettings {
-    const { setupCommands, ...stored } = json ? JSON.parse(json) : {};
+    const { setupCommands, draftPr, ...stored } = json ? JSON.parse(json) : {};
     const settings: RepoSettings = { ...noSettings(), ...stored };
+    if (draftPr === true && !stored.taskFinish) settings.taskFinish = "draft-pr";
     if (Array.isArray(setupCommands) && !stored.worktreeScripts)
         settings.worktreeScripts = {
             afterCreate: setupCommands.map((command: string) => ({
@@ -205,7 +210,13 @@ export function settingsPatch(current: RepoSettings, body: Record<string, unknow
     // The caller resolved it to the canonical reference first.
     if (body.defaultSkill !== undefined) next.defaultSkill = body.defaultSkill as string | null;
     if (body.teamSkills !== undefined) next.teamSkills = flagOf(body.teamSkills, "teamSkills");
-    if (body.draftPr !== undefined) next.draftPr = flagOf(body.draftPr, "draftPr");
+    if (body.taskFinish !== undefined) {
+        if (!(TASK_FINISHES as readonly unknown[]).includes(body.taskFinish))
+            throw new HttpError(400, "project.invalidTaskFinish", {
+                values: TASK_FINISHES.join(", "),
+            });
+        next.taskFinish = body.taskFinish as TaskFinish;
+    }
     if (body.prLabels !== undefined) {
         if (!Array.isArray(body.prLabels) || body.prLabels.length > PR_LABELS_MAX)
             throw new HttpError(400, "project.invalidLabels", { count: PR_LABELS_MAX });

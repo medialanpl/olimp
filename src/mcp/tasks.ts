@@ -428,6 +428,12 @@ export function registerTaskTools(
             inputSchema: {
                 id: id.describe("Any task of the thread"),
                 body: z.string().min(1).max(TASK_BODY_MAX).describe("What to do next"),
+                agent: agent
+                    .optional()
+                    .describe(
+                        "By default the thread's agent; another one starts its own session, with " +
+                            "the thread as context, on its default model unless model says",
+                    ),
                 model: model.optional().describe("By default the model the thread used"),
                 effort: effort
                     .optional()

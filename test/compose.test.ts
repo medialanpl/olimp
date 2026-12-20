@@ -117,6 +117,26 @@ test("a task keeps its model, and a retry or continuation keeps it too", async (
         model: "haiku",
     });
     assert.equal(other.json.model, "haiku");
+    // Another agent, as in Cezar, starts on its own default model unless the request names one.
+    const codex = await call("POST", `/api/tasks/${created.json.id}/continue`, {
+        body: "Over to Codex",
+        agent: "codex",
+    });
+    assert.deepEqual(
+        [codex.json.agent, codex.json.model, codex.json.thread],
+        ["codex", null, created.json.id],
+    );
+    const named = await call("POST", `/api/tasks/${created.json.id}/continue`, {
+        body: "On a model",
+        agent: "codex",
+        model: "gpt-5.5",
+    });
+    assert.deepEqual([named.json.agent, named.json.model], ["codex", "gpt-5.5"]);
+    const unknown = await call("POST", `/api/tasks/${created.json.id}/continue`, {
+        body: "x",
+        agent: "nobody",
+    });
+    assert.equal(unknown.status, 400);
 });
 
 // A Claude CLI whose list_models answer gives each model its levels; Auto takes low to high.

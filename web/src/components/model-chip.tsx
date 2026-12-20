@@ -43,7 +43,7 @@ export function useEffortLabel() {
 // The model is picked, not the agent: a Codex model runs the task with Codex. Auto is no model at
 // all, so the agent's CLI takes its own default. A model with effort levels asks for one in a
 // second step of the same popover, "Default" first; a new agent or model goes back to the default.
-// `agents` limits the list (a continuation stays on its agent); `primary` is listed first.
+// `agents` limits the list; `primary` is listed first.
 export function ModelChip({
     value,
     onChange,

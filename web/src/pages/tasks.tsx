@@ -18,6 +18,8 @@ import {
     PlusIcon,
     RotateCcwIcon,
     SquareArrowOutUpRightIcon,
+    SquareCheckIcon,
+    SquareIcon,
     WorkflowIcon,
     XIcon,
 } from "lucide-react";
@@ -34,6 +36,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { ColumnHead, useTableLabels } from "@/components/table-labels";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable } from "@/components/ui/data-table";
 import type { DataTableColumnDef, DataTableFeatures } from "@/components/ui/data-table-features";
 import { DataTableRowActions } from "@/components/ui/data-table-row-actions";
@@ -52,6 +55,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Toggle } from "@/components/ui/toggle";
 import { freshInput, InputTokens } from "@/components/usage";
+import { api } from "@/lib/api";
 import { useFormat } from "@/lib/format";
 import { NEW_TASK } from "@/lib/nav";
 import {
@@ -119,6 +123,9 @@ const fromRun = (run: RunSummary): Row => ({
     pinned: false,
 });
 const hrefOf = (row: Row) => `/tasks/${row.id}`;
+const rowKey = (row: Row) => `${row.run ? "run" : "task"}:${row.id}`;
+const isLive = (row: Row) =>
+    row.status === "queued" || row.status === "running" || row.status === "waiting";
 
 const COLUMN_NAMES = [
     "status",
@@ -189,6 +196,32 @@ const RowContext = createContext<{
     archive: (row: Row) => void;
     read: (row: Row) => void;
 }>({ pin: () => {}, archive: () => {}, read: () => {} });
+
+// The rows picked for a bulk action, as in Cezar's Select mode.
+const SelectContext = createContext<{
+    selected: ReadonlySet<string>;
+    toggle: (row: Row) => void;
+    all: boolean | "indeterminate";
+    toggleAll: () => void;
+}>({ selected: new Set(), toggle: () => {}, all: false, toggleAll: () => {} });
+
+function SelectHead() {
+    const t = useTranslations("web");
+    const { all, toggleAll } = useContext(SelectContext);
+    return <Checkbox checked={all} onCheckedChange={toggleAll} aria-label={t("tasks.selectAll")} />;
+}
+
+function SelectCell({ row }: { row: Row }) {
+    const t = useTranslations("web");
+    const { selected, toggle } = useContext(SelectContext);
+    return (
+        <Checkbox
+            checked={selected.has(rowKey(row))}
+            onCheckedChange={() => toggle(row)}
+            aria-label={t("tasks.selectRow", { title: row.title })}
+        />
+    );
+}
 
 function TitleCell({ row }: { row: Row }) {
     const t = useTranslations("web");
@@ -434,6 +467,18 @@ const COLUMNS: DataTableColumnDef<Row>[] = [
     },
 ];
 
+// In Select mode a checkbox leads each row.
+const SELECTING_COLUMNS: DataTableColumnDef<Row>[] = [
+    ...COLUMNS.slice(0, 1),
+    {
+        id: "select",
+        enableHiding: false,
+        header: () => <SelectHead />,
+        cell: ({ row }) => <SelectCell row={row.original} />,
+    },
+    ...COLUMNS.slice(1),
+];
+
 export function TasksPage() {
     const t = useTranslations("web");
     const tableLabels = useTableLabels();
@@ -460,6 +505,16 @@ export function TasksPage() {
     const client = useQueryClient();
     const [filtersOpen, setFiltersOpen] = useState(false);
     const { isMobile } = useSidebar();
+    const [selecting, setSelecting] = useState(false);
+    const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+    const [bulkBusy, setBulkBusy] = useState(false);
+    const [confirmStop, setConfirmStop] = useState(false);
+
+    useEffect(() => {
+        if (!confirmStop) return;
+        const timer = setTimeout(() => setConfirmStop(false), CONFIRM_MS);
+        return () => clearTimeout(timer);
+    }, [confirmStop]);
 
     useEffect(() => {
         if (!confirm) return;
@@ -559,6 +614,114 @@ export function TasksPage() {
         setArchiving(false);
         setConfirm(false);
     };
+    // Bulk actions on the rows picked in Select mode; each acts only on the rows it fits.
+    const picked = rows.filter((row) => selected.has(rowKey(row)));
+    const selection = {
+        selected,
+        toggle: (row: Row) =>
+            setSelected((current) => {
+                const next = new Set(current);
+                if (!next.delete(rowKey(row))) next.add(rowKey(row));
+                return next;
+            }),
+        all:
+            picked.length === 0
+                ? false
+                : picked.length === rows.length
+                  ? true
+                  : ("indeterminate" as const),
+        toggleAll: () =>
+            setSelected(picked.length === rows.length ? new Set() : new Set(rows.map(rowKey))),
+    };
+    const bulk = async (of: Row[], work: (row: Row) => Promise<unknown>) => {
+        setBulkBusy(true);
+        await Promise.allSettled(of.map(work));
+        await client.invalidateQueries({ queryKey: keys.reads });
+        setBulkBusy(false);
+        setConfirmStop(false);
+        setSelected(new Set());
+    };
+    const toStop = picked.filter(isLive);
+    const toArchive = picked.filter((row) => !row.run && isFinished(row));
+    const toRead = picked.filter((row) => isFinished(row) && row.unread);
+    const toUnread = picked.filter((row) => isFinished(row) && !row.unread);
+    const stop = () => {
+        if (!confirmStop) return setConfirmStop(true);
+        void bulk(toStop, (row) =>
+            api(row.run ? `/api/workflow-runs/${row.id}/cancel` : `/api/tasks/${row.last}/cancel`, {
+                method: "POST",
+            }),
+        );
+    };
+    const read = (of: Row[], value: boolean) =>
+        void bulk(of, (row) =>
+            markRead.mutateAsync({ kind: row.run ? "run" : "task", id: row.last, read: value }),
+        );
+    const bulkBar = selecting && picked.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm text-muted-foreground">
+                {t("tasks.selected", { count: picked.length })}
+            </span>
+            {toStop.length > 0 && (
+                <Button
+                    variant={confirmStop ? "destructive" : "outline"}
+                    disabled={bulkBusy}
+                    onClick={stop}
+                >
+                    {t(confirmStop ? "tasks.stopConfirm" : "tasks.stop", {
+                        count: toStop.length,
+                    })}
+                </Button>
+            )}
+            {toArchive.length > 0 && (
+                <Button
+                    variant="outline"
+                    disabled={bulkBusy}
+                    onClick={() =>
+                        void bulk(toArchive, (row) =>
+                            archive.mutateAsync({ id: row.id, archived: !archived }),
+                        )
+                    }
+                >
+                    {archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+                    {t(archived ? "task.restore" : "task.archive")}
+                    <Count value={toArchive.length} />
+                </Button>
+            )}
+            {toRead.length > 0 && (
+                <Button variant="outline" disabled={bulkBusy} onClick={() => read(toRead, true)}>
+                    <MailOpenIcon />
+                    {t("tasks.markRead")}
+                    <Count value={toRead.length} />
+                </Button>
+            )}
+            {toUnread.length > 0 && (
+                <Button variant="outline" disabled={bulkBusy} onClick={() => read(toUnread, false)}>
+                    <MailIcon />
+                    {t("tasks.markUnread")}
+                    <Count value={toUnread.length} />
+                </Button>
+            )}
+            {bulkBusy && <Spinner />}
+            <Button variant="ghost" disabled={bulkBusy} onClick={() => setSelected(new Set())}>
+                {t("tasks.clearSelection")}
+                <XIcon />
+            </Button>
+        </div>
+    );
+    const selectToggle = (
+        <Toggle
+            variant="outline"
+            pressed={selecting}
+            onPressedChange={(on) => {
+                setSelecting(on);
+                if (!on) setSelected(new Set());
+            }}
+        >
+            {selecting ? <SquareCheckIcon /> : <SquareIcon />}
+            {t("tasks.select")}
+        </Toggle>
+    );
     const unreadRows = rows.filter((row) => row.unread);
     const readAll = async () => {
         setReading(true);
@@ -605,251 +768,261 @@ export function TasksPage() {
 
     return (
         <RowContext.Provider value={actions}>
-            <PageHeader
-                title={
-                    <span className="flex flex-wrap items-center gap-3">
-                        {t("tasks.title")}
-                        {/* The Active and Archived lists of one table. */}
-                        <Tabs
-                            value={archived ? "archived" : "active"}
-                            onValueChange={(v) =>
-                                setParam("archived", v === "archived" ? "1" : null)
-                            }
-                        >
-                            <TabsList>
-                                <TabsTrigger value="active">
-                                    {t("tasks.active")}
-                                    <Count value={inProject.length - archivedCount} />
-                                </TabsTrigger>
-                                <TabsTrigger value="archived">
-                                    {t("tasks.archived")}
-                                    <Count value={archivedCount} />
-                                </TabsTrigger>
-                            </TabsList>
-                        </Tabs>
-                    </span>
-                }
-                // New task lives in the sidebar; below lg the toolbar carries the archiving.
-                actions={
-                    !isMobile && (
-                        <>
-                            {readAllButton(false)}
-                            {archiveButton(false)}
-                        </>
-                    )
-                }
-            />
-            {tasks.isPending || runs.isPending ? (
-                <Loading>
-                    <TableSkeleton columns={8} rows={8} />
-                </Loading>
-            ) : tasks.isError || runs.isError ? (
-                <ErrorState
-                    error={tasks.error ?? runs.error}
-                    onRetry={() => {
-                        void tasks.refetch();
-                        void runs.refetch();
-                    }}
-                />
-            ) : !inView.length ? (
-                archived ? (
-                    <EmptyState
-                        icon={<ArchiveIcon />}
-                        title={t("tasks.archivedEmptyTitle")}
-                        description={t("tasks.archivedEmpty")}
-                    />
-                ) : (
-                    <EmptyState
-                        icon={<ListChecksIcon />}
-                        title={t("tasks.emptyTitle")}
-                        description={t("tasks.empty")}
-                    >
-                        <Button asChild>
-                            <Link to={newTask}>
-                                <PlusIcon />
-                                {t("nav.newTask")}
-                            </Link>
-                        </Button>
-                    </EmptyState>
-                )
-            ) : (
-                <DataTable
-                    // The project column shows only on the list of all projects.
-                    key={project ?? ""}
-                    columns={COLUMNS}
-                    data={rows}
-                    labels={{
-                        empty: t("tasks.emptyFiltered"),
-                        search: t("tasks.search"),
-                        ...tableLabels,
-                    }}
-                    searchColumn="search"
-                    columnLabels={Object.fromEntries(
-                        COLUMN_NAMES.map((name) => [name, t(`fields.${name}`)]),
-                    )}
-                    getRowId={(row) => `${row.run ? "run" : "task"}:${row.id}`}
-                    getRowHref={hrefOf}
-                    initialColumnVisibility={{
-                        search: false,
-                        project: !project,
-                        branch: false,
-                        author: false,
-                        updated: false,
-                    }}
-                    columnsStorageKey="olimp.columns.tasks"
-                    initialPageSize={50}
-                    pageSizeOptions={[25, 50, 100]}
-                    toolbarStart={
-                        <>
-                            <Toggle
-                                variant="outline"
-                                className="sm:hidden"
-                                pressed={filtersOpen}
-                                onPressedChange={setFiltersOpen}
-                                aria-expanded={filtersOpen}
+            <SelectContext.Provider value={selection}>
+                <PageHeader
+                    title={
+                        <span className="flex flex-wrap items-center gap-3">
+                            {t("tasks.title")}
+                            {/* The Active and Archived lists of one table. */}
+                            <Tabs
+                                value={archived ? "archived" : "active"}
+                                onValueChange={(v) =>
+                                    setParam("archived", v === "archived" ? "1" : null)
+                                }
                             >
-                                <FilterIcon />
-                                {t("tasks.filters")}
-                                {activeFilters > 0 && <Count value={activeFilters} />}
-                            </Toggle>
-                            <div className={folded}>
-                                <Tabs
-                                    className="max-sm:w-full"
-                                    value={kind}
-                                    onValueChange={(v) => setParam("kind", v === "all" ? null : v)}
-                                >
-                                    <TabsList
-                                        aria-label={t("tasks.kind")}
-                                        className="max-sm:w-full"
-                                    >
-                                        {KINDS.map((k) => (
-                                            <TabsTrigger key={k} value={k}>
-                                                {t(`tasks.${k}`)}
-                                                <Count
-                                                    value={
-                                                        inView.filter((task) => ofKind(task, k))
-                                                            .length
-                                                    }
-                                                />
-                                            </TabsTrigger>
-                                        ))}
-                                    </TabsList>
-                                </Tabs>
+                                <TabsList>
+                                    <TabsTrigger value="active">
+                                        {t("tasks.active")}
+                                        <Count value={inProject.length - archivedCount} />
+                                    </TabsTrigger>
+                                    <TabsTrigger value="archived">
+                                        {t("tasks.archived")}
+                                        <Count value={archivedCount} />
+                                    </TabsTrigger>
+                                </TabsList>
+                            </Tabs>
+                        </span>
+                    }
+                    // New task lives in the sidebar; below lg the toolbar carries the archiving.
+                    actions={
+                        !isMobile && (
+                            <>
+                                {readAllButton(false)}
+                                {archiveButton(false)}
+                            </>
+                        )
+                    }
+                />
+                {tasks.isPending || runs.isPending ? (
+                    <Loading>
+                        <TableSkeleton columns={8} rows={8} />
+                    </Loading>
+                ) : tasks.isError || runs.isError ? (
+                    <ErrorState
+                        error={tasks.error ?? runs.error}
+                        onRetry={() => {
+                            void tasks.refetch();
+                            void runs.refetch();
+                        }}
+                    />
+                ) : !inView.length ? (
+                    archived ? (
+                        <EmptyState
+                            icon={<ArchiveIcon />}
+                            title={t("tasks.archivedEmptyTitle")}
+                            description={t("tasks.archivedEmpty")}
+                        />
+                    ) : (
+                        <EmptyState
+                            icon={<ListChecksIcon />}
+                            title={t("tasks.emptyTitle")}
+                            description={t("tasks.empty")}
+                        >
+                            <Button asChild>
+                                <Link to={newTask}>
+                                    <PlusIcon />
+                                    {t("nav.newTask")}
+                                </Link>
+                            </Button>
+                        </EmptyState>
+                    )
+                ) : (
+                    <DataTable
+                        // The project column shows only on the list of all projects.
+                        key={project ?? ""}
+                        columns={selecting ? SELECTING_COLUMNS : COLUMNS}
+                        data={rows}
+                        labels={{
+                            empty: t("tasks.emptyFiltered"),
+                            search: t("tasks.search"),
+                            ...tableLabels,
+                        }}
+                        searchColumn="search"
+                        columnLabels={Object.fromEntries(
+                            COLUMN_NAMES.map((name) => [name, t(`fields.${name}`)]),
+                        )}
+                        getRowId={rowKey}
+                        getRowHref={hrefOf}
+                        initialColumnVisibility={{
+                            search: false,
+                            project: !project,
+                            branch: false,
+                            author: false,
+                            updated: false,
+                        }}
+                        columnsStorageKey="olimp.columns.tasks"
+                        initialPageSize={50}
+                        pageSizeOptions={[25, 50, 100]}
+                        toolbarStart={
+                            <>
                                 <Toggle
                                     variant="outline"
-                                    pressed={onlyNeedsYou}
-                                    onPressedChange={(on) =>
-                                        setParam("view", on ? NEEDS_YOU : null)
-                                    }
+                                    className="sm:hidden"
+                                    pressed={filtersOpen}
+                                    onPressedChange={setFiltersOpen}
+                                    aria-expanded={filtersOpen}
                                 >
-                                    <BellIcon />
-                                    {t("dashboard.needsYou")}
-                                    <Count value={ofKindRows.filter(needsYou).length} />
+                                    <FilterIcon />
+                                    {t("tasks.filters")}
+                                    {activeFilters > 0 && <Count value={activeFilters} />}
                                 </Toggle>
-                                <FacetedFilter
-                                    title={t("fields.status")}
-                                    options={facet(
-                                        ofKindRows.map((task) => task.status),
-                                        statuses,
-                                        (s) => t(`status.${s as RunStatus}`),
-                                    ).sort(
-                                        (a, b) =>
-                                            STATUSES.indexOf(a.value as RunStatus) -
-                                            STATUSES.indexOf(b.value as RunStatus),
-                                    )}
-                                    selected={statuses}
-                                    onSelectedChange={(next) => setParam("status", next)}
-                                    labels={facetLabels}
-                                    size="default"
-                                />
-                                <FacetedFilter
-                                    title={t("fields.workflow")}
-                                    options={facet(
-                                        ofKindRows.map((row) => row.workflow ?? ""),
-                                        workflows,
-                                        (w) => w || t("tasks.plainTask"),
-                                    ).sort((a, b) => a.label.localeCompare(b.label))}
-                                    selected={workflows}
-                                    onSelectedChange={(next) => setParam("workflow", next)}
-                                    labels={facetLabels}
-                                    size="default"
-                                />
-                                {!project && (
+                                <div className={folded}>
+                                    <Tabs
+                                        className="max-sm:w-full"
+                                        value={kind}
+                                        onValueChange={(v) =>
+                                            setParam("kind", v === "all" ? null : v)
+                                        }
+                                    >
+                                        <TabsList
+                                            aria-label={t("tasks.kind")}
+                                            className="max-sm:w-full"
+                                        >
+                                            {KINDS.map((k) => (
+                                                <TabsTrigger key={k} value={k}>
+                                                    {t(`tasks.${k}`)}
+                                                    <Count
+                                                        value={
+                                                            inView.filter((task) => ofKind(task, k))
+                                                                .length
+                                                        }
+                                                    />
+                                                </TabsTrigger>
+                                            ))}
+                                        </TabsList>
+                                    </Tabs>
+                                    <Toggle
+                                        variant="outline"
+                                        pressed={onlyNeedsYou}
+                                        onPressedChange={(on) =>
+                                            setParam("view", on ? NEEDS_YOU : null)
+                                        }
+                                    >
+                                        <BellIcon />
+                                        {t("dashboard.needsYou")}
+                                        <Count value={ofKindRows.filter(needsYou).length} />
+                                    </Toggle>
                                     <FacetedFilter
-                                        title={t("fields.project")}
+                                        title={t("fields.status")}
                                         options={facet(
-                                            ofKindRows.map((task) => task.repo),
-                                            projects,
-                                            (p) => p,
-                                        ).sort((a, b) => a.value.localeCompare(b.value))}
-                                        selected={projects}
-                                        onSelectedChange={(next) => setParam("project", next)}
+                                            ofKindRows.map((task) => task.status),
+                                            statuses,
+                                            (s) => t(`status.${s as RunStatus}`),
+                                        ).sort(
+                                            (a, b) =>
+                                                STATUSES.indexOf(a.value as RunStatus) -
+                                                STATUSES.indexOf(b.value as RunStatus),
+                                        )}
+                                        selected={statuses}
+                                        onSelectedChange={(next) => setParam("status", next)}
                                         labels={facetLabels}
                                         size="default"
                                     />
-                                )}
-                                {(onlyNeedsYou ||
-                                    statuses.length + workflows.length + projects.length > 0) && (
-                                    <Button
-                                        variant="ghost"
-                                        onClick={() =>
-                                            setParams(
-                                                (current) => {
-                                                    const next = new URLSearchParams(current);
-                                                    for (const name of FILTERS) next.delete(name);
-                                                    return next;
-                                                },
-                                                { replace: true },
-                                            )
-                                        }
-                                    >
-                                        {t("table.resetFilters")}
-                                        <XIcon />
-                                    </Button>
-                                )}
-                            </div>
-                        </>
-                    }
-                    toolbarEnd={
-                        <>
-                            <div className={folded}>
-                                <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button variant="outline">
-                                            <ArrowDownUpIcon />
-                                            <span className="sr-only">{t("tasks.sortBy")}</span>
-                                            {t(
-                                                sort === "createdAt"
-                                                    ? "tasks.created"
-                                                    : "tasks.recent",
-                                            )}
-                                            <ChevronDownIcon />
-                                        </Button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent align="end">
-                                        <DropdownMenuLabel>{t("tasks.sortBy")}</DropdownMenuLabel>
-                                        <DropdownMenuRadioGroup
-                                            value={sort === "createdAt" ? "created" : "recent"}
-                                            onValueChange={(v) =>
-                                                setParam("sort", v === "created" ? v : null)
+                                    <FacetedFilter
+                                        title={t("fields.workflow")}
+                                        options={facet(
+                                            ofKindRows.map((row) => row.workflow ?? ""),
+                                            workflows,
+                                            (w) => w || t("tasks.plainTask"),
+                                        ).sort((a, b) => a.label.localeCompare(b.label))}
+                                        selected={workflows}
+                                        onSelectedChange={(next) => setParam("workflow", next)}
+                                        labels={facetLabels}
+                                        size="default"
+                                    />
+                                    {!project && (
+                                        <FacetedFilter
+                                            title={t("fields.project")}
+                                            options={facet(
+                                                ofKindRows.map((task) => task.repo),
+                                                projects,
+                                                (p) => p,
+                                            ).sort((a, b) => a.value.localeCompare(b.value))}
+                                            selected={projects}
+                                            onSelectedChange={(next) => setParam("project", next)}
+                                            labels={facetLabels}
+                                            size="default"
+                                        />
+                                    )}
+                                    {(onlyNeedsYou ||
+                                        statuses.length + workflows.length + projects.length >
+                                            0) && (
+                                        <Button
+                                            variant="ghost"
+                                            onClick={() =>
+                                                setParams(
+                                                    (current) => {
+                                                        const next = new URLSearchParams(current);
+                                                        for (const name of FILTERS)
+                                                            next.delete(name);
+                                                        return next;
+                                                    },
+                                                    { replace: true },
+                                                )
                                             }
                                         >
-                                            <DropdownMenuRadioItem value="recent">
-                                                {t("tasks.recent")}
-                                            </DropdownMenuRadioItem>
-                                            <DropdownMenuRadioItem value="created">
-                                                {t("tasks.created")}
-                                            </DropdownMenuRadioItem>
-                                        </DropdownMenuRadioGroup>
-                                    </DropdownMenuContent>
-                                </DropdownMenu>
-                            </div>
-                            {isMobile && readAllButton(true)}
-                            {isMobile && archiveButton(true)}
-                        </>
-                    }
-                />
-            )}
+                                            {t("table.resetFilters")}
+                                            <XIcon />
+                                        </Button>
+                                    )}
+                                </div>
+                            </>
+                        }
+                        toolbarEnd={
+                            <>
+                                {bulkBar}
+                                {selectToggle}
+                                <div className={folded}>
+                                    <DropdownMenu>
+                                        <DropdownMenuTrigger asChild>
+                                            <Button variant="outline">
+                                                <ArrowDownUpIcon />
+                                                <span className="sr-only">{t("tasks.sortBy")}</span>
+                                                {t(
+                                                    sort === "createdAt"
+                                                        ? "tasks.created"
+                                                        : "tasks.recent",
+                                                )}
+                                                <ChevronDownIcon />
+                                            </Button>
+                                        </DropdownMenuTrigger>
+                                        <DropdownMenuContent align="end">
+                                            <DropdownMenuLabel>
+                                                {t("tasks.sortBy")}
+                                            </DropdownMenuLabel>
+                                            <DropdownMenuRadioGroup
+                                                value={sort === "createdAt" ? "created" : "recent"}
+                                                onValueChange={(v) =>
+                                                    setParam("sort", v === "created" ? v : null)
+                                                }
+                                            >
+                                                <DropdownMenuRadioItem value="recent">
+                                                    {t("tasks.recent")}
+                                                </DropdownMenuRadioItem>
+                                                <DropdownMenuRadioItem value="created">
+                                                    {t("tasks.created")}
+                                                </DropdownMenuRadioItem>
+                                            </DropdownMenuRadioGroup>
+                                        </DropdownMenuContent>
+                                    </DropdownMenu>
+                                </div>
+                                {isMobile && readAllButton(true)}
+                                {isMobile && archiveButton(true)}
+                            </>
+                        }
+                    />
+                )}
+            </SelectContext.Provider>
         </RowContext.Provider>
     );
 }

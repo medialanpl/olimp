@@ -14,7 +14,7 @@ import {
     WorkflowIcon,
     XIcon,
 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { AddRepoMenu } from "@/components/add-repo";
@@ -61,6 +61,7 @@ import { api } from "@/lib/api";
 import { useAttachments } from "@/lib/attachments";
 import { choiceBody, levelsOf, type ModelChoice } from "@/lib/model-choice";
 import { lastRepo, rememberRepo } from "@/lib/nav";
+import { readDraft, saveDraft, startedDraft, switchedDraft } from "@/lib/new-task-draft";
 import {
     useAgentDefaults,
     useBranches,
@@ -74,7 +75,6 @@ import { PROJECT, skillOf } from "@/lib/skill-ref";
 import type { AgentName, Repo, RunSummary, Skill, Task } from "@/lib/types";
 
 const TITLE_MAX = 200;
-const SUGGESTIONS = ["fixTest", "summarizeCommits", "updateReadme"] as const;
 
 // The first line names the task; the whole prompt is its body.
 export function titleOf(text: string): string {
@@ -519,26 +519,30 @@ export function NewTaskPage() {
     const [params] = useSearchParams();
     const repos = useRepos();
     const [picked, setPicked] = useState<string | null>(params.get("repo") ?? lastRepo());
+    // The project's draft, as in Cezar; what a link passes along wins over it.
+    const [draft] = useState(() => readDraft(picked));
     // A page that hands something to an agent passes its prompt along.
-    const [text, setText] = useState(params.get("prompt") ?? "");
+    const [text, setText] = useState(params.get("prompt") ?? draft?.text ?? "");
     // null follows the project's agent, so the API picks it and its model too.
-    const [ownChoice, setChoice] = useState<ModelChoice | null>(null);
+    const [ownChoice, setChoice] = useState<ModelChoice | null>(draft?.choice ?? null);
     const defaults = useAgentDefaults();
-    const [variants, setVariants] = useState(1);
+    const [variants, setVariants] = useState(draft?.variants ?? 1);
     const [dispatch, setDispatch] = useState<DispatchSettings | null>(null);
     // null follows the project's "Where tasks work".
-    const [ownWorktree, setWorktree] = useState<boolean | null>(null);
+    const [ownWorktree, setWorktree] = useState<boolean | null>(draft?.worktree ?? null);
     // The new branch's name in the checkout, "" for OLIMP's own; null keeps the checked-out branch.
     const [newBranch, setNewBranch] = useState<string | null>(null);
     const attachments = useAttachments();
     // undefined follows the project's default skill.
-    const [ownSkill, setSkill] = useState<Skill | null | undefined>(
-        () => skillOf(params.get("skill")) ?? undefined,
-    );
+    const [ownSkill, setSkill] = useState<Skill | null | undefined>(() => {
+        const ref = params.get("skill");
+        if (ref) return skillOf(ref) ?? undefined;
+        return draft?.skill === undefined ? undefined : skillOf(draft.skill);
+    });
     const [workflow, setWorkflow] = useState<{ id: string; name: string } | null>(null);
     const [skillOpen, setSkillOpen] = useState(false);
     const pickAfterMenu = useRef(false);
-    const [chosen, setChosen] = useState<string[]>([]);
+    const [chosen, setChosen] = useState<string[]>(draft?.integrations ?? []);
     const [note, setNote] = useState<string | null>(null);
     const repo =
         repos.data?.find((entry) => entry.id === picked) ??
@@ -548,6 +552,20 @@ export function NewTaskPage() {
     const worktree = ownWorktree ?? repo?.settings.workspace !== "checkout";
     const inCheckout = !!repo?.git && !worktree;
     const skill = ownSkill !== undefined ? ownSkill : skillOf(repo?.settings.defaultSkill ?? null);
+    const current = {
+        text,
+        skill: ownSkill === undefined ? undefined : (ownSkill?.id ?? null),
+        choice: ownChoice,
+        variants,
+        worktree: ownWorktree,
+        integrations: chosen,
+    };
+    const draftKey = repo?.id ?? null;
+    const draftJson = JSON.stringify(current);
+    // Every change is kept at once, so leaving the page loses nothing.
+    useEffect(() => {
+        if (draftKey) saveDraft(draftKey, JSON.parse(draftJson));
+    }, [draftKey, draftJson]);
     const create = useMutation({
         mutationFn: (prompt: string) =>
             api<Task | { group: string; tasks: Task[] }>("/api/tasks", {
@@ -575,6 +593,9 @@ export function NewTaskPage() {
         onSuccess: (created) => {
             const first = "group" in created ? created.tasks[0] : created;
             if (first) rememberRepo(first.repo);
+            if (repo) saveDraft(repo.id, startedDraft(current));
+            setText("");
+            setSkill(undefined);
             attachments.clear();
             navigate(
                 "group" in created ? `/tasks/compare/${created.group}` : `/tasks/${first?.id}`,
@@ -590,7 +611,12 @@ export function NewTaskPage() {
                     ...(ownChoice ? { agent: ownChoice.agent, ...choiceBody(ownChoice) } : {}),
                 },
             }),
-        onSuccess: (run) => navigate(`/tasks/${run.id}`),
+        onSuccess: (run) => {
+            if (repo) saveDraft(repo.id, startedDraft(current));
+            setText("");
+            setSkill(undefined);
+            navigate(`/tasks/${run.id}`);
+        },
     });
 
     if (repos.isPending)
@@ -744,11 +770,19 @@ export function NewTaskPage() {
                                             repos={repos.data}
                                             value={repo}
                                             onChange={(id) => {
+                                                const next = switchedDraft(text, readDraft(id));
                                                 setPicked(id);
-                                                setChosen([]);
+                                                setText(next.text);
+                                                setChoice(next.choice ?? null);
+                                                setVariants(next.variants ?? 1);
+                                                setWorktree(next.worktree ?? null);
+                                                setChosen(next.integrations ?? []);
                                                 setWorkflow(null);
-                                                // The new project's default replaces one of the old project's own.
-                                                if (!ownSkill || ownSkill.source === PROJECT)
+                                                // The new project's own pick, else its default
+                                                // replaces one of the old project's own skills.
+                                                if (next.skill !== undefined)
+                                                    setSkill(skillOf(next.skill));
+                                                else if (!ownSkill || ownSkill.source === PROJECT)
                                                     setSkill(undefined);
                                             }}
                                         />
@@ -851,19 +885,6 @@ export function NewTaskPage() {
                     </PopoverContent>
                 </Popover>
                 <FormError error={create.error ?? start.error} />
-                <div className="flex flex-wrap justify-center gap-2">
-                    {SUGGESTIONS.map((key) => (
-                        <button
-                            key={key}
-                            type="button"
-                            onClick={() => setText(t(`newTask.suggestions.${key}`))}
-                            className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                        >
-                            <SparklesIcon className="size-3.5" />
-                            {t(`newTask.suggestions.${key}`)}
-                        </button>
-                    ))}
-                </div>
                 {note && <p className="text-center text-xs text-muted-foreground">{note}</p>}
             </div>
         </div>

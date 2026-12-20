@@ -42,7 +42,12 @@ export async function openPullRequest(
     title: string,
     body: string,
     existing: string | null = null,
-    { pr = true, committed = false, draft = w.repo.settings.draftPr, checkOwned = {} } = {},
+    {
+        pr = true,
+        committed = false,
+        draft = w.repo.settings.taskFinish === "draft-pr",
+        checkOwned = {},
+    } = {},
 ): Promise<string | null> {
     if (!w.commits) return null;
     await stageAll(w.tree, checkOwned);

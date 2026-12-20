@@ -381,8 +381,15 @@ export async function tasksRoute(
         if (action === "continue" && method === "POST") {
             const body = await readJson(req);
             const uploads = uploadsOf(cfg, body.attachments);
-            // A new model drops the thread's level, which it may not take.
-            const model = body.model === undefined ? task.model : modelOf(body.model);
+            // Another agent, as in Cezar, starts on its own default model unless one is given;
+            // a new model drops the thread's level, which it may not take.
+            const agent = body.agent === undefined ? task.agent : agentOf(body.agent);
+            const model =
+                body.model !== undefined
+                    ? modelOf(body.model)
+                    : agent === task.agent
+                      ? task.model
+                      : null;
             const effort =
                 body.effort !== undefined
                     ? await effortOf(
@@ -390,15 +397,16 @@ export async function tasksRoute(
                           cfg,
                           home,
                           body.effort,
-                          task.agent,
+                          agent,
                           model,
                           await store.repo(task.repo),
                       )
-                    : model === task.model
+                    : model === task.model && agent === task.agent
                       ? task.effort
                       : null;
             const continued = await store.createTask({
                 ...template(task),
+                agent,
                 title: body.title === undefined ? task.title : text(body.title, "title", TITLE_MAX),
                 body: text(body.body, "body", TASK_BODY_MAX, !uploads.length),
                 model,

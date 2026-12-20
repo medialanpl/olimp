@@ -1872,8 +1872,8 @@ project's agents and commands, beside the routes of its issues, integrations and
   its own timeout (30 minutes by default), checked with `bash -n` when saved; a failing setup
   fails the job, a failing cleanup keeps the folder (`worktree.cleanupFailed` when removed by
   hand); settings saved with the older `setupCommands` read back as setup scripts; `defaultSkill`, made canonical when saved, which the composer preselects;
-  `teamSkills: false`, which leaves the skill sources out of `GET /api/skills?repo=`; `draftPr`,
-  which adds `--draft` to `gh pr create`; `prLabels` and `typeLabel`, added after the pull
+  `teamSkills: false`, which leaves the skill sources out of `GET /api/skills?repo=`; `taskFinish:
+  "draft-pr"` (`draftPr: true` saved before it reads back so), which adds `--draft` to `gh pr create`; `prLabels` and `typeLabel`, added after the pull
   request opens through the REST API (`POST repos/{owner}/{repo}/issues/{number}/labels`; never
   `gh pr edit`, which on older gh, such as 2.46, asks GraphQL for classic project cards and fails), best
   effort: a failure is noted in the task's log or the `github.draft-pr` step's log and the pull

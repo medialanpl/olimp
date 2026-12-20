@@ -290,7 +290,7 @@ async function pullRequestNode(walk: Walk, node: NodeOf<"github.draft-pr">): Pro
         existing,
         {
             committed: (await ahead(walk.site)) > 0,
-            draft: node.draft ?? w.repo.settings.draftPr,
+            draft: node.draft ?? w.repo.settings.taskFinish === "draft-pr",
             checkOwned: walk.site.checkOwned,
         },
     );

@@ -386,7 +386,8 @@
         "invalidAreas": "areas: expected a list of project ids.",
         "unknownArea": "{area} cannot be a knowledge area of {repo}: it must be another registered project.",
         "invalidAgentWorkflows": "agentWorkflows: expected a list of up to {max} workflow ids.",
-        "unknownAgentWorkflow": "Workflow {workflow} is not a workflow of {repo}."
+        "unknownAgentWorkflow": "Workflow {workflow} is not a workflow of {repo}.",
+        "invalidTaskFinish": "taskFinish: expected one of {values}."
     },
     "github": {
         "localProject": "Project {repo} is not on GitHub.",
@@ -699,7 +700,14 @@
             "step": "Step {node}",
             "unread": "Unread",
             "markRead": "Mark as read",
-            "markUnread": "Mark as unread"
+            "markUnread": "Mark as unread",
+            "select": "Select",
+            "selectAll": "Select all",
+            "selectRow": "Select {title}",
+            "selected": "{count} selected",
+            "stop": "Stop ({count})",
+            "stopConfirm": "Stop {count, plural, one {# task} other {# tasks}}?",
+            "clearSelection": "Clear"
         },
         "task": {
             "conversation": "Conversation",
@@ -1039,11 +1047,6 @@
             "inFolder": "Runs in the project's folder itself, on no branch of its own, so only one such task works at a time.",
             "placeholder": "Tell the agent what to do; type / for a skill",
             "hint": "The first line names the task.",
-            "suggestions": {
-                "fixTest": "Repair a test that fails always or only sometimes",
-                "summarizeCommits": "Sum up what landed on the default branch lately",
-                "updateReadme": "Bring the README up to date with the latest changes"
-            },
             "inCheckout": "Works in the project's checkout on the current branch; the changes stay uncommitted for you to review.",
             "onNewBranch": "Runs in the project's folder on a fresh branch cut from the base, and switches your checkout to that branch."
         },
@@ -1570,8 +1573,6 @@
                 "local": "Local"
             },
             "blocked": "Leads outside the project's folder, or the folder is missing: OLIMP does not touch it.",
-            "composerTitle": "Presets for new tasks",
-            "composerHint": "What the new-task composer offers and preselects for this project.",
             "defaultSkillTitle": "Default skill",
             "defaultSkillHint": "Preselected in the composer when nothing else is picked; a task can still drop it.",
             "noDefaultSkill": "None",
@@ -1579,9 +1580,7 @@
             "teamSkillsTitle": "Team skill sources",
             "teamSkillsHint": "Skills from the shared skill repositories. Turn off for a project whose skills live in the repository itself; your own skills in HOME stay.",
             "pullRequestsTitle": "Pull requests",
-            "pullRequestsHint": "How a finished task's pull request opens on GitHub.",
-            "draftPrTitle": "Open as drafts",
-            "draftPrHint": "A pull request starts as a draft, so nobody reviews or merges it before you mark it ready.",
+            "pullRequestsHint": "What a finished task's pull request looks like on GitHub.",
             "noPullRequests": "A local project: tasks end with a commit on their branch, without a pull request.",
             "docs": "Documentation",
             "editWebhook": "Edit {name}",
@@ -1686,7 +1685,12 @@
             "agentWorkflowsNone": "This project has no workflows yet.",
             "initGit": "Initialize git",
             "initGitTitle": "Set up git in {folder}",
-            "initGitHint": "With git the folder gets a history, and every task gets a branch of its own. OLIMP makes a first commit of the files as they stand, without node_modules and .env files, and sends nothing anywhere."
+            "initGitHint": "With git the folder gets a history, and every task gets a branch of its own. OLIMP makes a first commit of the files as they stand, without node_modules and .env files, and sends nothing anywhere.",
+            "skillsTitle": "Skills",
+            "taskFinishTitle": "When a task finishes",
+            "taskFinishHint": "A finished task pushes its branch and opens a pull request; a workflow's pull request step without its own choice follows this too. A draft waits until you mark it ready.",
+            "taskFinishPr": "Open a PR",
+            "taskFinishDraftPr": "Open a draft PR"
         },
         "projectSettings": {
             "general": "General",
@@ -1704,11 +1708,13 @@
             "instructions": "Instructions",
             "instructionsHint": "A system prompt for every task of this project, read after the global one.",
             "tasks": "Tasks",
-            "tasksHint": "Where tasks work, their base branch, the checks agents run and GitHub issues as tasks.",
+            "tasksHint": "Where tasks work, their checks and base branch, the skills a new task starts with, and what a finished task does.",
             "agentConfig": "Agent config",
             "agentConfigHint": "Edit the coding agents' own config files, in the project and in your HOME.",
             "worktrees": "Worktrees",
-            "worktreesHint": "Bash scripts around each job's worktree, how many finished ones this project keeps on disk, and the ones there now."
+            "worktreesHint": "How many finished worktrees this project keeps on disk, the Bash scripts around each job's worktree, and the ones there now.",
+            "issues": "Issue tracker",
+            "issuesHint": "GitHub issues with a label become this project's tasks."
         },
         "integrations": {
             "title": "Integrations",

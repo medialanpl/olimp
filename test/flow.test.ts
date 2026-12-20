@@ -1408,7 +1408,7 @@ test("a project's worktree scripts run by Bash around a task: setup before the a
     const script = (command: string, name = "") => ({ name, command, timeoutSeconds: null });
     await store.setRepoSettings("demo", {
         ...removing(),
-        draftPr: true,
+        taskFinish: "draft-pr",
         worktreeScripts: {
             afterCreate: [
                 script('echo "set up in $(basename "$PWD") on $OLIMP_BRANCH" > SETUP.txt'),

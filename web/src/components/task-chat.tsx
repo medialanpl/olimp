@@ -678,7 +678,8 @@ function useContinueTask(last: Task | undefined) {
     });
 }
 
-// A reply continues the thread on its branch, with the same agent; once the pull request of that
+// A reply continues the thread on its branch, on the agent picked (the thread's by default); once
+// the pull request of that
 // branch was merged or closed, on a new branch from the default one with a new pull request.
 export function Composer({
     last,
@@ -702,7 +703,7 @@ export function Composer({
         setBody((current) => (current.trim() ? `${current}\n\n${text}` : text)),
     );
     const attachments = useAttachments();
-    // null goes on with the thread's model and level; the agent stays the thread's.
+    // null goes on with the thread's agent, model and level; as in Cezar, any of them may change.
     const [ownChoice, setChoice] = useState<ModelChoice | null>(null);
     const choice = ownChoice ?? { agent: last.agent, model: last.model, effort: last.effort };
     const busy = isActive(last);
@@ -713,7 +714,13 @@ export function Composer({
                 body: {
                     body: text.trim(),
                     attachments: attachments.ids,
-                    ...(ownChoice ? { model: ownChoice.model, effort: ownChoice.effort } : {}),
+                    ...(ownChoice
+                        ? {
+                              agent: ownChoice.agent,
+                              model: ownChoice.model,
+                              effort: ownChoice.effort,
+                          }
+                        : {}),
                 },
             }),
         onSuccess: (created) => {
@@ -763,7 +770,7 @@ export function Composer({
                             <ModelChip
                                 value={choice}
                                 onChange={setChoice}
-                                agents={[last.agent]}
+                                primary={last.agent}
                                 disabled={busy}
                             />
                             {last.branch && (

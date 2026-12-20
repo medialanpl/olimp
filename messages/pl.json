@@ -386,7 +386,8 @@
         "invalidAreas": "areas: oczekiwana lista identyfikatorów projektów.",
         "unknownArea": "{area} nie może być obszarem wiedzy projektu {repo}: musi to być inny zarejestrowany projekt.",
         "invalidAgentWorkflows": "agentWorkflows: oczekiwana lista najwyżej {max} identyfikatorów workflowów.",
-        "unknownAgentWorkflow": "Workflow {workflow} nie należy do projektu {repo}."
+        "unknownAgentWorkflow": "Workflow {workflow} nie należy do projektu {repo}.",
+        "invalidTaskFinish": "taskFinish: oczekiwano jednej z wartości {values}."
     },
     "github": {
         "localProject": "Projekt {repo} nie jest na GitHubie.",
@@ -699,7 +700,14 @@
             "step": "Krok {node}",
             "unread": "Nieprzeczytane",
             "markRead": "Oznacz jako przeczytane",
-            "markUnread": "Oznacz jako nieprzeczytane"
+            "markUnread": "Oznacz jako nieprzeczytane",
+            "select": "Zaznacz",
+            "selectAll": "Zaznacz wszystkie",
+            "selectRow": "Zaznacz {title}",
+            "selected": "Zaznaczone: {count}",
+            "stop": "Zatrzymaj ({count})",
+            "stopConfirm": "Zatrzymać {count, plural, one {# zadanie} few {# zadania} many {# zadań} other {# zadania}}?",
+            "clearSelection": "Wyczyść"
         },
         "task": {
             "conversation": "Rozmowa",
@@ -1039,11 +1047,6 @@
             "inFolder": "Działa w samym folderze projektu, bez własnej gałęzi, więc naraz pracuje tylko jedno takie zadanie.",
             "placeholder": "Napisz agentowi, co ma zrobić; / wybiera skill",
             "hint": "Pierwsza linia staje się tytułem zadania.",
-            "suggestions": {
-                "fixTest": "Napraw test, który pada zawsze albo tylko czasem",
-                "summarizeCommits": "Podsumuj, co ostatnio trafiło na gałąź domyślną",
-                "updateReadme": "Uzupełnij README o najnowsze zmiany"
-            },
             "inCheckout": "Pracuje w checkoutcie projektu na bieżącej gałęzi; zmiany zostają niezacommitowane do przejrzenia.",
             "onNewBranch": "Działa w folderze projektu na świeżej gałęzi z bazowej i przełącza na nią Twój checkout."
         },
@@ -1570,8 +1573,6 @@
                 "local": "Lokalny"
             },
             "blocked": "Prowadzi poza folder projektu albo folderu nie ma: OLIMP go nie rusza.",
-            "composerTitle": "Ustawienia startowe nowych zadań",
-            "composerHint": "Co pole nowego zadania podsuwa i zaznacza dla tego projektu.",
             "defaultSkillTitle": "Domyślny skill",
             "defaultSkillHint": "Zaznaczony w polu zadania, gdy nic innego nie wybrano; zadanie może go odznaczyć.",
             "noDefaultSkill": "Brak",
@@ -1579,9 +1580,7 @@
             "teamSkillsTitle": "Źródła skilli zespołu",
             "teamSkillsHint": "Skille ze wspólnych repozytoriów skilli. Wyłącz w projekcie, którego skille są w samym repozytorium; Twoje własne skille z HOME zostają.",
             "pullRequestsTitle": "Pull requesty",
-            "pullRequestsHint": "Jak otwiera się na GitHubie pull request zakończonego zadania.",
-            "draftPrTitle": "Otwieraj jako drafty",
-            "draftPrHint": "Pull request startuje jako draft, więc nikt go nie przejrzy ani nie scali, zanim oznaczysz go jako gotowy.",
+            "pullRequestsHint": "Jak wygląda na GitHubie pull request zakończonego zadania.",
             "noPullRequests": "Projekt lokalny: zadania kończą się commitem na swojej gałęzi, bez pull requesta.",
             "docs": "Dokumentacja",
             "editWebhook": "Edytuj {name}",
@@ -1686,7 +1685,12 @@
             "agentWorkflowsNone": "Ten projekt nie ma jeszcze workflowów.",
             "initGit": "Załóż gita",
             "initGitTitle": "Załóż gita w {folder}",
-            "initGitHint": "Z gitem folder dostaje historię, a każde zadanie własną gałąź. OLIMP robi pierwszy commit plików w obecnym stanie, bez node_modules i plików .env, i niczego nigdzie nie wysyła."
+            "initGitHint": "Z gitem folder dostaje historię, a każde zadanie własną gałąź. OLIMP robi pierwszy commit plików w obecnym stanie, bez node_modules i plików .env, i niczego nigdzie nie wysyła.",
+            "skillsTitle": "Skille",
+            "taskFinishTitle": "Gdy zadanie się kończy",
+            "taskFinishHint": "Zakończone zadanie wypycha swoją gałąź i otwiera pull request; krok pull requesta w workflowie bez własnego wyboru też się do tego stosuje. Draft czeka, aż oznaczysz go jako gotowy.",
+            "taskFinishPr": "Otwórz PR",
+            "taskFinishDraftPr": "Otwórz draft PR"
         },
         "projectSettings": {
             "general": "Ogólne",
@@ -1704,11 +1708,13 @@
             "instructions": "Instrukcje",
             "instructionsHint": "Prompt systemowy dla każdego zadania tego projektu, czytany po globalnym.",
             "tasks": "Zadania",
-            "tasksHint": "Gdzie pracują zadania, ich gałąź bazowa, sprawdzenia uruchamiane przez agentów i issues z GitHuba jako zadania.",
+            "tasksHint": "Gdzie pracują zadania, ich sprawdzenia i gałąź bazowa, skille, z którymi startuje nowe zadanie, i co robi zakończone zadanie.",
             "agentConfig": "Konfiguracja agentów",
             "agentConfigHint": "Edytuj własne pliki konfiguracji agentów, w projekcie i w Twoim HOME.",
             "worktrees": "Worktree",
-            "worktreesHint": "Skrypty Bash wokół worktree każdego zadania, ile zakończonych projekt trzyma na dysku i które są tam teraz."
+            "worktreesHint": "Ile zakończonych worktree projekt trzyma na dysku, skrypty Bash wokół worktree każdego zadania i które są tam teraz.",
+            "issues": "Zgłoszenia",
+            "issuesHint": "Issues z GitHuba z etykietą stają się zadaniami tego projektu."
         },
         "integrations": {
             "title": "Integracje",

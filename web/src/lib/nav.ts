@@ -21,6 +21,7 @@ import {
     SettingsIcon,
     SlidersHorizontalIcon,
     SparklesIcon,
+    TicketIcon,
     UsersIcon,
     WebhookIcon,
     WorkflowIcon,
@@ -62,18 +63,20 @@ export const SETTINGS = [
     { key: "projects", Icon: FolderIcon },
 ] as const;
 
-// A project's settings; GitHub issues are under Tasks. `path` is the address under /project/<id>/settings/.
+// A project's settings in Cezar's order, General first; the knowledge base, which Cezar lacks,
+// last. `path` is the address under /project/<id>/settings/.
 export const REPO_SETTINGS = [
     { key: "general", path: "general", Icon: SlidersHorizontalIcon },
-    { key: "knowledge", path: "knowledge", Icon: BrainIcon },
+    { key: "instructions", path: "instructions", Icon: ScrollTextIcon },
+    { key: "issues", path: "issues", Icon: TicketIcon },
     { key: "secrets", path: "secrets", Icon: KeyRoundIcon },
     { key: "webhooks", path: "webhooks", Icon: WebhookIcon },
-    { key: "integrations", path: "integrations", Icon: PlugIcon },
     { key: "agents", path: "agents", Icon: BotIcon },
-    { key: "instructions", path: "instructions", Icon: ScrollTextIcon },
     { key: "tasks", path: "tasks", Icon: ListTodoIcon },
     { key: "agentConfig", path: "agent-config", Icon: FileCogIcon },
     { key: "worktrees", path: "worktrees", Icon: FolderTreeIcon },
+    { key: "integrations", path: "integrations", Icon: PlugIcon },
+    { key: "knowledge", path: "knowledge", Icon: BrainIcon },
 ] as const;
 
 export type RepoSetting = (typeof REPO_SETTINGS)[number]["key"];
