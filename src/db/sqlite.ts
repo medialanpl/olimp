@@ -2019,9 +2019,12 @@ export class SqliteDatabase {
             const now = new Date().toISOString();
             this.db
                 .prepare(
-                    "UPDATE spaces SET state = ?, state_changed_at = ?, updated_at = ? WHERE id = ?",
+                    // Resumed, a workspace closed before migration 41 is an ordinary one again.
+                    "UPDATE spaces SET state = ?, state_changed_at = ?, updated_at = ?, " +
+                        "closed_at = CASE WHEN ? = 'active' THEN NULL ELSE closed_at END " +
+                        "WHERE id = ?",
                 )
-                .run(state, now, now, id);
+                .run(state, now, now, state, id);
             this.db
                 .prepare(
                     "INSERT INTO space_messages (id, space, goal, role, text, notice, author, " +

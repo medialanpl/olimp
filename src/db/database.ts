@@ -642,6 +642,9 @@ export interface Space extends Authored {
     character: string;
     state: SpaceState;
     stateChangedAt: string | null;
+    // Since when it was closed, before a workspace no longer closed (migration 41): "Say
+    // something" passes it by; resuming it clears this.
+    closedAt: string | null;
     autonomy: SpaceAutonomy;
     notify: SpaceNotify;
     merges: SpaceMerges;

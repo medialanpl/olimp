@@ -747,16 +747,26 @@ export const MIGRATIONS: Migration[] = [
             "repo TEXT NOT NULL, number INTEGER NOT NULL, conditions TEXT NOT NULL, " +
             "fired TEXT NOT NULL DEFAULT '{}', checked_at TEXT, created_at TEXT NOT NULL);\n" +
             "CREATE UNIQUE INDEX space_watches_pr ON space_watches (space, repo, number);\n" +
-            // Cezar has no closed goal or workspace: a closed goal is done, a closed workspace
-            // paused, and a workspace wakes on what happens, not on a clock.
+            // Cezar has no closed goal: a closed goal is done, and a workspace wakes on what
+            // happens, not on a clock. A closed workspace is paused in migration 41.
             "UPDATE goals SET state = 'done' WHERE state = 'closed';\n" +
             "UPDATE space_cards SET state = 'done' WHERE kind = 'goal' AND state = 'closed';\n" +
             "UPDATE space_messages SET text = 'done' WHERE role = 'notice' AND " +
             "notice IN ('state', 'agentState', 'unanswered') AND text = 'closed';\n" +
-            "UPDATE spaces SET state = 'paused' WHERE state = 'closed';\n" +
             "UPDATE space_messages SET text = 'paused' WHERE role = 'notice' AND " +
             "notice = 'spaceState' AND text = 'closed';\n" +
             "UPDATE spaces SET next_check_at = NULL;",
+    },
+    // A closed workspace is paused, remembering since when it was closed: as Cezar leaves a
+    // closed workspace out, "Say something" passes it by and makes a new one, where a paused one
+    // holds the message until it is resumed. Resuming it clears the mark. (A database migration
+    // 40 already paused keeps no mark: what was closed there is not known any more.)
+    {
+        version: 41,
+        sql:
+            "ALTER TABLE spaces ADD COLUMN closed_at TEXT;\n" +
+            "UPDATE spaces SET closed_at = COALESCE(state_changed_at, updated_at), " +
+            "state = 'paused' WHERE state = 'closed';",
     },
 ];
 

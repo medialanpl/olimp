@@ -655,6 +655,7 @@ export const toSpace = (r: Row): Space => ({
     character: (r.character ?? "zeus") as string,
     state: (r.state ?? "active") as SpaceState,
     stateChangedAt: r.state_changed_at ?? null,
+    closedAt: r.closed_at ?? null,
     autonomy: (r.autonomy ?? "routine") as SpaceAutonomy,
     notify: (r.notify ?? "decisions") as SpaceNotify,
     merges: (r.merges ?? "card") as SpaceMerges,

@@ -109,7 +109,7 @@ function Answer({
 }) {
     const t = useTranslations("web");
     const routes = said.routes ?? [];
-    const left = said.status === "queued";
+    const left = said.status === "queued" && !said.held;
     return (
         <>
             <DialogBody className="space-y-4">
@@ -119,6 +119,11 @@ function Answer({
                 {created && (
                     <Alert variant="info">
                         <AlertDescription>{t("spaces.say.created", { name })}</AlertDescription>
+                    </Alert>
+                )}
+                {said.held && (
+                    <Alert variant="info">
+                        <AlertDescription>{t("spaces.say.held", { name })}</AlertDescription>
                     </Alert>
                 )}
                 <RouteLines space={space} routes={routes} onNavigate={closeSay} align="start" />
