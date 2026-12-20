@@ -1,12 +1,11 @@
-import { MessageSquarePlusIcon, PlusIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Link, Outlet, useLocation, useMatch, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 import { AppSidebar } from "@/components/app-sidebar";
 import { OlimpLogo } from "@/components/logo";
+import { ManagerTabBar } from "@/components/manager/tab-bar";
 import { useNoticeLine } from "@/components/spaces/cards";
-import { SpacesTabBar } from "@/components/spaces/phone";
-import { openSay, SayDialog, useSayShortcut } from "@/components/spaces/say";
 import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { useLiveEvents } from "@/lib/events";
@@ -14,14 +13,15 @@ import { NEW_TASK, useCurrentRepo } from "@/lib/nav";
 import { notifyEnabled } from "@/lib/notify";
 import { useSpaces } from "@/lib/space-queries";
 import {
-    goalPath,
     isChatPage,
-    isSpacesPath,
+    isManagerPath,
+    MANAGER_HOME,
+    managerPath,
+    NEW_MANAGER,
     type SpaceSnapshot,
     spaceAlerts,
-    spaceIdOf,
-    spacePath,
 } from "@/lib/spaces";
+import { cn } from "@/lib/utils";
 
 // The event stream keeps every list live; a finished job notifies only while the tab is in the
 // background.
@@ -41,7 +41,7 @@ function useLiveNotifications() {
     });
 }
 
-// A workspace tells of what its setting asks for (decisions, everything or nothing), only while
+// A manager tells of what its setting asks for (decisions, everything or nothing), only while
 // the tab is in the background and notifications are on in this browser. The list is the one the
 // sidebar reads, kept fresh by the event stream.
 function useSpaceNotifications() {
@@ -67,25 +67,27 @@ function useSpaceNotifications() {
             });
             note.onclick = () => {
                 window.focus();
-                void navigate(
-                    alert.kind === "important" && alert.goal
-                        ? goalPath(alert.space, alert.goal)
-                        : spacePath(alert.space),
-                );
+                void navigate(managerPath(alert.space));
             };
         }
     }, [spaces.data, t, navigate, noticeLine]);
 }
 
-// Below lg the sidebar is a sheet, so the bar keeps what its header shows: the logo and the new task.
+// Below lg the sidebar is a sheet, so the bar keeps what its header shows: the logo and the new
+// task. A phone in Manager mode has the tab bar instead, and a chat its own header, as in Cezar.
 function MobileBar() {
     const t = useTranslations("web");
     const repo = useCurrentRepo();
     const { pathname } = useLocation();
     const composing = useMatch(NEW_TASK);
-    const spaces = isSpacesPath(pathname);
+    const manager = isManagerPath(pathname);
     return (
-        <header className="flex h-14 shrink-0 items-center gap-1 px-2 lg:hidden">
+        <header
+            className={cn(
+                "flex h-14 shrink-0 items-center gap-1 px-2 lg:hidden",
+                manager && "max-md:hidden",
+            )}
+        >
             <SidebarTrigger />
             <Link
                 to="/dashboard"
@@ -94,43 +96,33 @@ function MobileBar() {
             >
                 <OlimpLogo className="h-10" />
             </Link>
-            {spaces ? (
-                // On a phone the tab bar holds it.
-                <Button
-                    className="ml-auto max-md:hidden"
-                    onClick={() => openSay(spaceIdOf(pathname))}
-                >
-                    <MessageSquarePlusIcon />
-                    {t("spaces.say.title")}
+            {!manager && !composing && (
+                <Button asChild className="ml-auto">
+                    <Link to={repo ? `${NEW_TASK}?repo=${repo}` : NEW_TASK}>
+                        <PlusIcon />
+                        {t("nav.newTask")}
+                    </Link>
                 </Button>
-            ) : (
-                !composing && (
-                    <Button asChild className="ml-auto">
-                        <Link to={repo ? `${NEW_TASK}?repo=${repo}` : NEW_TASK}>
-                            <PlusIcon />
-                            {t("nav.newTask")}
-                        </Link>
-                    </Button>
-                )
             )}
         </header>
     );
 }
 
 export function AppLayout() {
-    // The task page, the new task's chat, the workflow editor, the memory, the skills and the API
-    // reference fill the window.
+    // The task page, the new task's chat, the workflow editor, the memory, the skills, the API
+    // reference and Manager mode's own pages fill the window; the settings pages keep the frame.
     const task = useMatch("/tasks/:id");
     const editor = useMatch("/workflows/:id");
     const memory = useMatch("/project/:id/memory/*");
     const skills = useMatch("/project/:id/skills");
     const apiDocs = useMatch("/docs/api");
     const { pathname } = useLocation();
-    const chat = isChatPage(pathname);
-    const bleed = Boolean(task || editor || memory || skills || apiDocs || chat);
+    const manager = isManagerPath(pathname);
+    const managerFrame =
+        isChatPage(pathname) || pathname === MANAGER_HOME || pathname === NEW_MANAGER;
+    const bleed = Boolean(task || editor || memory || skills || apiDocs || managerFrame);
     useLiveNotifications();
     useSpaceNotifications();
-    useSayShortcut();
     return (
         <SidebarProvider className="h-svh">
             <AppSidebar />
@@ -145,9 +137,8 @@ export function AppLayout() {
                 >
                     <Outlet />
                 </div>
-                {isSpacesPath(pathname) && <SpacesTabBar />}
+                {manager && <ManagerTabBar />}
             </SidebarInset>
-            <SayDialog />
         </SidebarProvider>
     );
 }

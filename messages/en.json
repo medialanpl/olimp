@@ -551,7 +551,7 @@
             "nowCount": "{count, plural, one {# item waits for you} other {# items wait for you}}",
             "mode": "Mode",
             "projectsMode": "Projects",
-            "spacesMode": "Workspaces"
+            "managerMode": "Manager"
         },
         "header": {
             "live": "Live",
@@ -1873,7 +1873,6 @@
             "shortcutPlain": "Without Ctrl or Alt only a letter, a digit or an F key works.",
             "shortcut": {
                 "newTask": "New task",
-                "say": "Say something to a workspace",
                 "search": "Search",
                 "sidebar": "Show or hide the sidebar",
                 "send": "Send a message (in a message field)",
@@ -2866,27 +2865,8 @@
             }
         },
         "spaces": {
-            "title": "Workspaces",
-            "description": "Each workspace has one manager that looks after its projects, works towards its goals and asks you only what needs a person.",
-            "list": "Workspaces",
-            "new": "New workspace",
-            "open": "Open",
-            "none": "No workspaces yet",
-            "noneHint": "Say what you need and OLIMP makes a workspace for the project, or set one up yourself.",
             "needsYou": "{count, plural, one {# needs you} other {# need you}}",
             "noGoal": "No goal",
-            "noGoals": "No goals at work",
-            "backToList": "Back to workspaces",
-            "backTo": "Back to {name}",
-            "state": {
-                "waiting": "Waiting for you",
-                "working": "At work",
-                "quiet": "Quiet"
-            },
-            "attention": {
-                "waiting": "Waiting for you",
-                "unread": "Unread"
-            },
             "turn": {
                 "chat": "Answering",
                 "check": "Looking at the projects",
@@ -2895,10 +2875,6 @@
             "access": {
                 "write": "Can start tasks",
                 "read": "Read-only"
-            },
-            "accessShort": {
-                "write": "Write",
-                "read": "Read"
             },
             "age": {
                 "now": "Now",
@@ -2917,26 +2893,6 @@
                 "open": "Open",
                 "paused": "Paused",
                 "done": "Done"
-            },
-            "goalAction": {
-                "open": "Open",
-                "paused": "Pause",
-                "done": "Mark done",
-                "resume": "Resume",
-                "reopen": "Reopen",
-                "more": "More states",
-                "menu": "Goal actions"
-            },
-            "goalConfirm": {
-                "open": "{title} takes messages and new work again.",
-                "paused": "{title} waits and its automations turn off; its tasks go on.",
-                "done": "{title} is reached: it takes no more messages, its automations turn off and its tasks go on. It moves to the finished goals.",
-                "resumeAutomations": "{count, plural, one {Turn its automation on again} other {Turn its # automations on again}}"
-            },
-            "goalClosed": {
-                "open": "The goal is open.",
-                "paused": "The goal is paused: resume it to write to it.",
-                "done": "The goal is done: its chat stays to read. Reopen it to go on."
             },
             "stateNotice": {
                 "person": {
@@ -2959,8 +2915,8 @@
                 "state": "The goal's state changed",
                 "agentState": "The manager changed the goal's state",
                 "spaceState": {
-                    "active": "The workspace is active again",
-                    "paused": "The workspace was paused"
+                    "active": "The manager is active again",
+                    "paused": "The manager was deactivated"
                 },
                 "switched": "Backup {slot} answers now: {agent}",
                 "switchedBack": "The first agent answers again: {agent}"
@@ -2993,7 +2949,7 @@
                     "move": "Moving a task",
                     "split": "Belongs elsewhere?",
                     "cleanup": "Clean up goals",
-                    "handoff": "Hand work to another workspace"
+                    "handoff": "Hand work to another manager"
                 },
                 "approve": {
                     "merge": "Approve and merge",
@@ -3035,7 +2991,7 @@
                 "newGoal": "A new goal: {title}",
                 "goals": "Goals",
                 "into": "Into",
-                "workspace": "Workspace",
+                "workspace": "Manager",
                 "decline": {
                     "keep": "Keep it here",
                     "keepOpen": "Keep open",
@@ -3054,88 +3010,20 @@
                 "started": "Started this task",
                 "followed": "Follows this task"
             },
-            "route": {
-                "answer": "Left to the manager",
-                "added": "Added to",
-                "task": "Started as a quick task",
-                "goal": "New goal",
-                "passed": "Passed to",
-                "asked": "Waiting for your answer",
-                "moved": "Moved to",
-                "movedQuick": "Moved to the quick tasks",
-                "movedNewGoal": "Moved to a new goal",
-                "answerIt": "Answer",
-                "openTask": "Open task",
-                "move": "Move",
-                "moveTo": "Move to",
-                "toQuick": "Quick tasks, under no goal",
-                "toNewGoal": "New goal"
-            },
             "chat": {
                 "checkNow": "Check now",
-                "details": "Details",
-                "waiting": "Waiting for you: {cards, plural, one {# approval} other {# approvals}}, {questions, plural, one {# question} other {# questions}}",
-                "jump": "Go to the first",
                 "earlier": "Load earlier messages",
-                "emptyTitle": "Nothing in {name} yet",
-                "empty": "Say what you need: OLIMP sends each request to its goal, a quick task or a new goal, and the manager answers the rest.",
                 "queued": "Queued",
                 "tools": "{count, plural, one {Ran # command} other {Ran # commands}}",
                 "showError": "Show the error",
                 "hideError": "Hide the error",
-                "message": "Message",
-                "placeholder": "Say something to {name}",
                 "busy": "The manager is answering; your message waits for the next turn",
                 "stop": "Stop",
                 "toEnd": "Go to the latest",
                 "important": "Important"
             },
-            "goalChat": {
-                "emptyTitle": "Nothing about {title} yet",
-                "empty": "Write what this goal needs; the manager answers here, with the cards and questions only you decide.",
-                "placeholder": "Write to this goal"
-            },
-            "aside": {
-                "waiting": "Waiting for you",
-                "nothingWaits": "Nothing waits for you.",
-                "workspaceChat": "Workspace chat",
-                "changes": "Since your last visit",
-                "since": "Since your last visit, {when}",
-                "firstVisit": "Your first visit: what changes from now on shows here next time.",
-                "noChanges": "Nothing changed since.",
-                "goals": "Goals",
-                "quickTasks": "Quick tasks",
-                "noQuickTasks": "No task under no goal.",
-                "settings": "Settings",
-                "edit": "Edit",
-                "lastCheck": "Last check",
-                "model": "Model",
-                "noProjects": "No projects yet",
-                "purpose": "What it should achieve",
-                "tasks": "Tasks",
-                "noTasks": "No task filed under this goal yet.",
-                "moveTask": "Move {task}"
-            },
-            "change": {
-                "newGoal": "New goal",
-                "state": {
-                    "open": "Reopened",
-                    "paused": "Paused",
-                    "done": "Done",
-                    "closed": "Closed"
-                },
-                "task": {
-                    "queued": "Queued",
-                    "running": "Running",
-                    "done": "Finished",
-                    "failed": "Failed",
-                    "cancelled": "Cancelled"
-                }
-            },
             "memory": {
-                "title": "Memory",
                 "add": "Add",
-                "empty": "Nothing kept yet. The manager reads these entries in every turn of this goal.",
                 "key": "Key",
                 "keyPlaceholder": "For example release-day",
                 "text": "What to keep in mind",
@@ -3144,71 +3032,12 @@
                 "edit": "Change {key}",
                 "remove": "Remove {key}"
             },
-            "automations": {
-                "title": "Automations",
-                "empty": "No automation serves this goal.",
-                "on": "On",
-                "off": "Off",
-                "pausedWithGoal": "Off with the goal"
-            },
-            "finished": {
-                "nav": "Finished goals",
-                "title": "Finished goals",
-                "description": "The goals of {name} that are done. Their chats stay to read; reopen one to go on.",
-                "count": "{count, plural, one {# finished goal} other {# finished goals}}",
-                "search": "Search goals…",
-                "actions": "Actions of {title}",
-                "emptyTitle": "No finished goals",
-                "empty": "Goals marked done show up here.",
-                "columns": {
-                    "goal": "Goal",
-                    "state": "State",
-                    "finished": "Finished",
-                    "tasks": "Tasks"
-                }
-            },
-            "say": {
-                "title": "Say something",
-                "description": "OLIMP sends each request where it belongs at once: a goal it clearly means, a quick task or a new goal. The rest goes to the workspace's manager.",
-                "to": "Workspace",
-                "project": "Project",
-                "pickProject": "Pick a project",
-                "firstHint": "You have no workspace yet: OLIMP makes one for the project you pick, with write access.",
-                "message": "What do you need?",
-                "placeholder": "What do you need?",
-                "hint": "Several requests in one message each go their own way. A task OLIMP starts can be moved to another goal.",
-                "created": "OLIMP made the workspace {name} for it.",
-                "left": "The manager of {name} answers the rest in the workspace chat.",
-                "held": "{name} is paused: its manager reads this once you resume it.",
-                "again": "Say something else",
-                "open": "Open {name}"
-            },
-            "all": {
-                "hint": "A manager never merges, turns an automation on or finishes a goal by itself: it proposes, and you decide in the chat.",
-                "search": "Search workspaces…",
-                "actions": "Actions of {name}",
-                "columns": {
-                    "space": "Workspace",
-                    "projects": "Projects",
-                    "goals": "Open goals",
-                    "waiting": "Waiting",
-                    "model": "Model"
-                }
-            },
-            "newPage": {
-                "title": "New workspace",
-                "description": "A workspace looks after the projects you pick: its manager works towards the goals that come from what you say in it.",
-                "sayHint": "The quickest start: say what you need, and OLIMP makes a workspace for the project.",
-                "namePlaceholder": "For example Shop",
-                "create": "Create"
-            },
             "form": {
                 "look": "Character",
-                "lookHint": "The manager's face in the sidebar and in every chat of the workspace.",
+                "lookHint": "The manager's face in the sidebar and in its chat.",
                 "name": "Name",
-                "instructions": "Instructions",
                 "instructionsPlaceholder": "How the manager should work: what to report, what to leave alone",
-                "instructionsHint": "They go to the manager at the start of every session, in every goal of the workspace.",
+                "instructionsHint": "They go to the manager at the start of every session.",
                 "projects": "Projects",
                 "projectsHint": "With write access the manager may start and continue tasks; read-only lets it look and propose.",
                 "accessOf": "Access to {repo}",
@@ -3221,39 +3050,38 @@
                 "projectsBranchHint": "With write access the manager may start and continue tasks; read-only lets it look and propose. The branch is the project's base: new tasks start from it and their pull requests go to it."
             },
             "settings": {
-                "nav": "Workspace settings",
                 "title": "Settings of {name}",
                 "description": "Its name and character, projects, how much it does alone, notifications, merges, workflows, the agent with its backups and shared memory.",
                 "saved": "Saved",
                 "openChat": "Open chat",
-                "delete": "Delete workspace",
-                "deleteHint": "Its goals, chats, cards and questions go with it; its tasks and automations stay.",
-                "deleteQuestion": "Delete {name} with its goals and chats?",
+                "delete": "Delete manager",
+                "deleteHint": "Its chat, memory, cards and questions go with it; its tasks and automations stay.",
+                "deleteQuestion": "Delete {name} with its chat?",
                 "identity": "Name and purpose",
-                "identityHint": "How the workspace introduces itself and what its goals work towards.",
+                "identityHint": "How the manager introduces itself and what it works towards.",
                 "purpose": "Purpose and instructions",
                 "projects": "Projects with access",
-                "projectsHint": "Every goal of the workspace works in these projects.",
+                "projectsHint": "The manager watches these projects and starts its tasks in them.",
                 "autonomy": "How much it does alone",
                 "autonomyHint": "What the manager may do without asking you.",
                 "autonomyOptions": {
                     "ask": "Ask before starting work",
                     "askHint": "It plans and proposes; it starts and continues tasks only after you agree.",
                     "routine": "Handle routine work, ask before big changes",
-                    "routineHint": "It starts and follows up on routine work; it asks before significant changes or work outside the goal.",
+                    "routineHint": "It starts and follows up on routine work; it asks before significant changes or work outside its instructions.",
                     "all": "Handle everything within its rules",
-                    "allHint": "It works through its goals on its own as far as project access and approvals allow, and moves tasks between goals."
+                    "allHint": "It works on its own as far as project access and approvals allow."
                 },
-                "locked": "Never merge, turn on a routine or finish a goal without me.",
+                "locked": "Never merge or turn on a routine without me.",
                 "notify": "Notifications",
                 "notifyHint": "What this browser tells you of while OLIMP is in the background.",
                 "notifyOptions": {
                     "decisions": "Decisions only",
                     "decisionsHint": "Cards, questions and answers the manager marks important.",
                     "everything": "Everything",
-                    "everythingHint": "Decisions and every new answer of the manager in the workspace's chat.",
+                    "everythingHint": "Decisions and every new answer of the manager in its chat.",
                     "off": "Off",
-                    "offHint": "Nothing from this workspace; the sidebar still marks what waits."
+                    "offHint": "Nothing from this manager; the sidebar still marks what waits."
                 },
                 "notifyBrowserOff": "Notifications are off in this browser.",
                 "notifyTurnOn": "Turn them on",
@@ -3263,164 +3091,32 @@
                     "off": "Don't propose",
                     "offHint": "The pull request just shows as ready; you merge it yourself.",
                     "card": "Ask first",
-                    "cardHint": "The goal asks with a card in its chat before a ready pull request merges.",
+                    "cardHint": "The manager asks with a card in its chat before a ready pull request merges.",
                     "auto": "Merge automatically",
                     "autoHint": "A ready pull request it proposes merges right away, as you."
                 },
-                "mergesAdminOnly": "Merging at once is for an administrator's workspace only.",
+                "mergesAdminOnly": "Merging at once is for an administrator's manager only.",
                 "agent": "Agent and accounts",
                 "agentHint": "What the manager runs on, and who takes over when it runs out of its limits.",
                 "memory": "Shared memory",
-                "memoryHint": "Facts every goal of the workspace keeps in mind. Goals keep their own as well.",
+                "memoryHint": "Facts the manager keeps in mind in every session.",
                 "memoryEmpty": "Nothing shared yet.",
                 "workflows": "Workflows",
-                "workflowsHint": "The workflows of the workspace's projects, which its tasks and routines can run.",
+                "workflowsHint": "The workflows of the manager's projects, which its tasks can run.",
                 "workflowsEmpty": "No workflows in these projects yet.",
                 "newWorkflow": "New workflow",
-                "lifecycle": "Pause or delete",
-                "lifecycleHint": "A paused workspace takes no turns; resuming wakes it.",
+                "lifecycle": "Deactivate or delete",
+                "lifecycleHint": "An inactive manager makes no checks or model calls; reactivating wakes it.",
                 "followUp": "Follow up on its tasks",
                 "followUpHint": "Reply on its own when a task it started or follows settles.",
                 "cancelAny": "Cancel any task",
                 "cancelAnyHint": "Let it cancel tasks it did not start in its write projects."
             },
-            "goalSettings": {
-                "nav": "Goal settings",
-                "pageTitle": "Settings of {title}",
-                "description": "What the goal is, how much its manager does alone, its merges and notifications, its memory and its state.",
-                "general": "Goal",
-                "generalHint": "A new title or purpose starts the goal's chat on a new session.",
-                "title": "Title",
-                "purpose": "What it should achieve",
-                "purposePlaceholder": "Notes or scope for this goal…",
-                "delete": "Delete goal",
-                "deleteHint": "Its chat, cards, questions and memory go with it; its tasks stay in the workspace under no goal.",
-                "deleteQuestion": "Delete {title} with its chat?",
-                "kind": "Kind",
-                "autonomy": "Does alone",
-                "autonomyHint": "How much the manager does in this goal without asking you.",
-                "merges": "Merges",
-                "mergesHint": "Ask first: the goal asks in its chat before a ready pull request merges. Automatic: it merges as you. Off: the pull request just shows as ready.",
-                "notify": "Notify me",
-                "notifyHint": "What this browser tells you of from this goal.",
-                "follow": "Follow {name} ({choice})",
-                "memory": "Memory",
-                "memoryHint": "Rules for this goal: its manager reads them at the start of every turn.",
-                "status": "Status",
-                "workspace": "Workspace settings for {name}"
-            },
-            "setup": {
-                "steps": "Setup steps",
-                "step": {
-                    "agent": "Agent",
-                    "projects": "Projects",
-                    "space": "Workspace"
-                },
-                "title": {
-                    "agent": "The agent that looks after the workspace",
-                    "projects": "The projects it looks after",
-                    "space": "The workspace and its first goal",
-                    "done": "Your workspace is ready"
-                },
-                "login": {
-                    "yes": "Signed in with your login.",
-                    "no": "Not signed in yet: connect it, or the workspace's turns will fail.",
-                    "unknown": "OLIMP cannot tell whether the login works.",
-                    "missing": "Its command line tool is not installed on this machine."
-                },
-                "loginBadge": {
-                    "yes": "Signed in",
-                    "no": "Not signed in",
-                    "unknown": "Unknown",
-                    "missing": "Not installed"
-                },
-                "agentHint": "The manager works only through OLIMP's tools: it starts tasks, proposes merges and asks you. Its tasks run on each project's own agent.",
-                "next": "Next",
-                "back": "Back",
-                "pickProject": "Pick at least one project.",
-                "nameFrom": {
-                    "repository": "Suggested from the repository.",
-                    "owner": "Suggested from the repositories' owner.",
-                    "ownerOfMost": "Suggested from the owner of most of them.",
-                    "first": "Suggested from the first repository."
-                },
-                "goal": "First goal",
-                "goalPlaceholder": "For example: ship the new checkout, reviewed and merged",
-                "goalHint": "Optional. It becomes the first goal, and what you wrote its first message, so the manager starts on it at once.",
-                "ready": "The workspace {name} is ready. Say what you need in it, and its goals come from that.",
-                "readyGoal": "The workspace {name} is ready, and its first goal has its own chat where the manager is starting.",
-                "openGoal": "Open the goal",
-                "openSpace": "Open the workspace"
-            },
-            "firstRun": {
-                "title": "Nothing here yet",
-                "say": "Say what you want done in {repo}: OLIMP makes a workspace for it and its manager takes it from there.",
-                "noRepo": "Add a project first: a workspace looks after the repositories you give it.",
-                "addRepo": "Add a project",
-                "steps": "Set up a workspace step by step"
-            },
-            "phone": {
-                "tabs": "Workspace views",
-                "spaces": "Workspaces",
-                "goals": "{count, plural, =0 {No goals} one {# goal} other {# goals}}"
-            },
-            "forYou": {
-                "nav": "For you",
-                "title": "For you",
-                "description": "What waits for you in every workspace: cards to decide, questions to answer, routines that failed and chats with news.",
-                "count": "{count, plural, one {# thing waits for you in your workspaces} other {# things wait for you in your workspaces}}",
-                "decide": "To decide",
-                "failing": "Routines that failed",
-                "unread": "New in the chats",
-                "notice": "Something changed in this chat.",
-                "calm": "Nothing waits for you",
-                "calmHint": "Cards, questions and failed routines from every workspace show up here."
-            },
-            "routines": {
-                "nav": "Routines",
-                "open": "Open",
-                "asideHint": "The automations of this workspace's projects, by the goals they serve.",
-                "count": "{count, plural, =0 {No routines} one {# routine} other {# routines}}",
-                "title": "Routines",
-                "description": "The automations of {name}'s projects, by the goals they serve: how the latest run went and what the week cost.",
-                "toggle": "Turn {name} on or off",
-                "next": "Next {when}",
-                "resting": "Its goal rests: resuming the goal turns it back on.",
-                "state": {
-                    "off": "Off",
-                    "never": "Never ran",
-                    "running": "Running",
-                    "done": "Done",
-                    "failed": "Failed",
-                    "cancelled": "Cancelled"
-                },
-                "week": "{runs, plural, =0 {No runs this week} one {# run this week} other {# runs this week}} · {cost}",
-                "weekCost": "Runs and cost over the last 7 days",
-                "runNow": "Run now",
-                "goalOf": "Goal of {name}",
-                "noGoal": "Under no goal",
-                "add": "Add to a goal",
-                "none": "Under no goal",
-                "noneHint": "Add a routine to a goal and it pauses and resumes with it.",
-                "summary": "{failing, plural, =0 {No routine is failing.} one {# routine is failing.} other {# routines are failing.}} Last 7 days: {runs, plural, one {# run} other {# runs}}, {failed, plural, one {# failed} other {# failed}}, {cost}.",
-                "empty": "No routines yet",
-                "emptyHint": "Automations of this workspace's projects show up here, by the goals they serve.",
-                "newIn": "New automation in {repo}"
-            },
-            "row": {
-                "paused": "Paused",
-                "working": "At work…",
-                "empty": "No messages yet",
-                "notice": "OLIMP wrote in the chat",
-                "questions": "{count, plural, one {Waiting for your answer} other {Waiting for # answers}}",
-                "cards": "{count, plural, one {# approval waiting} other {# approvals waiting}}",
-                "menu": "More for {name}"
-            },
             "lifecycle": {
-                "pause": "Pause workspace",
-                "resume": "Resume",
-                "pausedTitle": "This workspace is paused",
-                "activeTitle": "This workspace is active",
+                "pause": "Deactivate",
+                "resume": "Reactivate",
+                "pausedTitle": "This manager is inactive",
+                "activeTitle": "This manager is active",
                 "restingHint": "Its manager starts nothing new and takes no messages; tasks already running finish. Resume it to talk to it again."
             },
             "agentChain": {
@@ -3458,12 +3154,196 @@
                 "plan": "Plan",
                 "asks": "I'll ask you to",
                 "done": "Done when"
+            }
+        },
+        "manager": {
+            "new": "New manager",
+            "firstRun": "Set up your first manager",
+            "list": "Managers",
+            "listCount": "Managers · {count}",
+            "none": "No managers yet",
+            "noMatch": "No matching managers",
+            "search": "Search managers",
+            "needsYouFilter": "Needs you",
+            "needsYou": "{count, plural, one {# needs you} other {# need you}}",
+            "inactiveCount": "Inactive · {count}",
+            "workspace": "Workspace",
+            "allManagers": "All managers",
+            "defaultName": "Manager",
+            "tabs": "Manager mode",
+            "more": "More",
+            "attention": {
+                "waiting": "Needs you",
+                "unread": "Unread"
             },
-            "goalKind": {
-                "once": "One-off",
-                "ongoing": "Recurring"
+            "character": "Character",
+            "characterHint": "Choose a look. Your instructions define what this manager does.",
+            "prompt": "What should this manager do?",
+            "create": "Create",
+            "account": "Account",
+            "accountHint": "The account its agent signs in with",
+            "presets": {
+                "watch": {
+                    "label": "Watch my repositories",
+                    "name": "Repository watcher",
+                    "prompt": "Watch my repositories and tell me when something needs my attention: failing tasks, stalled work, pull requests ready to merge."
+                },
+                "prs": {
+                    "label": "Keep PRs moving",
+                    "name": "PR manager",
+                    "prompt": "Keep an eye on open pull requests. Tell me which are ready to merge, which have failing checks, and which wait on a review."
+                },
+                "tasks": {
+                    "label": "Run big tasks",
+                    "name": "Task manager",
+                    "prompt": "Help me run large tasks: start them, follow them, and report back here when they need me."
+                }
             },
-            "spaceActions": "Workspace actions"
+            "scope": {
+                "label": "Projects it watches",
+                "all": "All projects · {access}",
+                "some": "{count, plural, =0 {No projects} one {# project} other {# projects}} · {access}",
+                "access": {
+                    "write": "Write",
+                    "read": "Read-only",
+                    "mixed": "Mixed access"
+                }
+            },
+            "row": {
+                "inactive": "Inactive",
+                "paused": "Inactive",
+                "working": "Working…",
+                "empty": "No messages yet",
+                "notice": "OLIMP wrote in the chat",
+                "questions": "{count, plural, one {Waiting for your answer} other {Waiting for # answers}}",
+                "cards": "{count, plural, one {# approval waiting} other {# approvals waiting}}",
+                "menu": "More for {name}",
+                "open": "Open chat"
+            },
+            "card": {
+                "working": "Working",
+                "upToDate": "Up to date"
+            },
+            "activity": {
+                "deactivate": "Deactivate",
+                "reactivate": "Reactivate"
+            },
+            "bulk": {
+                "menu": "Managers menu",
+                "summary": "{active} active · {inactive} inactive",
+                "deactivate": "Deactivate all",
+                "reactivate": "Reactivate all"
+            },
+            "delete": {
+                "menu": "Delete…",
+                "title": "Delete {name}?",
+                "description": "Its chat history is gone for good. Tasks it started stay where they are.",
+                "confirm": "Delete"
+            },
+            "gear": {
+                "label": "Manager settings",
+                "projects": "{count, plural, =0 {No projects} one {# project} other {# projects}}…",
+                "agent": "Manager agent…",
+                "notify": "Notify me when important",
+                "followUp": "Follow up on its tasks",
+                "cancelAny": "Cancel any task",
+                "settings": "Settings…",
+                "memory": "Memory…",
+                "memoryCount": "Memory ({count})…"
+            },
+            "memory": {
+                "title": "Memory of {name}",
+                "description": "What it keeps in mind in every turn. It writes here itself; you can add, change and drop entries.",
+                "empty": "Nothing remembered yet."
+            },
+            "chat": {
+                "message": "Message {name}",
+                "placeholder": "Message {name}",
+                "inactivePlaceholder": "{name} is inactive. Write anyway: sending reactivates it",
+                "reactivateAndSend": "Reactivate and send",
+                "needsYou": "Needs you",
+                "approvals": "{count, plural, one {# approval} other {# approvals}}",
+                "questions": "{count, plural, one {# question} other {# questions}}",
+                "jump": "Jump to first",
+                "working": "Working",
+                "watching": "Watching {names}",
+                "watchingCount": "Watching {count} projects",
+                "watchingNothing": "Watching nothing yet",
+                "inactiveLine": "Inactive · no checks or model calls",
+                "inactiveBanner": "No checks or model calls. Its tasks keep running; their cards still arrive here.",
+                "reactivateToCheck": "Reactivate to check",
+                "emptyTitle": "Talk to {name}",
+                "empty": "Ask {name} what needs you, or to start something.",
+                "gone": "This manager no longer exists",
+                "goneHint": "It was deleted, or the link is wrong.",
+                "backToManagers": "Back to managers",
+                "elsewhere": "{count, plural, other {# more in Now}}"
+            },
+            "watching": {
+                "title": "Watching",
+                "toggle": "Watching panel",
+                "sheet": "{count, plural, =0 {Tasks and watching} one {Tasks and watching, # task running} other {Tasks and watching, # tasks running}}",
+                "tasks": "Tasks it started",
+                "noTasks": "No tasks yet",
+                "edit": "Edit",
+                "noProjects": "No project connected",
+                "lastCheck": "Last check",
+                "ran": "Ran",
+                "result": "Result",
+                "never": "Never"
+            },
+            "approvals": {
+                "nav": "Approvals",
+                "title": "Approvals",
+                "count": "{count, plural, one {# pending approval} other {# pending approvals}}",
+                "summary": "{count, plural, =0 {No pending approvals} one {# pending approval across all managers} other {# pending approvals across all managers}}",
+                "loading": "Loading approvals…",
+                "empty": "No pending approvals",
+                "emptyHint": "Approval requests from all your managers appear here. Their questions wait in Now and in each chat.",
+                "openChat": "Open chat",
+                "openChatWith": "Open chat with {name}",
+                "inactiveLine": "Manager · inactive",
+                "inactiveFlag": "Manager inactive: it hears your decision when reactivated"
+            },
+            "now": {
+                "nav": "Now",
+                "title": "Now",
+                "all": "All managers",
+                "filtered": "Showing {name}: its questions, approvals and messages, and the tasks it started or follows.",
+                "showAll": "Show all managers",
+                "needsYou": "Needs you",
+                "calm": "Nothing from your managers needs you.",
+                "calmOne": "Nothing from {name} needs you.",
+                "failing": "Routine {name} failed",
+                "unread": "Unread",
+                "running": "Managers’ tasks running",
+                "runningOne": "Its tasks running",
+                "nothingRunning": "Nothing is running."
+            },
+            "settings": {
+                "nav": "Manager settings",
+                "title": "Manager settings",
+                "description": "Every manager at once: turn one off or back on, and open its own settings.",
+                "listHint": "An inactive manager makes no checks or model calls. Its tasks keep running, and its cards still wait for you.",
+                "line": "{projects, plural, =0 {No projects} one {# project} other {# projects}} · {merges} · {notify}",
+                "active": "{name} is active",
+                "noneHint": "Make one and it shows here.",
+                "merges": {
+                    "off": "Merges off",
+                    "card": "Merges on approval",
+                    "auto": "Automatic merges"
+                },
+                "notify": {
+                    "decisions": "Notifies of decisions",
+                    "everything": "Notifies of everything",
+                    "off": "Notifications off"
+                },
+                "notifications": "Notifications",
+                "notificationsHint": "A manager tells you of what its own setting asks for: decisions, everything or nothing, and always of what it marks important.",
+                "browserOn": "Browser notifications are on in this browser.",
+                "browserOff": "Browser notifications are off in this browser.",
+                "browserLink": "Notification settings"
+            }
         }
     }
 }

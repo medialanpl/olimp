@@ -262,6 +262,7 @@ export function PromptBox({
     toolbar,
     menu,
     onMenuClosed,
+    sendLabel,
     className,
 }: {
     value: string;
@@ -281,6 +282,8 @@ export function PromptBox({
     // Once "+" has closed; true when it opened a layer of its own that takes the focus. A layer
     // opened while the menu closes loses its focus to the menu and closes at once.
     onMenuClosed?: () => boolean;
+    // A word on the send button in place of its arrow, as Cezar's "Create".
+    sendLabel?: string;
     className?: string;
 }) {
     const t = useTranslations("web");
@@ -465,16 +468,29 @@ export function PromptBox({
                             {block ? t(`prompt.dictation_${block}`) : t("prompt.dictation")}
                         </TooltipContent>
                     </Tooltip>
-                    <Button
-                        type="submit"
-                        size="icon"
-                        className="size-8 shrink-0 rounded-full"
-                        disabled={!ready}
-                        aria-label={t("prompt.send")}
-                        title={`${t("prompt.send")} (${keysOf(keyMap.send).join("+")})`}
-                    >
-                        {pending ? <Spinner /> : <ArrowUpIcon />}
-                    </Button>
+                    {sendLabel ? (
+                        <Button
+                            type="submit"
+                            size="sm"
+                            className="shrink-0 rounded-full px-3.5"
+                            disabled={!ready}
+                            title={`${sendLabel} (${keysOf(keyMap.send).join("+")})`}
+                        >
+                            {pending && <Spinner />}
+                            {sendLabel}
+                        </Button>
+                    ) : (
+                        <Button
+                            type="submit"
+                            size="icon"
+                            className="size-8 shrink-0 rounded-full"
+                            disabled={!ready}
+                            aria-label={t("prompt.send")}
+                            title={`${t("prompt.send")} (${keysOf(keyMap.send).join("+")})`}
+                        >
+                            {pending ? <Spinner /> : <ArrowUpIcon />}
+                        </Button>
+                    )}
                 </div>
             )}
         </form>

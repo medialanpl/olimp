@@ -40,6 +40,21 @@ export type Character = (typeof CHARACTERS)[number];
 
 export const DEFAULT_CHARACTER: CharacterId = "zeus";
 
+// The character grid of a new manager in Cezar's order of roles: the house's own first (Zeus, as
+// Cezar's Cezar), then Builder, Analyst, Guardian, Dispatcher, Reviewer, Automator, Planner and
+// Scout.
+export const PICKER_ORDER: readonly CharacterId[] = [
+    "zeus",
+    "hephaestus",
+    "apollo",
+    "ares",
+    "hermes",
+    "themis",
+    "chronos",
+    "athena",
+    "artemis",
+];
+
 // Each id has its texts in messages/*.json under web.characters.<id>: name (the god's, which
 // differs between languages) and role (what the manager does).
 

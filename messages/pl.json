@@ -551,7 +551,7 @@
             "nowCount": "{count, plural, one {# pozycja czeka na Ciebie} few {# pozycje czekają na Ciebie} many {# pozycji czeka na Ciebie} other {# pozycji czeka na Ciebie}}",
             "mode": "Tryb",
             "projectsMode": "Projekty",
-            "spacesMode": "Przestrzenie"
+            "managerMode": "Manager"
         },
         "header": {
             "live": "Na żywo",
@@ -1873,7 +1873,6 @@
             "shortcutPlain": "Bez Ctrl ani Alt działa tylko litera, cyfra albo klawisz F.",
             "shortcut": {
                 "newTask": "Nowe zadanie",
-                "say": "Powiedz coś przestrzeni",
                 "search": "Szukaj",
                 "sidebar": "Pokaż lub ukryj pasek boczny",
                 "send": "Wyślij wiadomość (w polu wiadomości)",
@@ -2866,27 +2865,8 @@
             }
         },
         "spaces": {
-            "title": "Przestrzenie",
-            "description": "Każda przestrzeń ma jednego managera, który pilnuje jej projektów, pracuje nad jej celami i pyta Cię tylko o to, co wymaga człowieka.",
-            "list": "Przestrzenie",
-            "new": "Nowa przestrzeń",
-            "open": "Otwórz",
-            "none": "Nie ma jeszcze przestrzeni",
-            "noneHint": "Powiedz, czego potrzebujesz, a OLIMP założy przestrzeń dla projektu, albo załóż ją sam.",
             "needsYou": "{count, plural, one {# czeka na Ciebie} few {# czekają na Ciebie} many {# czeka na Ciebie} other {# czeka na Ciebie}}",
             "noGoal": "Bez celu",
-            "noGoals": "Żaden cel nie jest w toku",
-            "backToList": "Wróć do przestrzeni",
-            "backTo": "Wróć do {name}",
-            "state": {
-                "waiting": "Czeka na Ciebie",
-                "working": "Pracuje",
-                "quiet": "Cisza"
-            },
-            "attention": {
-                "waiting": "Czeka na Ciebie",
-                "unread": "Nieprzeczytane"
-            },
             "turn": {
                 "chat": "Odpowiada",
                 "check": "Przegląda projekty",
@@ -2895,10 +2875,6 @@
             "access": {
                 "write": "Może zlecać zadania",
                 "read": "Tylko odczyt"
-            },
-            "accessShort": {
-                "write": "Zapis",
-                "read": "Odczyt"
             },
             "age": {
                 "now": "Teraz",
@@ -2917,26 +2893,6 @@
                 "open": "Otwarty",
                 "paused": "Wstrzymany",
                 "done": "Osiągnięty"
-            },
-            "goalAction": {
-                "open": "Otwórz",
-                "paused": "Wstrzymaj",
-                "done": "Oznacz jako osiągnięty",
-                "resume": "Wznów",
-                "reopen": "Otwórz ponownie",
-                "more": "Inne stany",
-                "menu": "Akcje celu"
-            },
-            "goalConfirm": {
-                "open": "{title} znów przyjmuje wiadomości i nową pracę.",
-                "paused": "{title} czeka, a jego automatyzacje się wyłączają; zadania trwają dalej.",
-                "done": "{title} jest osiągnięty: nie przyjmuje już wiadomości, jego automatyzacje się wyłączają, a zadania trwają dalej. Trafia do zakończonych celów.",
-                "resumeAutomations": "{count, plural, one {Włącz z powrotem jego automatyzację} other {Włącz z powrotem jego automatyzacje (#)}}"
-            },
-            "goalClosed": {
-                "open": "Cel jest otwarty.",
-                "paused": "Cel jest wstrzymany: wznów go, żeby do niego pisać.",
-                "done": "Cel jest osiągnięty: jego czat zostaje do wglądu. Otwórz go ponownie, żeby kontynuować."
             },
             "stateNotice": {
                 "person": {
@@ -2959,8 +2915,8 @@
                 "state": "Stan celu się zmienił",
                 "agentState": "Manager zmienił stan celu",
                 "spaceState": {
-                    "active": "Przestrzeń znów działa",
-                    "paused": "Przestrzeń wstrzymano"
+                    "active": "Manager znów jest aktywny",
+                    "paused": "Manager został dezaktywowany"
                 },
                 "switched": "Teraz odpowiada zapasowy agent {slot}: {agent}",
                 "switchedBack": "Znów odpowiada pierwszy agent: {agent}"
@@ -2993,7 +2949,7 @@
                     "move": "Przeniesienie zadania",
                     "split": "Należy gdzie indziej?",
                     "cleanup": "Porządki w celach",
-                    "handoff": "Przekazanie pracy innej przestrzeni"
+                    "handoff": "Przekazanie pracy innemu managerowi"
                 },
                 "approve": {
                     "merge": "Zatwierdź i scal",
@@ -3035,7 +2991,7 @@
                 "newGoal": "Nowy cel: {title}",
                 "goals": "Cele",
                 "into": "Do celu",
-                "workspace": "Przestrzeń",
+                "workspace": "Manager",
                 "decline": {
                     "keep": "Zostaw tutaj",
                     "keepOpen": "Zostaw otwarty",
@@ -3054,88 +3010,20 @@
                 "started": "Zlecił to zadanie",
                 "followed": "Śledzi to zadanie"
             },
-            "route": {
-                "answer": "Zostawione managerowi",
-                "added": "Dodane do",
-                "task": "Uruchomione jako szybkie zadanie",
-                "goal": "Nowy cel",
-                "passed": "Przekazane do",
-                "asked": "Czeka na Twoją odpowiedź",
-                "moved": "Przeniesione do",
-                "movedQuick": "Przeniesione do szybkich zadań",
-                "movedNewGoal": "Przeniesione do nowego celu",
-                "answerIt": "Odpowiedz",
-                "openTask": "Otwórz zadanie",
-                "move": "Przenieś",
-                "moveTo": "Przenieś do",
-                "toQuick": "Szybkie zadania, bez celu",
-                "toNewGoal": "Nowy cel"
-            },
             "chat": {
                 "checkNow": "Sprawdź teraz",
-                "details": "Szczegóły",
-                "waiting": "Czeka na Ciebie: {cards, plural, one {# zatwierdzenie} few {# zatwierdzenia} many {# zatwierdzeń} other {# zatwierdzenia}}, {questions, plural, one {# pytanie} few {# pytania} many {# pytań} other {# pytania}}",
-                "jump": "Przejdź do pierwszego",
                 "earlier": "Wczytaj starsze wiadomości",
-                "emptyTitle": "W {name} jeszcze nic nie ma",
-                "empty": "Powiedz, czego potrzebujesz: OLIMP wyśle każdą prośbę do jej celu, szybkiego zadania albo nowego celu, a na resztę odpowie manager.",
                 "queued": "W kolejce",
                 "tools": "{count, plural, one {Wykonał # polecenie} few {Wykonał # polecenia} many {Wykonał # poleceń} other {Wykonał # polecenia}}",
                 "showError": "Pokaż błąd",
                 "hideError": "Ukryj błąd",
-                "message": "Wiadomość",
-                "placeholder": "Powiedz coś przestrzeni {name}",
                 "busy": "Manager odpowiada; Twoja wiadomość poczeka na następną turę",
                 "stop": "Zatrzymaj",
                 "toEnd": "Przejdź do najnowszych",
                 "important": "Ważne"
             },
-            "goalChat": {
-                "emptyTitle": "O celu {title} jeszcze nic nie ma",
-                "empty": "Napisz, czego ten cel potrzebuje; manager odpowie tutaj, z kartami i pytaniami, o których decydujesz tylko Ty.",
-                "placeholder": "Napisz do celu"
-            },
-            "aside": {
-                "waiting": "Czeka na Ciebie",
-                "nothingWaits": "Nic na Ciebie nie czeka.",
-                "workspaceChat": "Czat przestrzeni",
-                "changes": "Od ostatniej wizyty",
-                "since": "Od ostatniej wizyty, {when}",
-                "firstVisit": "Twoja pierwsza wizyta: to, co zmieni się od teraz, pokaże się tu następnym razem.",
-                "noChanges": "Od tego czasu nic się nie zmieniło.",
-                "goals": "Cele",
-                "quickTasks": "Szybkie zadania",
-                "noQuickTasks": "Brak zadań bez celu.",
-                "settings": "Ustawienia",
-                "edit": "Edytuj",
-                "lastCheck": "Ostatnie sprawdzenie",
-                "model": "Model",
-                "noProjects": "Nie ma jeszcze projektów",
-                "purpose": "Co ma osiągnąć",
-                "tasks": "Zadania",
-                "noTasks": "Pod tym celem nie ma jeszcze zadań.",
-                "moveTask": "Przenieś {task}"
-            },
-            "change": {
-                "newGoal": "Nowy cel",
-                "state": {
-                    "open": "Otwarty ponownie",
-                    "paused": "Wstrzymany",
-                    "done": "Osiągnięty",
-                    "closed": "Zamknięty"
-                },
-                "task": {
-                    "queued": "W kolejce",
-                    "running": "W toku",
-                    "done": "Zakończone",
-                    "failed": "Nie udało się",
-                    "cancelled": "Anulowane"
-                }
-            },
             "memory": {
-                "title": "Pamięć",
                 "add": "Dodaj",
-                "empty": "Nic jeszcze nie zapamiętano. Manager czyta te wpisy w każdej turze tego celu.",
                 "key": "Klucz",
                 "keyPlaceholder": "Na przykład dzien-wydania",
                 "text": "O czym pamiętać",
@@ -3144,71 +3032,12 @@
                 "edit": "Zmień {key}",
                 "remove": "Usuń {key}"
             },
-            "automations": {
-                "title": "Automatyzacje",
-                "empty": "Żadna automatyzacja nie służy temu celowi.",
-                "on": "Włączona",
-                "off": "Wyłączona",
-                "pausedWithGoal": "Wyłączona z celem"
-            },
-            "finished": {
-                "nav": "Zakończone cele",
-                "title": "Zakończone cele",
-                "description": "Cele przestrzeni {name}, które są osiągnięte. Ich czaty zostają do wglądu; otwórz cel ponownie, żeby kontynuować.",
-                "count": "{count, plural, one {# zakończony cel} few {# zakończone cele} many {# zakończonych celów} other {# zakończonego celu}}",
-                "search": "Szukaj celów…",
-                "actions": "Akcje celu {title}",
-                "emptyTitle": "Brak zakończonych celów",
-                "empty": "Tu pojawią się cele oznaczone jako osiągnięte.",
-                "columns": {
-                    "goal": "Cel",
-                    "state": "Stan",
-                    "finished": "Zakończony",
-                    "tasks": "Zadania"
-                }
-            },
-            "say": {
-                "title": "Powiedz coś",
-                "description": "OLIMP od razu wysyła każdą prośbę tam, gdzie należy: do celu, o który wyraźnie chodzi, do szybkiego zadania albo do nowego celu. Resztę dostaje manager przestrzeni.",
-                "to": "Przestrzeń",
-                "project": "Projekt",
-                "pickProject": "Wybierz projekt",
-                "firstHint": "Nie masz jeszcze przestrzeni: OLIMP założy ją dla wybranego projektu, z dostępem do zapisu.",
-                "message": "Czego potrzebujesz?",
-                "placeholder": "Czego potrzebujesz?",
-                "hint": "Kilka próśb w jednej wiadomości trafia każda w swoje miejsce. Zadanie, które OLIMP uruchomi, możesz przenieść do innego celu.",
-                "created": "OLIMP założył dla niej przestrzeń {name}.",
-                "left": "Na resztę odpowie manager przestrzeni {name} w czacie przestrzeni.",
-                "held": "Przestrzeń {name} jest wstrzymana: jej manager przeczyta to po wznowieniu.",
-                "again": "Powiedz coś jeszcze",
-                "open": "Otwórz {name}"
-            },
-            "all": {
-                "hint": "Manager nigdy sam nie scala, nie włącza automatyzacji ani nie kończy celu: proponuje, a ty decydujesz w czacie.",
-                "search": "Szukaj przestrzeni…",
-                "actions": "Akcje przestrzeni {name}",
-                "columns": {
-                    "space": "Przestrzeń",
-                    "projects": "Projekty",
-                    "goals": "Otwarte cele",
-                    "waiting": "Czeka",
-                    "model": "Model"
-                }
-            },
-            "newPage": {
-                "title": "Nowa przestrzeń",
-                "description": "Przestrzeń pilnuje wybranych projektów: jej manager pracuje nad celami, które biorą się z tego, co w niej powiesz.",
-                "sayHint": "Najszybszy start: powiedz, czego potrzebujesz, a OLIMP założy przestrzeń dla projektu.",
-                "namePlaceholder": "Na przykład Sklep",
-                "create": "Utwórz"
-            },
             "form": {
                 "look": "Postać",
-                "lookHint": "Twarz managera w pasku bocznym i w każdym czacie przestrzeni.",
+                "lookHint": "Twarz managera w pasku bocznym i w jego czacie.",
                 "name": "Nazwa",
-                "instructions": "Instrukcje",
                 "instructionsPlaceholder": "Jak manager ma pracować: o czym meldować, czego nie ruszać",
-                "instructionsHint": "Trafiają do managera na początku każdej sesji, w każdym celu przestrzeni.",
+                "instructionsHint": "Trafiają do managera na początku każdej sesji.",
                 "projects": "Projekty",
                 "projectsHint": "Z dostępem do zapisu manager może zlecać i kontynuować zadania; tylko odczyt pozwala patrzeć i proponować.",
                 "accessOf": "Dostęp do {repo}",
@@ -3221,39 +3050,38 @@
                 "projectsBranchHint": "Z dostępem do zapisu manager może uruchamiać i kontynuować zadania; tylko do odczytu pozwala mu patrzeć i proponować. Gałąź to baza projektu: od niej startują nowe zadania i do niej idą ich pull requesty."
             },
             "settings": {
-                "nav": "Ustawienia przestrzeni",
-                "title": "Ustawienia przestrzeni {name}",
+                "title": "Ustawienia managera {name}",
                 "description": "Nazwa i postać, projekty, ile robi sama, powiadomienia, scalenia, workflowy, agent z zapasowymi i wspólna pamięć.",
                 "saved": "Zapisano",
                 "openChat": "Otwórz czat",
-                "delete": "Usuń przestrzeń",
-                "deleteHint": "Razem z nią znikają jej cele, czaty, karty i pytania; zadania i automatyzacje zostają.",
-                "deleteQuestion": "Usunąć {name} razem z celami i czatami?",
+                "delete": "Usuń managera",
+                "deleteHint": "Razem z nim znikają jego czat, pamięć, karty i pytania; zadania i automatyzacje zostają.",
+                "deleteQuestion": "Usunąć {name} razem z czatem?",
                 "identity": "Nazwa i cel",
-                "identityHint": "Jak przestrzeń się przedstawia i do czego zmierzają jej cele.",
+                "identityHint": "Jak manager się przedstawia i do czego zmierza.",
                 "purpose": "Cel i instrukcje",
                 "projects": "Projekty z dostępem",
-                "projectsHint": "Każdy cel przestrzeni pracuje w tych projektach.",
+                "projectsHint": "Manager pilnuje tych projektów i w nich zaczyna swoje zadania.",
                 "autonomy": "Ile robi sam",
                 "autonomyHint": "Co manager może zrobić bez pytania Cię o zgodę.",
                 "autonomyOptions": {
                     "ask": "Pytaj, zanim zaczniesz pracę",
                     "askHint": "Planuje i proponuje; zadania zaczyna i kontynuuje dopiero po twojej zgodzie.",
                     "routine": "Rutynę rób sam, pytaj przed dużymi zmianami",
-                    "routineHint": "Sam zaczyna i prowadzi rutynową pracę; pyta przed znaczącymi zmianami albo pracą poza celem.",
+                    "routineHint": "Sam zaczyna i prowadzi rutynową pracę; pyta przed znaczącymi zmianami albo pracą poza swoimi instrukcjami.",
                     "all": "Rób wszystko w ramach zasad",
-                    "allHint": "Sam prowadzi swoje cele, na ile pozwala dostęp do projektów i zatwierdzenia, i przenosi zadania między celami."
+                    "allHint": "Pracuje sam, na ile pozwala dostęp do projektów i zatwierdzenia."
                 },
-                "locked": "Nigdy nie scalaj, nie włączaj rutyny ani nie kończ celu beze mnie.",
+                "locked": "Nigdy nie scalaj ani nie włączaj rutyny beze mnie.",
                 "notify": "Powiadomienia",
                 "notifyHint": "O czym ta przeglądarka Ci powie, gdy OLIMP jest w tle.",
                 "notifyOptions": {
                     "decisions": "Tylko decyzje",
                     "decisionsHint": "Karty, pytania i odpowiedzi, które manager oznaczy jako ważne.",
                     "everything": "Wszystko",
-                    "everythingHint": "Decyzje i każda nowa odpowiedź managera w czacie przestrzeni.",
+                    "everythingHint": "Decyzje i każda nowa odpowiedź managera w jego czacie.",
                     "off": "Wyłączone",
-                    "offHint": "Nic z tej przestrzeni; pasek boczny dalej oznacza, co czeka."
+                    "offHint": "Nic od tego managera; pasek boczny dalej oznacza, co czeka."
                 },
                 "notifyBrowserOff": "Powiadomienia są wyłączone w tej przeglądarce.",
                 "notifyTurnOn": "Włącz je",
@@ -3263,164 +3091,32 @@
                     "off": "Nie proponuj",
                     "offHint": "Pull request tylko pokazuje się jako gotowy; scalasz go sam.",
                     "card": "Najpierw zapytaj",
-                    "cardHint": "Cel pyta kartą w swoim czacie, zanim gotowy pull request zostanie scalony.",
+                    "cardHint": "Manager pyta kartą w swoim czacie, zanim gotowy pull request zostanie scalony.",
                     "auto": "Scalaj automatycznie",
                     "autoHint": "Gotowy pull request, który zaproponuje, zostaje od razu scalony w twoim imieniu."
                 },
-                "mergesAdminOnly": "Scalanie od razu jest tylko dla przestrzeni administratora.",
+                "mergesAdminOnly": "Scalanie od razu jest tylko dla managera administratora.",
                 "agent": "Agent i konta",
                 "agentHint": "Na czym działa manager i kto go zastępuje, gdy skończą mu się limity.",
                 "memory": "Wspólna pamięć",
-                "memoryHint": "Fakty, o których pamięta każdy cel przestrzeni. Cele mają też własne.",
+                "memoryHint": "Fakty, o których manager pamięta w każdej sesji.",
                 "memoryEmpty": "Nic jeszcze nie ma we wspólnej pamięci.",
                 "workflows": "Workflowy",
-                "workflowsHint": "Workflowy projektów przestrzeni, które mogą uruchamiać jej zadania i rutyny.",
+                "workflowsHint": "Workflowy projektów managera, które mogą uruchamiać jego zadania.",
                 "workflowsEmpty": "W tych projektach nie ma jeszcze workflowów.",
                 "newWorkflow": "Nowy workflow",
-                "lifecycle": "Wstrzymaj lub usuń",
-                "lifecycleHint": "Wstrzymana przestrzeń nie odpowiada; wznowienie ją budzi.",
+                "lifecycle": "Dezaktywuj lub usuń",
+                "lifecycleHint": "Nieaktywny manager nie sprawdza projektów i nie woła modelu; ponowna aktywacja go budzi.",
                 "followUp": "Reaguj na swoje zadania",
                 "followUpHint": "Odpowiada sam, gdy zadanie, które zaczął albo śledzi, się zakończy.",
                 "cancelAny": "Anuluj dowolne zadanie",
                 "cancelAnyHint": "Pozwól mu anulować zadania, których nie zaczął, w projektach z prawem zapisu."
             },
-            "goalSettings": {
-                "nav": "Ustawienia celu",
-                "pageTitle": "Ustawienia celu {title}",
-                "description": "Czym jest cel, ile manager robi w nim sam, scalenia i powiadomienia, pamięć i stan.",
-                "general": "Cel",
-                "generalHint": "Nowy tytuł albo cel zaczyna czat celu w nowej sesji.",
-                "title": "Tytuł",
-                "purpose": "Co ma osiągnąć",
-                "purposePlaceholder": "Notatki albo zakres tego celu…",
-                "delete": "Usuń cel",
-                "deleteHint": "Razem z nim znikają jego czat, karty, pytania i pamięć; zadania zostają w przestrzeni, bez celu.",
-                "deleteQuestion": "Usunąć {title} razem z czatem?",
-                "kind": "Rodzaj",
-                "autonomy": "Robi sam",
-                "autonomyHint": "Ile manager robi w tym celu bez pytania cię.",
-                "merges": "Scalenia",
-                "mergesHint": "Najpierw zapytaj: cel pyta w czacie, zanim gotowy pull request zostanie scalony. Automatycznie: scala w twoim imieniu. Wyłączone: pull request tylko pokazuje się jako gotowy.",
-                "notify": "Powiadamiaj mnie",
-                "notifyHint": "O czym ta przeglądarka powiadamia cię z tego celu.",
-                "follow": "Jak {name} ({choice})",
-                "memory": "Pamięć",
-                "memoryHint": "Zasady tego celu: manager czyta je na początku każdej tury.",
-                "status": "Stan",
-                "workspace": "Ustawienia przestrzeni {name}"
-            },
-            "setup": {
-                "steps": "Kroki konfiguracji",
-                "step": {
-                    "agent": "Agent",
-                    "projects": "Projekty",
-                    "space": "Przestrzeń"
-                },
-                "title": {
-                    "agent": "Agent, który opiekuje się przestrzenią",
-                    "projects": "Projekty, którymi się opiekuje",
-                    "space": "Przestrzeń i jej pierwszy cel",
-                    "done": "Przestrzeń jest gotowa"
-                },
-                "login": {
-                    "yes": "Zalogowany Twoim kontem.",
-                    "no": "Jeszcze niezalogowany: połącz go, inaczej tury przestrzeni się nie udadzą.",
-                    "unknown": "OLIMP nie potrafi sprawdzić, czy logowanie działa.",
-                    "missing": "Jego narzędzie wiersza poleceń nie jest zainstalowane na tej maszynie."
-                },
-                "loginBadge": {
-                    "yes": "Zalogowany",
-                    "no": "Niezalogowany",
-                    "unknown": "Nieznany",
-                    "missing": "Niezainstalowany"
-                },
-                "agentHint": "Manager działa tylko przez narzędzia OLIMP-a: uruchamia zadania, proponuje scalenia i pyta Ciebie. Jego zadania działają na agencie każdego projektu.",
-                "next": "Dalej",
-                "back": "Wstecz",
-                "pickProject": "Wybierz co najmniej jeden projekt.",
-                "nameFrom": {
-                    "repository": "Propozycja z nazwy repozytorium.",
-                    "owner": "Propozycja z nazwy właściciela repozytoriów.",
-                    "ownerOfMost": "Propozycja z nazwy właściciela większości z nich.",
-                    "first": "Propozycja z pierwszego repozytorium."
-                },
-                "goal": "Pierwszy cel",
-                "goalPlaceholder": "Na przykład: wdrożyć nowy koszyk, przejrzany i scalony",
-                "goalHint": "Opcjonalnie. Zostanie pierwszym celem, a to, co napiszesz, jego pierwszą wiadomością, więc manager od razu zacznie nad nim pracę.",
-                "ready": "Przestrzeń {name} jest gotowa. Powiedz w niej, czego potrzebujesz, a z tego powstaną jej cele.",
-                "readyGoal": "Przestrzeń {name} jest gotowa, a jej pierwszy cel ma własny czat, w którym manager zaczyna pracę.",
-                "openGoal": "Otwórz cel",
-                "openSpace": "Otwórz przestrzeń"
-            },
-            "firstRun": {
-                "title": "Jeszcze nic tu nie ma",
-                "say": "Powiedz, co ma być zrobione w {repo}: OLIMP założy dla tego przestrzeń, a jej manager zajmie się resztą.",
-                "noRepo": "Najpierw dodaj projekt: przestrzeń opiekuje się repozytoriami, które jej dasz.",
-                "addRepo": "Dodaj projekt",
-                "steps": "Skonfiguruj przestrzeń krok po kroku"
-            },
-            "phone": {
-                "tabs": "Widoki przestrzeni",
-                "spaces": "Przestrzenie",
-                "goals": "{count, plural, =0 {Brak celów} one {# cel} few {# cele} many {# celów} other {# celu}}"
-            },
-            "forYou": {
-                "nav": "Dla Ciebie",
-                "title": "Dla Ciebie",
-                "description": "Co czeka na Ciebie we wszystkich przestrzeniach: karty do decyzji, pytania do odpowiedzi, rutyny, które się nie udały, i czaty z nowościami.",
-                "count": "{count, plural, one {# rzecz czeka na Ciebie w przestrzeniach} few {# rzeczy czekają na Ciebie w przestrzeniach} many {# rzeczy czeka na Ciebie w przestrzeniach} other {# rzeczy czeka na Ciebie w przestrzeniach}}",
-                "decide": "Do decyzji",
-                "failing": "Rutyny, które się nie udały",
-                "unread": "Nowe w czatach",
-                "notice": "W tym czacie coś się zmieniło.",
-                "calm": "Nic na Ciebie nie czeka",
-                "calmHint": "Tu pojawią się karty, pytania i nieudane rutyny ze wszystkich przestrzeni."
-            },
-            "routines": {
-                "nav": "Rutyny",
-                "open": "Otwórz",
-                "asideHint": "Automatyzacje projektów tej przestrzeni, według celów, którym służą.",
-                "count": "{count, plural, =0 {Brak rutyn} one {# rutyna} few {# rutyny} many {# rutyn} other {# rutyny}}",
-                "title": "Rutyny",
-                "description": "Automatyzacje projektów przestrzeni {name}, według celów, którym służą: jak poszło ostatnie uruchomienie i ile kosztował tydzień.",
-                "toggle": "Włącz albo wyłącz {name}",
-                "next": "Następne {when}",
-                "resting": "Jej cel odpoczywa: wznowienie celu włączy ją z powrotem.",
-                "state": {
-                    "off": "Wyłączona",
-                    "never": "Jeszcze nie działała",
-                    "running": "W toku",
-                    "done": "Udana",
-                    "failed": "Nieudana",
-                    "cancelled": "Anulowana"
-                },
-                "week": "{runs, plural, =0 {Bez uruchomień w tym tygodniu} one {# uruchomienie w tym tygodniu} few {# uruchomienia w tym tygodniu} many {# uruchomień w tym tygodniu} other {# uruchomienia w tym tygodniu}} · {cost}",
-                "weekCost": "Uruchomienia i koszt z ostatnich 7 dni",
-                "runNow": "Uruchom teraz",
-                "goalOf": "Cel rutyny {name}",
-                "noGoal": "Bez celu",
-                "add": "Dodaj do celu",
-                "none": "Bez celu",
-                "noneHint": "Rutyna dodana do celu wstrzymuje się i wznawia razem z nim.",
-                "summary": "{failing, plural, =0 {Żadna rutyna nie zawodzi.} one {# rutyna zawodzi.} few {# rutyny zawodzą.} many {# rutyn zawodzi.} other {# rutyny zawodzi.}} Ostatnie 7 dni: {runs, plural, one {# uruchomienie} few {# uruchomienia} many {# uruchomień} other {# uruchomienia}}, {failed, plural, one {# nieudane} few {# nieudane} many {# nieudanych} other {# nieudanego}}, {cost}.",
-                "empty": "Nie ma jeszcze rutyn",
-                "emptyHint": "Tu pojawią się automatyzacje projektów tej przestrzeni, według celów, którym służą.",
-                "newIn": "Nowa automatyzacja w {repo}"
-            },
-            "row": {
-                "paused": "Wstrzymana",
-                "working": "Pracuje…",
-                "empty": "Jeszcze bez wiadomości",
-                "notice": "OLIMP napisał w czacie",
-                "questions": "{count, plural, one {Czeka na twoją odpowiedź} few {Czeka na # odpowiedzi} many {Czeka na # odpowiedzi} other {Czeka na # odpowiedzi}}",
-                "cards": "{count, plural, one {# zatwierdzenie czeka} few {# zatwierdzenia czekają} many {# zatwierdzeń czeka} other {# zatwierdzenia czeka}}",
-                "menu": "Więcej dla {name}"
-            },
             "lifecycle": {
-                "pause": "Wstrzymaj przestrzeń",
-                "resume": "Wznów",
-                "pausedTitle": "Ta przestrzeń jest wstrzymana",
-                "activeTitle": "Ta przestrzeń działa",
+                "pause": "Dezaktywuj",
+                "resume": "Aktywuj ponownie",
+                "pausedTitle": "Ten manager jest nieaktywny",
+                "activeTitle": "Ten manager jest aktywny",
                 "restingHint": "Jej manager nie zaczyna niczego nowego i nie przyjmuje wiadomości; uruchomione zadania się kończą. Wznów ją, by znów z nim rozmawiać."
             },
             "agentChain": {
@@ -3458,12 +3154,196 @@
                 "plan": "Plan",
                 "asks": "Poproszę cię o",
                 "done": "Gotowe, gdy"
+            }
+        },
+        "manager": {
+            "new": "Nowy manager",
+            "firstRun": "Skonfiguruj pierwszego managera",
+            "list": "Managerowie",
+            "listCount": "Managerowie · {count}",
+            "none": "Nie ma jeszcze managerów",
+            "noMatch": "Żaden manager nie pasuje",
+            "search": "Szukaj managerów",
+            "needsYouFilter": "Czeka na Ciebie",
+            "needsYou": "{count, plural, one {# czeka na Ciebie} few {# czekają na Ciebie} many {# czeka na Ciebie} other {# czeka na Ciebie}}",
+            "inactiveCount": "Nieaktywni · {count}",
+            "workspace": "Przestrzeń robocza",
+            "allManagers": "Wszyscy managerowie",
+            "defaultName": "Manager",
+            "tabs": "Tryb Manager",
+            "more": "Więcej",
+            "attention": {
+                "waiting": "Czeka na Ciebie",
+                "unread": "Nieprzeczytane"
             },
-            "goalKind": {
-                "once": "Jednorazowy",
-                "ongoing": "Stały"
+            "character": "Postać",
+            "characterHint": "Wybierz wygląd. To, co manager robi, określają Twoje instrukcje.",
+            "prompt": "Czym ma się zająć ten manager?",
+            "create": "Utwórz",
+            "account": "Konto",
+            "accountHint": "Konto, na którym loguje się jego agent",
+            "presets": {
+                "watch": {
+                    "label": "Pilnuj moich repozytoriów",
+                    "name": "Strażnik repozytoriów",
+                    "prompt": "Pilnuj moich repozytoriów i mów mi, gdy coś wymaga mojej uwagi: zadania, które się nie udały, praca, która stanęła, pull requesty gotowe do scalenia."
+                },
+                "prs": {
+                    "label": "Pchaj PR-y do przodu",
+                    "name": "Manager PR-ów",
+                    "prompt": "Pilnuj otwartych pull requestów. Mów mi, które są gotowe do scalenia, w których nie przechodzą testy, a które czekają na review."
+                },
+                "tasks": {
+                    "label": "Prowadź duże zadania",
+                    "name": "Manager zadań",
+                    "prompt": "Pomagaj mi prowadzić duże zadania: uruchamiaj je, śledź je i odzywaj się tutaj, gdy potrzebna jest moja decyzja."
+                }
             },
-            "spaceActions": "Akcje przestrzeni"
+            "scope": {
+                "label": "Projekty, których pilnuje",
+                "all": "Wszystkie projekty · {access}",
+                "some": "{count, plural, =0 {Bez projektów} one {# projekt} few {# projekty} many {# projektów} other {# projektu}} · {access}",
+                "access": {
+                    "write": "Zapis",
+                    "read": "Tylko odczyt",
+                    "mixed": "Dostęp mieszany"
+                }
+            },
+            "row": {
+                "inactive": "Nieaktywny",
+                "paused": "Nieaktywny",
+                "working": "Pracuje…",
+                "empty": "Brak wiadomości",
+                "notice": "OLIMP napisał w czacie",
+                "questions": "{count, plural, one {Czeka na Twoją odpowiedź} few {Czeka na # odpowiedzi} many {Czeka na # odpowiedzi} other {Czeka na # odpowiedzi}}",
+                "cards": "{count, plural, one {# zatwierdzenie czeka} few {# zatwierdzenia czekają} many {# zatwierdzeń czeka} other {# zatwierdzenia czeka}}",
+                "menu": "Więcej dla {name}",
+                "open": "Otwórz czat"
+            },
+            "card": {
+                "working": "Pracuje",
+                "upToDate": "Na bieżąco"
+            },
+            "activity": {
+                "deactivate": "Dezaktywuj",
+                "reactivate": "Aktywuj ponownie"
+            },
+            "bulk": {
+                "menu": "Menu managerów",
+                "summary": "Aktywni: {active} · nieaktywni: {inactive}",
+                "deactivate": "Dezaktywuj wszystkich",
+                "reactivate": "Aktywuj wszystkich"
+            },
+            "delete": {
+                "menu": "Usuń…",
+                "title": "Usunąć {name}?",
+                "description": "Historia jego czatu zniknie na zawsze. Zadania, które uruchomił, zostają tam, gdzie są.",
+                "confirm": "Usuń"
+            },
+            "gear": {
+                "label": "Ustawienia managera",
+                "projects": "{count, plural, =0 {Bez projektów} one {# projekt} few {# projekty} many {# projektów} other {# projektu}}…",
+                "agent": "Agent managera…",
+                "notify": "Powiadamiaj o ważnych",
+                "followUp": "Reaguj na wyniki swoich zadań",
+                "cancelAny": "Anuluj dowolne zadanie",
+                "settings": "Ustawienia…",
+                "memory": "Pamięć…",
+                "memoryCount": "Pamięć ({count})…"
+            },
+            "memory": {
+                "title": "Pamięć: {name}",
+                "description": "To, o czym pamięta w każdej turze. Zapisuje tu sam; możesz dodawać, zmieniać i usuwać wpisy.",
+                "empty": "Na razie nic nie zapamiętał."
+            },
+            "chat": {
+                "message": "Wiadomość do: {name}",
+                "placeholder": "Napisz do: {name}",
+                "inactivePlaceholder": "{name} jest nieaktywny. Napisz mimo to: wysłanie go aktywuje",
+                "reactivateAndSend": "Aktywuj i wyślij",
+                "needsYou": "Czeka na Ciebie",
+                "approvals": "{count, plural, one {# zatwierdzenie} few {# zatwierdzenia} many {# zatwierdzeń} other {# zatwierdzenia}}",
+                "questions": "{count, plural, one {# pytanie} few {# pytania} many {# pytań} other {# pytania}}",
+                "jump": "Przejdź do pierwszego",
+                "working": "Pracuje",
+                "watching": "Pilnuje: {names}",
+                "watchingCount": "Pilnuje {count} projektów",
+                "watchingNothing": "Jeszcze niczego nie pilnuje",
+                "inactiveLine": "Nieaktywny · bez sprawdzeń i wywołań modelu",
+                "inactiveBanner": "Bez sprawdzeń i wywołań modelu. Jego zadania dalej działają, a ich karty nadal trafiają tutaj.",
+                "reactivateToCheck": "Aktywuj, żeby sprawdzić",
+                "emptyTitle": "Porozmawiaj z: {name}",
+                "empty": "{name} czeka na wiadomość. Zapytaj, co wymaga Twojej uwagi, albo poproś o rozpoczęcie pracy.",
+                "gone": "Ten manager już nie istnieje",
+                "goneHint": "Został usunięty albo link jest błędny.",
+                "backToManagers": "Wróć do managerów",
+                "elsewhere": "{count, plural, other {Jeszcze # w Teraz}}"
+            },
+            "watching": {
+                "title": "Pilnuje",
+                "toggle": "Panel pilnowanych",
+                "sheet": "{count, plural, =0 {Zadania i pilnowane} one {Zadania i pilnowane, # zadanie w toku} few {Zadania i pilnowane, # zadania w toku} many {Zadania i pilnowane, # zadań w toku} other {Zadania i pilnowane, # zadania w toku}}",
+                "tasks": "Zadania, które uruchomił",
+                "noTasks": "Na razie brak zadań",
+                "edit": "Zmień",
+                "noProjects": "Brak podłączonych projektów",
+                "lastCheck": "Ostatnie sprawdzenie",
+                "ran": "Kiedy",
+                "result": "Wynik",
+                "never": "Jeszcze nie"
+            },
+            "approvals": {
+                "nav": "Zatwierdzenia",
+                "title": "Zatwierdzenia",
+                "count": "{count, plural, one {# czekające zatwierdzenie} few {# czekające zatwierdzenia} many {# czekających zatwierdzeń} other {# czekającego zatwierdzenia}}",
+                "summary": "{count, plural, =0 {Nic nie czeka na zatwierdzenie} one {# zatwierdzenie czeka u wszystkich managerów} few {# zatwierdzenia czekają u wszystkich managerów} many {# zatwierdzeń czeka u wszystkich managerów} other {# zatwierdzenia czeka u wszystkich managerów}}",
+                "loading": "Wczytuję zatwierdzenia…",
+                "empty": "Nic nie czeka na zatwierdzenie",
+                "emptyHint": "Tutaj trafiają prośby o zatwierdzenie od wszystkich Twoich managerów. Ich pytania czekają w Teraz i w każdym czacie.",
+                "openChat": "Otwórz czat",
+                "openChatWith": "Otwórz czat: {name}",
+                "inactiveLine": "Manager · nieaktywny",
+                "inactiveFlag": "Manager nieaktywny: pozna Twoją decyzję po ponownej aktywacji"
+            },
+            "now": {
+                "nav": "Teraz",
+                "title": "Teraz",
+                "all": "Wszyscy managerowie",
+                "filtered": "Pokazuję: {name}. Jego pytania, zatwierdzenia i wiadomości oraz zadania, które uruchomił lub śledzi.",
+                "showAll": "Pokaż wszystkich managerów",
+                "needsYou": "Czeka na Ciebie",
+                "calm": "Nic od Twoich managerów na Ciebie nie czeka.",
+                "calmOne": "Nic od: {name} nie czeka na Ciebie.",
+                "failing": "Rutyna {name} się nie udała",
+                "unread": "Nieprzeczytane",
+                "running": "Zadania managerów w toku",
+                "runningOne": "Jego zadania w toku",
+                "nothingRunning": "Nic nie działa."
+            },
+            "settings": {
+                "nav": "Ustawienia managerów",
+                "title": "Ustawienia managerów",
+                "description": "Wszyscy managerowie naraz: wyłącz albo włącz każdego z nich i otwórz jego własne ustawienia.",
+                "listHint": "Nieaktywny manager nie sprawdza projektów i nie woła modelu. Jego zadania dalej działają, a jego karty nadal na Ciebie czekają.",
+                "line": "{projects, plural, =0 {Bez projektów} one {# projekt} few {# projekty} many {# projektów} other {# projektu}} · {merges} · {notify}",
+                "active": "{name} jest aktywny",
+                "noneHint": "Utwórz managera, a pojawi się tutaj.",
+                "merges": {
+                    "off": "Scalanie wyłączone",
+                    "card": "Scalanie po zatwierdzeniu",
+                    "auto": "Scalanie automatyczne"
+                },
+                "notify": {
+                    "decisions": "Powiadamia o decyzjach",
+                    "everything": "Powiadamia o wszystkim",
+                    "off": "Powiadomienia wyłączone"
+                },
+                "notifications": "Powiadomienia",
+                "notificationsHint": "Manager powiadamia o tym, o co prosi jego ustawienie: o decyzjach, o wszystkim albo o niczym, a zawsze o tym, co oznaczy jako ważne.",
+                "browserOn": "Powiadomienia przeglądarki są włączone w tej przeglądarce.",
+                "browserOff": "Powiadomienia przeglądarki są wyłączone w tej przeglądarce.",
+                "browserLink": "Ustawienia powiadomień"
+            }
         }
     }
 }

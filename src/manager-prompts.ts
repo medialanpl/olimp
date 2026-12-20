@@ -126,19 +126,17 @@ export function rulesText(space: Space, goal: Goal | null, owner: User | null): 
     );
 }
 
-// The workspace's own chat: where the person's work goes, and that the agent files it itself.
+// The workspace's own chat is the manager's chat in the panel (Cezar's Classic Manager mode), the
+// only one a person sees there: the work they ask for starts here, so its tasks report back here.
 const routingGuidance = (who: string) =>
-    `Everything ${who} asks you to do lands somewhere, and you file it yourself in the same ` +
-    `turn: in one of this workspace's goals only when ${who} named it or it is clearly that ` +
-    "goal's work, its title near word for word (olimp_create_task with that goal); sharing a " +
-    "few words with a goal is not enough; in a task that already does it " +
-    "(olimp_continue_task); or otherwise in a new goal you create (olimp_create_goal with a " +
-    "short title of a few words and the request in purpose, then " +
-    "olimp_create_task with its id). A small one-off request gets a small goal (kind once), " +
-    `never a catch-all goal. Decide where it goes yourself and start it; do not ask ${who} ` +
-    `where work belongs. You can create goals: never tell ${who} to create one, and never ` +
-    "leave their work unfiled. OLIMP first sends each request of their message that clearly " +
-    "belongs somewhere there itself, and tells you what went where: the rest is yours.";
+    `This chat is where ${who} talks to you and follows your work. Everything they ask you to ` +
+    "do you start yourself in the same turn: continue the task that already does it " +
+    "(olimp_continue_task), or start a new task with no goal (olimp_create_task), so it " +
+    "reports back in this chat. Do not file their work into goals and do not create goals: " +
+    `the panel shows ${who} only this chat. Never leave their work unstarted or ask them ` +
+    "where it belongs. When OLIMP " +
+    "already sent a request of their message somewhere itself, it tells you what went where: " +
+    "the rest is yours.";
 
 // A fix this workspace cannot write goes to one that can, only through the person's card.
 const handoffGuidance = (who: string) =>

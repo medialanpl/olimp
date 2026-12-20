@@ -43,9 +43,8 @@ import {
     type CardKindKey,
     cardAnchor,
     cardKindKey,
-    goalPath,
+    managerPath,
     questionAnchor,
-    spacePath,
     toolCall,
 } from "@/lib/spaces";
 import type {
@@ -68,15 +67,8 @@ function GoalName({ id }: { id: string | null }) {
     const goal = useContext(SpaceGoals).find((g) => g.id === id);
     if (!id) return <span>{t("spaces.noGoal")}</span>;
     if (!goal) return <span className="font-mono text-xs">{id}</span>;
-    return (
-        <Link
-            to={goalPath(goal.space, goal.id)}
-            title={goal.title}
-            className="line-clamp-2 font-medium wrap-anywhere hover:underline"
-        >
-            {goal.title}
-        </Link>
-    );
+    // The panel shows no goal pages: a goal is named, not linked.
+    return <span className="font-medium wrap-anywhere">{goal.title}</span>;
 }
 
 const CARD_BADGE: Record<
@@ -109,7 +101,7 @@ function SpaceName({ id }: { id: string | null }) {
     if (!id) return null;
     if (!space) return <span className="font-mono text-xs">{id}</span>;
     return (
-        <Link to={spacePath(space.id)} className="font-medium wrap-anywhere hover:underline">
+        <Link to={managerPath(space.id)} className="font-medium wrap-anywhere hover:underline">
             {space.name}
         </Link>
     );

@@ -13,6 +13,13 @@ import { CostsPage } from "@/pages/costs";
 import { DashboardPage } from "@/pages/dashboard";
 import { GitPage } from "@/pages/git";
 import { LoginPage } from "@/pages/login";
+import { ManagerApprovalsPage } from "@/pages/manager/approvals";
+import { ManagerIndexPage } from "@/pages/manager/index";
+import { SpacesRedirect } from "@/pages/manager/legacy";
+import { ManagerOwnSettingsPage } from "@/pages/manager/manager-settings";
+import { NewManagerPage } from "@/pages/manager/new";
+import { ManagerNowPage } from "@/pages/manager/now";
+import { ManagerSettingsPage } from "@/pages/manager/settings";
 import { ProjectMemoryPage } from "@/pages/memory";
 import { NewTaskPage } from "@/pages/new-task";
 import { NotFoundPage } from "@/pages/not-found";
@@ -21,14 +28,6 @@ import { ForgotPasswordPage, SetPasswordPage } from "@/pages/password";
 import { RepoSettingsPage } from "@/pages/repo";
 import { SettingsPage } from "@/pages/settings";
 import { ProjectSkillsPage } from "@/pages/skills";
-import { FinishedGoalsPage } from "@/pages/spaces/finished";
-import { ForYouPage } from "@/pages/spaces/for-you";
-import { GoalSettingsPage } from "@/pages/spaces/goal-settings";
-import { SpacesPage } from "@/pages/spaces/index";
-import { LegacyManagerRedirect } from "@/pages/spaces/legacy";
-import { NewSpacePage } from "@/pages/spaces/new";
-import { RoutinesPage } from "@/pages/spaces/routines";
-import { SpaceSettingsPage } from "@/pages/spaces/space-settings";
 import { TasksPage } from "@/pages/tasks";
 import { WorkflowPage } from "@/pages/workflow";
 import { WorkflowsPage } from "@/pages/workflows";
@@ -36,11 +35,10 @@ import { WorkflowsPage } from "@/pages/workflows";
 // Its own chunk: the Markdown renderer it needs would double the panel's first load.
 const TaskPage = lazy(() => import("@/pages/task").then((m) => ({ default: m.TaskPage })));
 const ComparePage = lazy(() => import("@/pages/compare").then((m) => ({ default: m.ComparePage })));
-// The chats render Markdown too, as the task page does.
-const SpacePage = lazy(() =>
-    import("@/pages/spaces/space").then((m) => ({ default: m.SpacePage })),
+// A manager's chat renders Markdown too, as the task page does.
+const ManagerChatPage = lazy(() =>
+    import("@/pages/manager/chat").then((m) => ({ default: m.ManagerChatPage })),
 );
-const GoalPage = lazy(() => import("@/pages/spaces/goal").then((m) => ({ default: m.GoalPage })));
 
 export function App() {
     const t = useTranslations("web");
@@ -115,31 +113,23 @@ export function App() {
                     <Route path="project/:id/skills" element={<ProjectSkillsPage />} />
                     <Route path="project/:id/settings/:section" element={<RepoSettingsPage />} />
                     <Route path="settings/general/:section" element={<SettingsPage />} />
-                    <Route path="spaces" element={<SpacesPage />} />
-                    <Route path="spaces/new" element={<NewSpacePage />} />
-                    <Route path="spaces/for-you" element={<ForYouPage />} />
+                    {/* Manager mode, as Cezar's Classic view: a workspace is a manager. */}
+                    <Route path="manager" element={<ManagerIndexPage />} />
+                    <Route path="manager/new" element={<NewManagerPage />} />
+                    <Route path="manager/approvals" element={<ManagerApprovalsPage />} />
+                    <Route path="manager/now" element={<ManagerNowPage />} />
+                    <Route path="manager/settings" element={<ManagerSettingsPage />} />
                     <Route
-                        path="spaces/:id"
+                        path="manager/:id"
                         element={
                             <Suspense fallback={<SpaceChatSkeleton />}>
-                                <SpacePage />
+                                <ManagerChatPage />
                             </Suspense>
                         }
                     />
-                    <Route path="spaces/:id/settings" element={<SpaceSettingsPage />} />
-                    <Route path="spaces/:id/finished" element={<FinishedGoalsPage />} />
-                    <Route path="spaces/:id/routines" element={<RoutinesPage />} />
-                    <Route
-                        path="spaces/:id/goals/:goal"
-                        element={
-                            <Suspense fallback={<SpaceChatSkeleton />}>
-                                <GoalPage />
-                            </Suspense>
-                        }
-                    />
-                    <Route path="spaces/:id/goals/:goal/settings" element={<GoalSettingsPage />} />
-                    {/* The Manager mode before workspaces: its addresses lead to them. */}
-                    <Route path="manager/*" element={<LegacyManagerRedirect />} />
+                    <Route path="manager/:id/settings" element={<ManagerOwnSettingsPage />} />
+                    {/* The workspaces view before Manager mode: its addresses lead here. */}
+                    <Route path="spaces/*" element={<SpacesRedirect />} />
                     <Route path="costs" element={<CostsPage />} />
                     <Route path="docs/api" element={<ApiDocsPage />} />
                     <Route path="*" element={<NotFoundPage />} />
