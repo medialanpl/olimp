@@ -1,4 +1,10 @@
-import { ArrowDownIcon, MessageSquareIcon, SquareIcon } from "lucide-react";
+import {
+    ArrowDownIcon,
+    MessageSquareIcon,
+    PauseCircleIcon,
+    PlayIcon,
+    SquareIcon,
+} from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useTranslations } from "use-intl";
@@ -17,7 +23,7 @@ import {
 } from "@/components/spaces/cards";
 import { RouteLines } from "@/components/spaces/routes";
 import { UserTurn } from "@/components/task-chat";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -292,7 +298,8 @@ export function ChatView({
 }
 
 // The message box of a chat: the workspace's model and effort beside it, and Stop while a turn
-// of this chat runs. `closed` says why it takes no message (a goal that is not open).
+// of this chat runs. `closed` says why it takes no message (a goal that is not open); a paused or
+// closed workspace takes none either, and offers to resume it.
 export function ChatComposer({
     space,
     goal,
@@ -300,7 +307,7 @@ export function ChatComposer({
     placeholder,
     closed,
 }: {
-    space: Pick<SpaceView, "id" | "agent" | "model" | "effort">;
+    space: Pick<SpaceView, "id" | "agent" | "model" | "effort" | "state">;
     goal: string | null;
     turnHere: boolean;
     placeholder: string;
@@ -310,9 +317,34 @@ export function ChatComposer({
     const [body, setBody] = useState("");
     const { send, stop } = useChatActions(space.id, goal);
     const update = useUpdateSpace(space.id);
-    if (closed)
+    const resting = space.state !== "active" && (
+        <Alert variant="info">
+            <PauseCircleIcon />
+            <AlertTitle>{t(`spaces.lifecycle.${space.state}Title`)}</AlertTitle>
+            <AlertDescription className="space-y-2">
+                <p>{t("spaces.lifecycle.restingHint")}</p>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={update.isPending}
+                    onClick={() => update.mutate({ state: "active" })}
+                >
+                    {update.isPending ? <Spinner /> : <PlayIcon />}
+                    {t(
+                        space.state === "closed"
+                            ? "spaces.lifecycle.reopen"
+                            : "spaces.lifecycle.resume",
+                    )}
+                </Button>
+                <FormError error={update.error} />
+            </AlertDescription>
+        </Alert>
+    );
+    if (closed || resting)
         return (
-            <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-2 pb-4 md:px-6">{closed}</div>
+            <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-2 pb-4 md:px-6">
+                {resting || closed}
+            </div>
         );
     return (
         <div className="mx-auto w-full max-w-3xl shrink-0 space-y-2 px-4 pt-2 pb-4 md:px-6">

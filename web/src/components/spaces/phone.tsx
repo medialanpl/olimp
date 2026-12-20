@@ -11,6 +11,7 @@ import {
 import { type ReactNode, useSyncExternalStore } from "react";
 import { Link, useLocation } from "react-router";
 import { useTranslations } from "use-intl";
+import { CharacterAvatar } from "@/components/character-avatar";
 import { Loading } from "@/components/page";
 import { GoalStateIcon, SpaceStateText } from "@/components/spaces/labels";
 import { openSay } from "@/components/spaces/say";
@@ -18,13 +19,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { lastSpace, useRoutines, useSpaces, useWaiting } from "@/lib/space-queries";
 import {
     activeGoals,
-    byCreation,
     FOR_YOU,
     finishedGoals,
     finishedGoalsPath,
     forYouCount,
     goalPath,
+    isResting,
     isUnread,
+    orderSpaces,
     phoneTab,
     routinesPath,
     SPACES_HOME,
@@ -137,13 +139,16 @@ const ROW =
 function Row({
     to,
     icon,
+    face,
     title,
     line,
     strong,
     end,
 }: {
     to: string;
-    icon: ReactNode;
+    icon?: ReactNode;
+    // A workspace's manager in place of the icon's tile.
+    face?: ReactNode;
     title: ReactNode;
     line?: ReactNode;
     strong?: boolean;
@@ -152,9 +157,11 @@ function Row({
     return (
         <li>
             <Link to={to} className={ROW}>
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground [&_svg]:size-4">
-                    {icon}
-                </span>
+                {face ?? (
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground [&_svg]:size-4">
+                        {icon}
+                    </span>
+                )}
                 <span className="grid min-w-0 flex-1 gap-0.5">
                     <span className={cn("wrap-anywhere", strong ? "font-semibold" : "font-medium")}>
                         {title}
@@ -193,18 +200,25 @@ function UnreadDot() {
     );
 }
 
-// The workspaces on a phone: one row each, bold while it needs the person.
+// The sidebar's order, the closed ones last.
+function ordered(spaces: SpaceView[]): SpaceView[] {
+    const { open, closed } = orderSpaces(spaces);
+    return [...open, ...closed];
+}
+
+// The workspaces on a phone: one row each with its manager's face, bold while it needs the
+// person.
 export function PhoneSpaceList({ spaces }: { spaces: SpaceView[] }) {
     const t = useTranslations("web");
     return (
         <ul>
-            {byCreation(spaces).map((space) => {
+            {ordered(spaces).map((space) => {
                 const waiting = waitingOf(space);
                 return (
                     <Row
                         key={space.id}
                         to={spacePath(space.id)}
-                        icon={<BoxesIcon />}
+                        face={<CharacterAvatar id={space.character} resting={isResting(space)} />}
                         title={space.name}
                         strong={waiting > 0 || isUnread(space)}
                         line={

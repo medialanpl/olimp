@@ -1151,13 +1151,15 @@ is published as `event: now` with the project, and the page reads itself again.
 A manager is a long-lived agent of your account that you talk with and that looks after projects
 you give it. Its home is a **workspace** (`space` in the API): a name, the projects it works on, each
 with `write` access (it may start and continue tasks there) or `read` (it only looks, proposes and
-asks), its agent, model and effort level, standing `instructions`, and a `cadence`. Every
+asks), its agent, model and effort level, standing `instructions`, a `cadence`, and the
+`character` that is its face in the panel's sidebar and chats. Every
 `cadence` minutes (15 by default, 5 to 1440) it looks at the workspace's projects; in between it
 answers what you write. It starts and follows tasks and proposes merges and turning automations
-on, but nothing is merged and no automation starts until you approve the card in its chat.
+on; how much it does alone, whether it proposes merges at all and what runs it are the
+workspace's settings (see below). No automation starts until you approve the card in its chat.
 
 Inside a workspace live its **goals**, what it works towards: a `title`, a `purpose`, the goal's own
-`instructions` and `character`, and a state, `open`, `paused`, `done` or `closed`. Each goal has
+`instructions`, and a state, `open`, `paused`, `done` or `closed`. Each goal has
 its own chat, its memory (short facts the agent or you keep for it), the tasks filed under it and
 the automations that serve it. The workspace has a chat of its own too, where its looks report.
 One agent runs per workspace, one turn at a time, in whichever chat waits.
@@ -1178,13 +1180,49 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
   `pendingCards` and `openQuestions`, and `latest` of its own chat (the `seq`, `role`, `notice`
   and `createdAt` of the newest `manager` or `notice` message; null until then) and `seen`, the
   newest message you read there. `POST` creates
-  one (`name`, `projects`, and optionally `instructions`, `cadence`, `agent`, `model`, `effort`);
+  one (`name`, `projects`, and optionally `instructions`, `cadence`, `agent`, `model`, `effort`
+  and the settings below);
   `GET`, `PATCH` and `DELETE /api/spaces/:id` read it (with its `goals` and the `tasks` it started
   or follows), change and delete it, goals and all. Only `claude` runs a manager for now
   (`manager.agentUnsupported`): it is the agent OLIMP can hold to its tools and whose session it
   resumes. A new name, instructions or agent start new sessions in every chat of the workspace.
   Only an admin merges: a manager whose owner is not one is told not to propose merges, and its
   proposal is refused (`403 manager.mergeNeedsAdmin`); approving a merge card takes an admin too.
+- Settings of a workspace, in `POST` and `PATCH /api/spaces/:id` (a value out of its list is
+  `400 space.invalidSetting`):
+  - `character`: its manager's face, one of the panel's characters. A workspace made before it
+    took the character of its oldest goal; a goal's own `character` is still stored but no longer
+    shown.
+  - `autonomy`: `ask` (it reports and proposes, and starts no task in its looks:
+    `403 manager.autonomyAsk`), `routine` (the default: it starts and continues tasks, and moving
+    work between goals or changing a goal's state is a card for you) or `all` (it also moves tasks
+    and changes goals' states at once, then says so).
+  - `notify`: what the panel tells of in a browser with notifications on while the tab is in the
+    background: `decisions` (the default: new cards and questions), `everything` (also each new
+    message of the manager in the workspace's chat) or `off`.
+  - `merges`: `off` (it does not propose them: `403 manager.mergesOff`), `card` (the default: a
+    card for you to approve) or `auto` (a proposed merge in a project it may write to is approved
+    at once, as if by the owner; in a read-only one the card waits for you).
+    `auto` is only for a workspace whose owner is an admin (`403 space.autoMergeNeedsAdmin`).
+  - `login`: which of the owner's logins of the agent runs it (Settings, Agent accounts; null the
+    default one, an unknown name `400 space.unknownLogin`), and `backups`: up to 3 more
+    `{agent, model, effort, login}` (`400 space.invalidBackups`). When a turn stops because its
+    agent ran out of its limits or credits, or its login is gone, the next one in the chain takes
+    the same turn, and the workspace's chat gets a `switched` notice. `agentSlot` is the one that
+    answered last (0 the first); with `failback` `auto` (the default) every turn tries the first
+    again, with `manual` it stays on the backup until `PATCH` sets `agentSlot` back
+    (`400 space.invalidSlot` past the chain).
+  - `state`: `active`, `paused` or `closed`, in `PATCH` only. Pausing or closing stops the turn at
+    work. A paused or closed workspace takes no turn and no look, its chats take no message or
+    answer (`409 space.notActive`), the automations serving its goals do not run on their
+    schedule, and a turn that outlived the change may only read (`409 manager.spaceResting`);
+    cards can still be decided. Say something for a project whose workspace is paused is refused
+    the same way instead of making a second one; a closed one is put away, so a new one is made. Each change leaves a `spaceState` notice in its own chat, and `active` again
+    wakes it for what waits. The panel lists closed workspaces apart.
+  - Shared memory: `GET /api/spaces/:id/memory` lists the facts every goal of the workspace keeps
+    in mind, `PUT …/memory/:key` with `text` keeps one (`409 space.memoryFull` past the limit),
+    `DELETE …/memory/:key` forgets it (`404 space.memoryNotFound`). The agent keeps them with
+    `olimp_remember` and `shared: true`; every turn, in any chat, reads them first.
   Deleting an account deletes its workspaces; one made before accounts rests once they exist, and
   only an admin sees it, to delete it.
 - `GET /api/spaces/:id/goals` lists its goals (`?state=open,paused` filters), each with what waits
@@ -1210,8 +1248,9 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
   tool calls of its turn as `tool: input`), `answer` (your answers to its questions), `event` (what
   OLIMP tells it of a card) and `notice` (`failed`, `stopped`, `interrupted` by a restart,
   `quiet`: a look you asked for found nothing, `unanswered`: the goal left `open` before a turn
-  took the messages above, or `state` and `agentState`: the goal's state changed; the text is the
-  new state). `POST …/messages` with `text` queues a message:
+  took the messages above, `state` and `agentState`: the goal's state changed; the text is the
+  new state, `spaceState`: the workspace was paused, closed or resumed, `switched`: a backup agent
+  answers now, its slot, agent and login in the text). `POST …/messages` with `text` queues a message:
   one turn runs at a time, and the next takes every message that waited in one chat, answered
   there. `POST /api/spaces/:id/stop` stops the turn at work (the waiting messages still get
   theirs); `POST …/check` makes it look now. When a turn fails, its chat gets a `failed` notice
@@ -1569,7 +1608,8 @@ picked stays marked. A block that is not valid JSON of that shape shows as code.
 `olimp_dismiss_space_card`, `olimp_answer_space_question`, `olimp_list_goals`,
 `olimp_create_goal`, `olimp_get_goal`, `olimp_update_goal`, `olimp_delete_goal`,
 `olimp_get_goal_chat`, `olimp_send_goal_message`, `olimp_get_goal_memory`,
-`olimp_set_goal_memory`, `olimp_delete_goal_memory`, `olimp_file_goal_task`,
+`olimp_set_goal_memory`, `olimp_delete_goal_memory`, `olimp_get_space_memory`,
+`olimp_set_space_memory`, `olimp_delete_space_memory`, `olimp_file_goal_task`,
 `olimp_unfile_goal_task`, `olimp_link_goal_automation`, `olimp_unlink_goal_automation`,
 `olimp_list_integrations`, `olimp_add_integration`, `olimp_update_integration`,
 `olimp_delete_integration`, `olimp_enable_issues`, `olimp_disable_issues`, `olimp_set_commands`

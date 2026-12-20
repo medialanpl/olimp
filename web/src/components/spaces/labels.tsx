@@ -38,11 +38,18 @@ export function SpaceStateText({
     space,
     className,
 }: {
-    space: Pick<SpaceView, "pendingCards" | "openQuestions" | "turn" | "queued">;
+    space: Pick<SpaceView, "pendingCards" | "openQuestions" | "turn" | "queued" | "state">;
     className?: string;
 }) {
     const t = useTranslations("web");
     const state = spaceState(space);
+    // A paused or closed workspace says so unless something waits: it takes no turns until resumed.
+    if (space.state !== "active" && state !== "waiting")
+        return (
+            <span className={cn("text-muted-foreground", className)}>
+                {t(`spaces.row.${space.state}`)}
+            </span>
+        );
     return (
         <span className={cn(STATE_TONE[state], className)}>
             {state === "working" && space.turn

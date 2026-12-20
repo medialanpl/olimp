@@ -11,7 +11,6 @@ import { MANAGER_MESSAGES_PAGE } from "../../../src/limits.ts";
 import { api } from "./api";
 import { keys } from "./queries";
 import type {
-    AgentName,
     GoalDetail,
     GoalMemoryEntry,
     GoalState,
@@ -21,7 +20,6 @@ import type {
     SpaceCard,
     SpaceDetail,
     SpaceMessage,
-    SpaceProject,
     SpaceQuestion,
     SpaceView,
     WaitingView,
@@ -39,6 +37,7 @@ export const spaceKeys = {
     goal: (space: string, goal: string) => ["spaces", space, "goals", goal] as const,
     goalChat: (space: string, goal: string) => ["spaces", space, "goals", goal, "chat"] as const,
     routines: (id: string) => ["spaces", id, "routines"] as const,
+    memory: (id: string) => ["spaces", id, "memory"] as const,
 };
 
 export interface ChatPage {
@@ -85,21 +84,36 @@ export const useSpaceChat = (space: string) =>
 export const useGoalChat = (space: string, goal: string) =>
     useChat(spaceKeys.goalChat(space, goal), `/api/goals/${goal}/messages`);
 
-export interface SpaceFields {
-    name: string;
-    instructions: string;
-    projects: SpaceProject[];
-    cadence: number;
-    agent: AgentName;
-    model: string | null;
-    effort: string | null;
-}
+export type SpaceFields = Pick<
+    SpaceView,
+    | "name"
+    | "instructions"
+    | "projects"
+    | "cadence"
+    | "agent"
+    | "model"
+    | "effort"
+    | "login"
+    | "backups"
+    | "failback"
+    | "character"
+    | "autonomy"
+    | "notify"
+    | "merges"
+>;
 
+// What a change of a workspace may carry besides its fields: pausing, closing or resuming it, and
+// switching the agent that answers.
+export type SpacePatch = Partial<SpaceFields> & {
+    state?: SpaceView["state"];
+    agentSlot?: number;
+};
+
+// The character of a goal is the workspace's now; the API still takes one, unread.
 export interface GoalFields {
     title: string;
     purpose: string;
     instructions: string;
-    character: string;
 }
 
 // For you reads every workspace, so a burst of changes (a turn writing, a run ending) reads it
@@ -134,7 +148,7 @@ export function useCreateSpace() {
 export function useUpdateSpace(id: string) {
     const client = useQueryClient();
     return useMutation({
-        mutationFn: (fields: Partial<SpaceFields>) =>
+        mutationFn: (fields: SpacePatch) =>
             api<SpaceView>(`/api/spaces/${id}`, { method: "PATCH", body: fields }),
         onSuccess: () => rereadSpace(client, id),
     });
@@ -299,6 +313,34 @@ export function useFileTask(space: string) {
                 : api(`/api/goals/${from}/tasks/${task}`, { method: "DELETE" }),
         onSettled: () => rereadSpace(client, space),
     });
+}
+
+// The memory every chat of a workspace keeps in mind, and what the person does with it.
+export function useSpaceMemory(space: string) {
+    const client = useQueryClient();
+    const done = () => {
+        void client.invalidateQueries({ queryKey: spaceKeys.memory(space) });
+        rereadSpace(client, space);
+    };
+    return {
+        list: useQuery({
+            queryKey: spaceKeys.memory(space),
+            queryFn: () => api<GoalMemoryEntry[]>(`/api/spaces/${space}/memory`),
+        }),
+        set: useMutation({
+            mutationFn: ({ key, text }: { key: string; text: string }) =>
+                api<GoalMemoryEntry>(`/api/spaces/${space}/memory/${key}`, {
+                    method: "PUT",
+                    body: { text },
+                }),
+            onSuccess: done,
+        }),
+        remove: useMutation({
+            mutationFn: (key: string) =>
+                api(`/api/spaces/${space}/memory/${key}`, { method: "DELETE" }),
+            onSuccess: done,
+        }),
+    };
 }
 
 export function useGoalMemory(space: string, goal: string) {

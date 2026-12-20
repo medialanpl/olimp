@@ -15,6 +15,7 @@ import {
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
+import { agentLabel } from "@/components/agent-mark";
 import { useAuthorName } from "@/components/author";
 import { ExternalLink } from "@/components/external-link";
 import { FormError } from "@/components/page";
@@ -29,6 +30,7 @@ import { useFormat } from "@/lib/format";
 import { type CardDecision, useAnswerQuestion, useDecideCard } from "@/lib/space-queries";
 import { cardAnchor, cardKindKey, goalPath, questionAnchor, toolCall } from "@/lib/spaces";
 import type {
+    AgentName,
     GoalState,
     GoalView,
     SpaceCard,
@@ -422,8 +424,18 @@ function StateNotice({ message }: { message: SpaceMessage }) {
     );
 }
 
+// An agent's name from a notice's text, as it came (an agent this panel does not know keeps it).
+const agentName = (agent: string) => agentLabel(agent as AgentName) ?? agent;
+
+const SPACE_STATE_NOTICE: Record<string, "active" | "paused" | "closed"> = {
+    active: "active",
+    paused: "paused",
+    closed: "closed",
+};
+
 // What OLIMP says of a turn: it failed (with the agent's own output), stopped, was cut off by a
-// restart, a look asked for found nothing, or the goal's state changed.
+// restart, a look asked for found nothing, the goal's state changed, the workspace was paused,
+// closed or resumed, or another of its agents answers now.
 export function NoticeLine({ message }: { message: SpaceMessage }) {
     const t = useTranslations("web");
     const format = useFormat();
@@ -436,6 +448,24 @@ export function NoticeLine({ message }: { message: SpaceMessage }) {
                 <StateNotice message={message} />
             </div>
         );
+    if (kind === "spaceState" || kind === "switched") {
+        // spaceState: the new state; switched: "<slot> <agent>[ <login>]".
+        const [first = "", agent = "", login] = message.text.split(" ");
+        const text =
+            kind === "spaceState"
+                ? t(`spaces.notice.spaceState.${SPACE_STATE_NOTICE[first] ?? "active"}`)
+                : first === "0"
+                  ? t("spaces.notice.switchedBack", { agent: agentName(agent) })
+                  : t("spaces.notice.switched", {
+                        slot: first,
+                        agent: login ? `${agentName(agent)} · ${login}` : agentName(agent),
+                    });
+        return (
+            <p className="text-center text-xs text-muted-foreground">
+                {text} · {format.dateTime(message.createdAt)}
+            </p>
+        );
+    }
     return (
         <div className="flex flex-col items-center gap-1 text-center text-xs">
             <p

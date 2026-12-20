@@ -143,3 +143,12 @@ export const GOAL_MEMORY_MAX = 40;
 export const GOAL_MEMORY_TEXT_MAX = 280;
 export const GOAL_MEMORY_KEY = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const GOAL_STATES = ["open", "paused", "done", "closed"] as const;
+// A workspace: its state, how much it does alone, what the panel notifies of, what becomes of a
+// ready pull request, and the agents it falls back on after the first. Its shared memory takes
+// as many entries as a goal's.
+export const SPACE_STATES = ["active", "paused", "closed"] as const;
+export const SPACE_AUTONOMY = ["ask", "routine", "all"] as const;
+export const SPACE_NOTIFY = ["decisions", "everything", "off"] as const;
+export const SPACE_MERGES = ["off", "card", "auto"] as const;
+export const SPACE_FAILBACK = ["auto", "manual"] as const;
+export const SPACE_BACKUPS_MAX = 3;

@@ -31,8 +31,9 @@ import {
 } from "../src/managers.ts";
 import { createMcpServer } from "../src/mcp.ts";
 import { noSettings } from "../src/project.ts";
-import { type Goal, type Space, type SpaceCard, Store } from "../src/store.ts";
-import { hashToken, userHome } from "../src/users.ts";
+import { runDue } from "../src/scheduler.ts";
+import { type Goal, type Space, type SpaceCard, type SpaceInput, Store } from "../src/store.ts";
+import { addLogin, hashToken, userHome } from "../src/users.ts";
 import { openStore, script } from "./fixtures.ts";
 
 const root = mkdtempSync(join(tmpdir(), "olimp-managers-"));
@@ -44,6 +45,19 @@ afterEach(async () => {
 });
 
 const SHA = (c: string) => c.repeat(40);
+// The settings a space made in a test leaves as they come.
+const SPACE_DEFAULTS: Pick<
+    SpaceInput,
+    "login" | "backups" | "failback" | "character" | "autonomy" | "notify" | "merges"
+> = {
+    login: null,
+    backups: [],
+    failback: "auto",
+    character: "zeus",
+    autonomy: "routine",
+    notify: "decisions",
+    merges: "card",
+};
 
 // What one call of the fake claude does: optionally fail a resume as a lost session, wait, call
 // OLIMP's API with the manager's token (as its MCP server would), and answer.
@@ -51,6 +65,8 @@ interface Step {
     answer?: string;
     session?: string;
     lostResume?: boolean;
+    // Exits 1 with this on stderr, as the CLI does when its account stops it.
+    fail?: string;
     sleepMs?: number;
     calls?: { method: string; path: string; body?: object }[];
 }
@@ -65,13 +81,17 @@ function fakeClaude(dir: string): string {
 const fs = require("node:fs");
 const dir = ${JSON.stringify(dir)};
 const args = process.argv.slice(2);
-fs.appendFileSync(dir + "/calls.jsonl", JSON.stringify({ args, cwd: process.cwd() }) + "\\n");
+fs.appendFileSync(dir + "/calls.jsonl", JSON.stringify({ args, cwd: process.cwd(), config: process.env.CLAUDE_CONFIG_DIR || null }) + "\\n");
 const n = fs.readFileSync(dir + "/calls.jsonl", "utf8").trim().split("\\n").length;
 const plan = JSON.parse(fs.readFileSync(dir + "/plan.json", "utf8"));
 const step = plan[n - 1] || plan[plan.length - 1] || {};
 (async () => {
     if (step.lostResume && args.includes("--resume")) {
         process.stderr.write("No conversation found with session ID: s-1\\n");
+        process.exit(1);
+    }
+    if (step.fail) {
+        process.stderr.write(step.fail + "\\n");
         process.exit(1);
     }
     if (step.sleepMs) await new Promise((r) => setTimeout(r, step.sleepMs));
@@ -138,9 +158,17 @@ async function setup() {
             ? readFileSync(join(dir, "calls.jsonl"), "utf8")
                   .trim()
                   .split("\n")
-                  .map((line) => JSON.parse(line) as { args: string[]; cwd: string })
+                  .map(
+                      (line) =>
+                          JSON.parse(line) as {
+                              args: string[];
+                              cwd: string;
+                              config: string | null;
+                          },
+                  )
             : [];
     const calls = () => logged().map((call) => call.args);
+    const configs = () => logged().map((call) => call.config);
     const folders = () => logged().map((call) => call.cwd);
     const results = () =>
         readFileSync(join(dir, "results.jsonl"), "utf8")
@@ -200,6 +228,7 @@ async function setup() {
         cfg,
         plan,
         calls,
+        configs,
         folders,
         results,
         pull,
@@ -1220,6 +1249,11 @@ test("with accounts a space is its owner's alone, and goes with the account", as
         bob.token,
     );
     const bobSpace = bobs.body.id as string;
+    // Merging at once is an admin's, as merging is.
+    const auto = await s.api("PATCH", `/api/spaces/${bobSpace}`, { merges: "auto" }, bob.token);
+    assert.deepEqual([auto.status, auto.body.code], [403, "space.autoMergeNeedsAdmin"]);
+    const annAuto = await s.api("PATCH", `/api/spaces/${id}`, { merges: "auto" }, ann.token);
+    assert.deepEqual([annAuto.status, annAuto.body.merges], [200, "auto"]);
     s.pull(7, { headRefOid: SHA("a") });
     const automation = await nightly(s.store);
     mkdirSync(join(userHome(s.cfg, bob.id), ".claude"), { recursive: true });
@@ -1297,6 +1331,7 @@ test("with accounts a space is its owner's alone, and goes with the account", as
             agent: "claude",
             model: null,
             effort: null,
+            ...SPACE_DEFAULTS,
         },
         null,
     );
@@ -1337,6 +1372,7 @@ test("changes are published as space events of the goals they touch", async () =
             agent: "claude",
             model: null,
             effort: null,
+            ...SPACE_DEFAULTS,
         },
         null,
     );
@@ -1358,6 +1394,20 @@ test("changes are published as space events of the goals they touch", async () =
     ]);
     assert.deepEqual(await after(() => store.setGoalMemory(a.id, "k", "v", null, false, 40)), [
         ["space", a.id, "memory"],
+    ]);
+    assert.deepEqual(await after(() => store.setSpaceMemory(space.id, "k", "v", null, false, 40)), [
+        ["space", null, "memory"],
+    ]);
+    assert.deepEqual(await after(() => store.deleteSpaceMemory(space.id, "k")), [
+        ["space", null, "memory"],
+    ]);
+    // Pausing leaves a notice in the space's own chat; the same state again changes nothing.
+    assert.deepEqual(await after(() => store.setSpaceState(space.id, "paused", null)), [
+        ["space", null, "space"],
+        ["space", null, "messages"],
+    ]);
+    assert.deepEqual(await after(() => store.setSpaceState(space.id, "paused", null)), [
+        ["space", null, "space"],
     ]);
     // A read mark is published when it moves, not when it is sent again.
     const read = await store.latestSpaceMessage(space.id, { goal: a.id }, ["person"]);
@@ -2436,6 +2486,7 @@ test("migration 38 starts each owner with every chat read, as the browser kept i
             agent: "claude",
             model: null,
             effort: null,
+            ...SPACE_DEFAULTS,
         },
         "u1",
     );
@@ -2539,4 +2590,318 @@ test("what became of a card of a goal that rests is told in the workspace's chat
     assert.match(turn, new RegExp(`The person approved .*${paused.id}.*the goal is paused now`));
     assert.match(turn, new RegExp(`The person rejected .*${rejected.id}`));
     assert.doesNotMatch(turn, new RegExp(stays.id));
+});
+
+test("a workspace's settings: character, autonomy, notifications, merges, logins and backups are checked and kept", async () => {
+    const s = await setup();
+    const { space } = await s.create({
+        character: "athena",
+        autonomy: "all",
+        notify: "everything",
+        merges: "off",
+    });
+    assert.deepEqual(
+        [space.character, space.autonomy, space.notify, space.merges, space.state],
+        ["athena", "all", "everything", "off", "active"],
+    );
+    const patch = (body: object) => s.api("PATCH", `/api/spaces/${space.id}`, body);
+    for (const [body, code] of [
+        [{ autonomy: "sometimes" }, "space.invalidSetting"],
+        [{ notify: "loud" }, "space.invalidSetting"],
+        [{ merges: "always" }, "space.invalidSetting"],
+        [{ failback: "never" }, "space.invalidSetting"],
+        [{ state: "gone" }, "space.invalidSetting"],
+        [{ character: "Zeus!" }, "manager.invalidCharacter"],
+        [{ login: "work" }, "space.unknownLogin"],
+        [{ backups: [{ agent: "codex" }] }, "manager.agentUnsupported"],
+        [{ backups: Array(4).fill({ agent: "claude" }) }, "space.invalidBackups"],
+        [{ agentSlot: 1 }, "space.invalidSlot"],
+    ] as const)
+        assert.equal((await patch(body)).body.code, code, JSON.stringify(body));
+    const work = await addLogin(s.cfg, null, "claude", "work");
+    assert.ok(work);
+    const saved = await patch({
+        login: "default",
+        backups: [{ agent: "claude", model: "sonnet", login: "work" }],
+        failback: "manual",
+        character: "hermes",
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.deepEqual(
+        [saved.body.login, saved.body.backups, saved.body.failback, saved.body.character],
+        [
+            null,
+            [{ agent: "claude", model: "sonnet", effort: null, login: "work" }],
+            "manual",
+            "hermes",
+        ],
+    );
+    assert.equal((await patch({ agentSlot: 1 })).body.agentSlot, 1);
+    // Fewer backups than the one answering puts the first one back.
+    assert.equal((await patch({ backups: [] })).body.agentSlot, 0);
+    // The list of workspaces carries what the sidebar shows.
+    const [listed] = (await s.api("GET", "/api/spaces")).body as unknown as Space[];
+    assert.equal(listed?.character, "hermes");
+});
+
+test("a workspace's shared memory is the person's and the agent's, and every chat's turn shows it", async () => {
+    const s = await setup();
+    s.plan([
+        {
+            calls: [
+                {
+                    method: "PUT",
+                    path: "/api/manager/memory/release-day",
+                    body: { text: "Fridays", shared: true },
+                },
+            ],
+        },
+        { answer: "Noted" },
+    ]);
+    const { space, goal } = await s.create();
+    const put = await s.api("PUT", `/api/spaces/${space.id}/memory/tone`, { text: "Be brief" });
+    assert.deepEqual([put.status, put.body.text, put.body.byAgent], [200, "Be brief", false]);
+    assert.equal(
+        (await s.api("PUT", `/api/spaces/${space.id}/memory/Bad Key`, { text: "x" })).body.code,
+        "goal.invalidKey",
+    );
+    await send(s, goal.id, "Remember the release day");
+    await idle(space.id);
+    assert.equal(s.results()[0]?.[0]?.status, 200);
+    const memory = (await s.api("GET", `/api/spaces/${space.id}/memory`)).body as unknown as {
+        key: string;
+        byAgent: boolean;
+    }[];
+    assert.deepEqual(
+        memory.map((m) => [m.key, m.byAgent]),
+        [
+            ["tone", false],
+            ["release-day", true],
+        ],
+    );
+    assert.deepEqual(await s.store.goalMemory(goal.id), [], "a goal's own memory stays apart");
+    // The first turn showed the person's entry; the space's own chat sees both.
+    assert.match(prompt(s.calls()[0] as string[]), /shared memory[\s\S]*- tone: Be brief/);
+    await s.api("POST", `/api/spaces/${space.id}/messages`, { text: "Status?", route: false });
+    await idle(space.id);
+    assert.match(prompt(s.calls()[1] as string[]), /- release-day: Fridays/);
+    assert.equal((await s.api("GET", "/api/spaces")).body[0 as never]?.["memory" as never], 2);
+    const dropped = await s.api("DELETE", `/api/spaces/${space.id}/memory/tone`);
+    assert.equal(dropped.status, 200);
+    assert.equal(
+        (await s.api("DELETE", `/api/spaces/${space.id}/memory/tone`)).body.code,
+        "space.memoryNotFound",
+    );
+});
+
+test("a paused or closed workspace starts nothing and takes no messages until it is resumed", async () => {
+    const s = await setup();
+    s.plan([{ answer: "Back at it" }]);
+    const { space, goal } = await s.create();
+    const state = (value: string) => s.api("PATCH", `/api/spaces/${space.id}`, { state: value });
+    const paused = await state("paused");
+    assert.deepEqual([paused.status, paused.body.state], [200, "paused"]);
+    assert.ok(paused.body.stateChangedAt);
+    const refused = await send(s, goal.id, "Anyone?");
+    assert.deepEqual([refused.status, refused.body.code], [409, "space.notActive"]);
+    const own = await s.api("POST", `/api/spaces/${space.id}/messages`, { text: "Hi" });
+    assert.equal(own.body.code, "space.notActive");
+    // A look that falls due does not run while it rests.
+    await s.store.saveSpaceState(space.id, { nextCheckAt: new Date(0).toISOString() });
+    wakeSpace(s.store, s.cfg, space.id, true);
+    await idle(space.id);
+    assert.equal(s.calls().length, 0);
+    // "Say something" with no workspace picked does not land in a paused one, nor doubles it.
+    const toPaused = await s.api("POST", "/api/spaces/say", { text: "Fix it", repo: "demo" });
+    assert.deepEqual([toPaused.status, toPaused.body.code], [409, "space.notActive"]);
+    // An automation serving one of its goals waits too, and runs again once it is resumed.
+    const automation = await nightly(s.store);
+    await turnOn(s.store, automation.id);
+    assert.ok(await s.store.linkGoalAutomation(space.id, goal.id, automation.id));
+    const night = new Date(2026, 11, 21, 3, 0);
+    assert.deepEqual(await runDue(s.store, night), []);
+    await state("closed");
+    assert.equal((await s.store.space(space.id))?.state, "closed");
+    // A closed one is put away: a new workspace takes the project's message.
+    const said = await s.api("POST", "/api/spaces/say", { text: "Fix the build", repo: "demo" });
+    assert.equal(said.body.created, true);
+    assert.notEqual((said.body.space as Space).id, space.id);
+    await idle((said.body.space as Space).id);
+    const resumed = await state("active");
+    assert.equal(resumed.body.state, "active");
+    assert.deepEqual(
+        (await chat(s.store, space.id, null))
+            .filter((m) => m.notice === "spaceState")
+            .map((m) => m.text),
+        ["paused", "closed", "active"],
+    );
+    assert.equal((await runDue(s.store, night)).length, 1);
+    assert.equal((await send(s, goal.id, "Go on")).status, 201);
+    await idle(space.id);
+    assert.equal((await chat(s.store, space.id, goal.id)).at(-1)?.text, "Back at it");
+});
+
+test("pausing ends the turn at work, and a turn that outlives the pause starts nothing", async () => {
+    const s = await setup();
+    const startTask = {
+        method: "POST",
+        path: "/api/tasks",
+        body: { repo: "demo", title: "Fix it", body: "Fix it" },
+    };
+    s.plan([
+        { calls: [startTask], sleepMs: 600 },
+        { answer: "never", sleepMs: 20_000 },
+    ]);
+    const { space, goal } = await s.create();
+    await send(s, goal.id, "Fix it");
+    await until("the turn to start", () => spaceBusy(space.id));
+    // Paused behind the turn's back: its calls that change anything are refused.
+    await s.store.setSpaceState(space.id, "paused", null);
+    await idle(space.id);
+    assert.deepEqual(
+        s.results()[0]?.map((r) => [r.status, r.body.code]),
+        [[409, "manager.spaceResting"]],
+    );
+    assert.equal((await s.store.tasks()).length, 0);
+    // Paused by the person: the turn at work is stopped.
+    await s.api("PATCH", `/api/spaces/${space.id}`, { state: "active" });
+    await send(s, goal.id, "Again");
+    await until("the turn to start", () => spaceBusy(space.id));
+    const started = Date.now();
+    await s.api("PATCH", `/api/spaces/${space.id}`, { state: "paused" });
+    await idle(space.id);
+    assert.ok(Date.now() - started < 10_000);
+    assert.ok((await chat(s.store, space.id, goal.id)).some((m) => m.notice === "stopped"));
+});
+
+test("how much the agent does alone: ask starts nothing in a look, all changes goals and moves tasks at once", async () => {
+    const s = await setup();
+    const startTask = {
+        method: "POST",
+        path: "/api/tasks",
+        body: { repo: "demo", title: "Fix it", body: "Fix it" },
+    };
+    s.plan([{ calls: [startTask] }]);
+    const { space, goal } = await s.create({ autonomy: "ask" });
+    await s.api("POST", `/api/spaces/${space.id}/check`, {});
+    await idle(space.id);
+    assert.deepEqual(
+        s.results()[0]?.map((r) => [r.status, r.body.code]),
+        [[403, "manager.autonomyAsk"]],
+    );
+    assert.match(prompt(s.calls()[0] as string[]), /ask first/);
+    // Everything: a goal's pause happens at once, with no card.
+    await s.api("PATCH", `/api/spaces/${space.id}`, { autonomy: "all" });
+    const other = await s.addGoal(space.id, { title: "Docs" });
+    s.plan([
+        {},
+        {
+            calls: [
+                {
+                    method: "PATCH",
+                    path: `/api/manager/goals/${other.id}`,
+                    body: { state: "paused", reason: "Waits for the release" },
+                },
+            ],
+        },
+    ]);
+    await send(s, goal.id, "Pause the docs");
+    await idle(space.id);
+    assert.equal(s.results()[1]?.[0]?.status, 200);
+    assert.equal((await s.store.goal(other.id))?.state, "paused");
+    assert.deepEqual(await s.store.spaceCards(space.id, {}, ["pending"]), []);
+    assert.match(prompt(s.calls()[1] as string[]), /everything within the rules/);
+});
+
+test("merges: off refuses a proposal, auto merges the checked head at once", async () => {
+    const s = await setup();
+    s.pull(7, { headRefOid: SHA("a") });
+    const propose = {
+        method: "POST",
+        path: "/api/manager/proposals",
+        body: { kind: "merge", repo: "demo", number: 7, sha: SHA("a"), reason: "Green" },
+    };
+    s.plan([{ calls: [propose] }, {}, { calls: [propose] }]);
+    const { space, goal } = await s.create({ merges: "off" });
+    await send(s, goal.id, "Merge it");
+    await idle(space.id);
+    assert.deepEqual(
+        s.results()[0]?.map((r) => [r.status, r.body.code]),
+        [[403, "manager.mergesOff"]],
+    );
+    assert.match(prompt(s.calls()[0] as string[]), /Merges: do not propose them/);
+    await s.api("PATCH", `/api/spaces/${space.id}`, { merges: "auto" });
+    await send(s, goal.id, "Now");
+    await idle(space.id);
+    await send(s, goal.id, "Merge it now");
+    await idle(space.id);
+    const [result] = s.results()[2] ?? [];
+    assert.ok(result);
+    assert.equal(result.status, 201);
+    assert.equal((result.body.card as SpaceCard).status, "done");
+    assert.deepEqual(s.merges(), [
+        `api --method PUT repos/acme/demo/pulls/7/merge -f merge_method=squash -f sha=${SHA("a")}`,
+    ]);
+    // A project it may only read merges nothing by itself: the card waits for the person.
+    s.pull(8, { headRefOid: SHA("b") });
+    s.plan([{ calls: [{ ...propose, body: { ...propose.body, number: 8, sha: SHA("b") } }] }]);
+    rmSync(join(s.dir, "calls.jsonl"));
+    rmSync(join(s.dir, "results.jsonl"));
+    await s.api("PATCH", `/api/spaces/${space.id}`, {
+        projects: [{ repo: "demo", access: "read" }],
+    });
+    await send(s, goal.id, "Merge 8");
+    await idle(space.id);
+    const [readOnly] = s.results()[0] ?? [];
+    assert.equal((readOnly?.body.card as SpaceCard | undefined)?.status, "pending");
+    assert.equal(s.merges().length, 1);
+});
+
+test("an agent out of its limits hands the turn to the next one, and back as failback says", async () => {
+    const s = await setup();
+    const work = await addLogin(s.cfg, null, "claude", "work");
+    writeFileSync(join(work?.dir as string, ".credentials.json"), "{}");
+    const limit = "Claude AI usage limit reached|1760000000";
+    s.plan([{ fail: limit }, { answer: "From the backup" }, { answer: "From the first" }]);
+    const { space, goal } = await s.create({ backups: [{ agent: "claude", login: "work" }] });
+    await send(s, goal.id, "Hi");
+    await idle(space.id);
+    assert.equal(s.configs()[0], null);
+    assert.equal(s.configs()[1], work?.dir);
+    assert.equal((await s.store.space(space.id))?.agentSlot, 1);
+    const own = await chat(s.store, space.id, null);
+    assert.deepEqual(
+        own.filter((m) => m.notice === "switched").map((m) => m.text),
+        ["1 claude work"],
+    );
+    assert.equal((await chat(s.store, space.id, goal.id)).at(-1)?.text, "From the backup");
+    // failback auto: the next turn tries the first one again, which works now.
+    await send(s, goal.id, "Again");
+    await idle(space.id);
+    assert.equal(s.configs()[2], null);
+    assert.equal((await s.store.space(space.id))?.agentSlot, 0);
+    // manual: it stays on the backup until the person switches back.
+    s.plan([{ fail: limit }, { answer: "Backup" }, { answer: "Still backup" }]);
+    rmSync(join(s.dir, "calls.jsonl"));
+    await s.api("PATCH", `/api/spaces/${space.id}`, { failback: "manual" });
+    await send(s, goal.id, "One");
+    await idle(space.id);
+    await send(s, goal.id, "Two");
+    await idle(space.id);
+    assert.deepEqual(s.configs(), [null, work?.dir, work?.dir]);
+    // A new name keeps the backup in use; changing that backup hands the turn back to the first.
+    const patch = (body: object) =>
+        s.api("PATCH", `/api/spaces/${space.id}`, body).then((r) => r.body.agentSlot);
+    assert.equal(await patch({ name: "Renamed" }), 1);
+    assert.equal(await patch({ backups: [{ agent: "claude", login: "work", effort: "high" }] }), 0);
+    await s.store.saveSpaceState(space.id, { agentSlot: 1 });
+    assert.equal(await patch({ backups: [] }), 0);
+    await patch({ backups: [{ agent: "claude", login: "work" }] });
+    assert.equal(await patch({ agentSlot: 0 }), 0);
+    // A failure that is not the account's stays with the agent that had it.
+    s.plan([{ fail: "Error: something broke" }]);
+    rmSync(join(s.dir, "calls.jsonl"));
+    await send(s, goal.id, "Three");
+    await idle(space.id);
+    assert.equal(s.calls().length, 1);
 });

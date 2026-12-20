@@ -26,15 +26,19 @@ import {
     MANAGER_AGENTS,
     movable,
     NEW_SPACE,
+    orderSpaces,
     phoneTab,
+    plainLine,
     routesByMessage,
     routineState,
     routinesPath,
     routinesWeek,
     SPACES_HOME,
+    spaceAlerts,
     spaceChatPath,
     spaceIdOf,
     spaceNameFor,
+    spacePreview,
     spaceState,
     toolCall,
     waitingHref,
@@ -169,6 +173,8 @@ const space = (fields: Partial<SpaceView> = {}): SpaceView =>
         turn: null,
         latest: null,
         createdAt: at(0),
+        state: "active",
+        notify: "decisions",
         ...fields,
     }) as SpaceView;
 
@@ -594,4 +600,91 @@ test("closing a goal cancels only the tasks its workspace started and may still 
         2,
     );
     assert.equal(cancelledOnClose([at("shop", "running")], []), 0);
+});
+
+test("the sidebar keeps workspaces at work first, then the paused ones, by creation; closed apart", () => {
+    const { open, closed } = orderSpaces([
+        space({ id: "c", createdAt: at(3), state: "paused" }),
+        space({ id: "b", createdAt: at(2) }),
+        space({ id: "x", createdAt: at(0), state: "closed" }),
+        space({ id: "a", createdAt: at(1), state: "paused" }),
+        space({ id: "d", createdAt: at(4) }),
+    ]);
+    assert.deepEqual(
+        open.map((s) => s.id),
+        ["b", "d", "a", "c"],
+    );
+    assert.deepEqual(
+        closed.map((s) => s.id),
+        ["x"],
+    );
+});
+
+test("a workspace's preview says its rest, then what waits, its work, or the manager's last line", () => {
+    const latest = (role: SpaceMessage["role"], text?: string) => ({
+        seq: 1,
+        role,
+        notice: null,
+        createdAt: at(0),
+        text,
+    });
+    assert.deepEqual(spacePreview(space({ state: "closed", openQuestions: 1 })), { key: "closed" });
+    assert.deepEqual(spacePreview(space({ state: "paused" })), { key: "paused" });
+    assert.deepEqual(spacePreview(space({ openQuestions: 2, pendingCards: 1 })), {
+        key: "questions",
+        count: 2,
+    });
+    assert.deepEqual(spacePreview(space({ pendingCards: 1 })), { key: "cards", count: 1 });
+    const turn = { kind: "check" as const, goal: null, startedAt: at(0) };
+    assert.deepEqual(spacePreview(space({ turn })), { key: "working" });
+    assert.deepEqual(spacePreview(space()), { key: "empty" });
+    assert.deepEqual(spacePreview(space({ latest: latest("notice", "Paused") })), {
+        key: "notice",
+    });
+    assert.deepEqual(spacePreview(space({ latest: latest("manager", "## Done\n\nMore") })), {
+        text: "Done",
+    });
+    assert.deepEqual(spacePreview(space({ latest: latest("manager", "```\ncode\n```") })), {
+        key: "notice",
+    });
+});
+
+test("a preview line is the first line of Markdown without its marks", () => {
+    assert.equal(
+        plainLine("\n\n- **Merged** [#12](https://x/12) into `main`\nrest"),
+        "Merged #12 into main",
+    );
+    assert.equal(plainLine("> 1. ~~old~~ _new_"), "1. old new");
+    assert.equal(plainLine("```js\nlet a\n```\nAfter"), "After");
+    assert.equal(plainLine(""), "");
+});
+
+test("a workspace notifies by its setting: decisions, also messages for everything, nothing when off", () => {
+    const message = (seq: number, role: SpaceMessage["role"] = "manager") => ({
+        latest: { seq, role, notice: null, createdAt: at(0), text: `**Line ${seq}**` },
+    });
+    const list = [
+        space({ id: "d", name: "D", ...message(1) }),
+        space({ id: "e", name: "E", notify: "everything", ...message(1) }),
+        space({ id: "o", name: "O", notify: "off", ...message(1) }),
+    ];
+    // The first look only remembers.
+    const first = spaceAlerts(null, list);
+    assert.deepEqual(first.alerts, []);
+    const next = spaceAlerts(first.snapshot, [
+        space({ id: "d", name: "D", pendingCards: 1, ...message(2) }),
+        space({ id: "e", name: "E", notify: "everything", ...message(2) }),
+        space({ id: "o", name: "O", notify: "off", openQuestions: 3, ...message(2) }),
+        space({ id: "n", name: "N", pendingCards: 1 }),
+    ]);
+    assert.deepEqual(next.alerts, [
+        { space: "d", name: "D", kind: "decisions", count: 1 },
+        { space: "e", name: "E", kind: "message", text: "Line 2" },
+    ]);
+    // Nothing new, an answered question or a person's own message tells of nothing.
+    const after = spaceAlerts(next.snapshot, [
+        space({ id: "d", name: "D", ...message(2) }),
+        space({ id: "e", name: "E", notify: "everything", ...message(3, "person") }),
+    ]);
+    assert.deepEqual(after.alerts, []);
 });

@@ -1,4 +1,5 @@
-import { GitBranchIcon } from "lucide-react";
+import { GitBranchIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 import { agentLabel } from "@/components/agent-mark";
@@ -6,6 +7,7 @@ import { AgentSelect, EffortSelect, ModelSelect } from "@/components/agent-selec
 import { CharacterAvatar } from "@/components/character-avatar";
 import { FormError, Loading } from "@/components/page";
 import { useCadenceLabel } from "@/components/spaces/labels";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
@@ -19,13 +21,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CHARACTERS } from "@/lib/characters";
-import { useBranches, useRepos, useSetBaseBranch } from "@/lib/queries";
+import { useAgents, useBranches, useRepos, useSetBaseBranch } from "@/lib/queries";
 import type { SpaceFields } from "@/lib/space-queries";
 import { CADENCES, MANAGER_AGENTS } from "@/lib/spaces";
-import type { Repo, SpaceAccess, SpaceProject } from "@/lib/types";
+import type { AgentName, Repo, SpaceAccess, SpaceProject, SpaceView } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { SPACE_BACKUPS_MAX } from "../../../../src/limits.ts";
 
-// The nine looks of a goal's chat, as a group of radio tiles: a face, not a job.
+// The nine looks of a workspace's manager, as a group of radio tiles: a face, not a job.
 export function CharacterGallery({
     value,
     onChange,
@@ -48,7 +51,7 @@ export function CharacterGallery({
                     >
                         <input
                             type="radio"
-                            name="goal-character"
+                            name="space-character"
                             value={id}
                             checked={value === id}
                             onChange={() => onChange(id)}
@@ -283,6 +286,203 @@ export function AgentFields({
                         agent: agentLabel(MANAGER_AGENTS[0] ?? "claude"),
                     })}
                 </p>
+            )}
+        </div>
+    );
+}
+
+// One choice of a few, each a tile with its label and what it leads to (Cezar's autonomy and merge
+// lists); a choice that is not open says why under it.
+export function ChoiceTiles<V extends string>({
+    name,
+    label,
+    value,
+    options,
+    disabled,
+    onChange,
+}: {
+    name: string;
+    label: string;
+    value: V;
+    options: { value: V; label: ReactNode; hint: ReactNode; disabled?: boolean }[];
+    disabled?: boolean;
+    onChange: (value: V) => void;
+}) {
+    return (
+        <fieldset className="grid gap-2">
+            <legend className="sr-only">{label}</legend>
+            {options.map((option) => {
+                const off = disabled || option.disabled;
+                return (
+                    <label
+                        key={option.value}
+                        className={cn(
+                            "flex cursor-pointer items-start gap-3 rounded-xl border bg-card px-3 py-2.5 transition-colors hover:border-ring has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
+                            value === option.value && "border-primary ring-2 ring-primary/30",
+                            option.disabled && "cursor-not-allowed opacity-60 hover:border-border",
+                        )}
+                    >
+                        <input
+                            type="radio"
+                            name={name}
+                            value={option.value}
+                            checked={value === option.value}
+                            disabled={off}
+                            onChange={() => onChange(option.value)}
+                            className="mt-0.5 size-4 shrink-0 accent-primary"
+                        />
+                        <span className="grid min-w-0 gap-0.5">
+                            <span className="text-sm font-medium">{option.label}</span>
+                            <span className="text-xs text-muted-foreground">{option.hint}</span>
+                        </span>
+                    </label>
+                );
+            })}
+        </fieldset>
+    );
+}
+
+const DEFAULT_LOGIN = "default";
+
+// The owner's logins of an agent (Settings, Agent accounts); null is the default one.
+export function LoginSelect({
+    id,
+    agent,
+    value,
+    onChange,
+}: {
+    id?: string;
+    agent: AgentName;
+    value: string | null;
+    onChange: (login: string | null) => void;
+}) {
+    const t = useTranslations("web");
+    const agents = useAgents();
+    const logins = agents.data?.find((info) => info.agent === agent)?.logins ?? [];
+    // A login removed since stays a choice, to be changed.
+    const names = [
+        ...logins.map((login) => login.name),
+        ...(value && !logins.some((login) => login.name === value) ? [value] : []),
+    ];
+    if (!names.length) names.push(DEFAULT_LOGIN);
+    return (
+        <Select
+            value={value ?? DEFAULT_LOGIN}
+            disabled={agents.isPending}
+            onValueChange={(next) => onChange(next === DEFAULT_LOGIN ? null : next)}
+        >
+            <SelectTrigger id={id} aria-label={t("spaces.agentChain.login")} className="w-full">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+                {names.map((name) => {
+                    const login = logins.find((l) => l.name === name);
+                    return (
+                        <SelectItem key={name} value={name}>
+                            <span className="break-all">
+                                {name === DEFAULT_LOGIN
+                                    ? t("spaces.agentChain.defaultLogin")
+                                    : name}
+                                {login?.loggedIn === false &&
+                                    ` · ${t("spaces.agentChain.loggedOut")}`}
+                                {!login && agents.data && ` · ${t("spaces.form.gone")}`}
+                            </span>
+                        </SelectItem>
+                    );
+                })}
+            </SelectContent>
+        </Select>
+    );
+}
+
+export type AgentSlot = SpaceView["backups"][number];
+
+// The agents a workspace falls back on after the first, in order: each its model, level and
+// login, as many as the API takes.
+export function BackupsEditor({
+    value,
+    active,
+    onChange,
+}: {
+    value: AgentSlot[];
+    // The one answering now (1 the first backup), marked on its row.
+    active: number;
+    onChange: (backups: AgentSlot[]) => void;
+}) {
+    const t = useTranslations("web");
+    const set = (index: number, patch: Partial<AgentSlot>) =>
+        onChange(value.map((slot, i) => (i === index ? { ...slot, ...patch } : slot)));
+    return (
+        <div className="space-y-2">
+            <p className="text-sm font-medium">{t("spaces.agentChain.backups")}</p>
+            {value.length ? (
+                <ol className="divide-y rounded-lg border">
+                    {value.map((slot, index) => (
+                        <li
+                            // The order is the slot's identity: rows only add at the end.
+                            // biome-ignore lint/suspicious/noArrayIndexKey: see above
+                            key={index}
+                            className="grid gap-2 px-3 py-2.5 sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,10rem)_auto] sm:items-center"
+                        >
+                            <span className="text-xs font-medium text-muted-foreground">
+                                {t("spaces.agentChain.backup", { slot: index + 1 })}
+                                {active === index + 1 && (
+                                    <span className="ml-1.5 text-info">
+                                        · {t("spaces.agentChain.inUse")}
+                                    </span>
+                                )}
+                            </span>
+                            <ModelSelect
+                                agent={slot.agent}
+                                value={slot.model}
+                                onChange={(model) => set(index, { model, effort: null })}
+                            />
+                            <EffortSelect
+                                agent={slot.agent}
+                                model={slot.model}
+                                value={slot.effort}
+                                onChange={(effort) => set(index, { effort })}
+                            />
+                            <LoginSelect
+                                agent={slot.agent}
+                                value={slot.login}
+                                onChange={(login) => set(index, { login })}
+                            />
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={t("spaces.agentChain.remove", { slot: index + 1 })}
+                                onClick={() => onChange(value.filter((_, i) => i !== index))}
+                            >
+                                <Trash2Icon />
+                            </Button>
+                        </li>
+                    ))}
+                </ol>
+            ) : (
+                <p className="text-sm text-muted-foreground">{t("spaces.agentChain.noBackups")}</p>
+            )}
+            {value.length < SPACE_BACKUPS_MAX && (
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                        onChange([
+                            ...value,
+                            {
+                                agent: MANAGER_AGENTS[0] ?? "claude",
+                                model: null,
+                                effort: null,
+                                login: null,
+                            },
+                        ])
+                    }
+                >
+                    <PlusIcon />
+                    {t("spaces.agentChain.add")}
+                </Button>
             )}
         </div>
     );

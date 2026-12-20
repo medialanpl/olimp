@@ -1,4 +1,4 @@
-import { BoxesIcon, ChevronRightIcon, CircleCheckIcon, RepeatIcon } from "lucide-react";
+import { ChevronRightIcon, CircleCheckIcon, RepeatIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
@@ -41,11 +41,7 @@ function Place({ space, goal, to }: { space: Where; goal: GoalRef; to: string })
             to={to}
             className="flex w-fit max-w-full items-center gap-1.5 rounded-md text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-            {goal ? (
-                <CharacterAvatar id={goal.character} className="size-4" />
-            ) : (
-                <BoxesIcon className="size-3.5 shrink-0" aria-hidden />
-            )}
+            <CharacterAvatar id={space.character} className="size-4" />
             <span className="wrap-anywhere">
                 {space.name} · {goal?.title ?? t("spaces.aside.workspaceChat")}
             </span>

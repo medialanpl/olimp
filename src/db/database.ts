@@ -594,6 +594,34 @@ export interface SpaceProject {
     access: SpaceAccess;
 }
 
+// `active`: its agent works; `paused`: running tasks finish, nothing new starts and what is said
+// waits; `closed`: as paused, and the panel files it under the closed workspaces.
+export type SpaceState = "active" | "paused" | "closed";
+
+// How much its agent does alone, as in Cezar: `ask` proposes and waits for a yes before it starts
+// work, `routine` starts tasks on its own and asks before big changes, `all` also pauses, finishes
+// and closes goals and moves tasks itself. Merges and automations always ask (see `merges`).
+export type SpaceAutonomy = "ask" | "routine" | "all";
+
+// What the panel notifies of: the cards and questions only, every answer too, or nothing.
+export type SpaceNotify = "decisions" | "everything" | "off";
+
+// What happens to a ready pull request: no proposal, a card the person approves, or a merge at
+// once (only in an admin's workspace).
+export type SpaceMerges = "off" | "card" | "auto";
+
+// Back to the first agent once it works again (`auto`), or only when the person switches.
+export type SpaceFailback = "auto" | "manual";
+
+// An agent the workspace falls back on when the one before it is out of its limits or credits.
+export interface SpaceAgentSlot {
+    agent: AgentName;
+    model: string | null;
+    effort: string | null;
+    // The agent's login of the owner (null: their default one).
+    login: string | null;
+}
+
 export interface Space extends Authored {
     id: string;
     name: string;
@@ -605,6 +633,20 @@ export interface Space extends Authored {
     agent: AgentName;
     model: string | null;
     effort: string | null;
+    // The login the first agent runs on (null: the owner's default one).
+    login: string | null;
+    // The agents after the first, in the order they take over.
+    backups: SpaceAgentSlot[];
+    failback: SpaceFailback;
+    // Which agent answers now: 0 the first, 1 the first backup, …
+    agentSlot: number;
+    // A character of the panel (web/src/lib/characters.ts); an unknown one shows the default.
+    character: string;
+    state: SpaceState;
+    stateChangedAt: string | null;
+    autonomy: SpaceAutonomy;
+    notify: SpaceNotify;
+    merges: SpaceMerges;
     // The session of the workspace's own chat and looks; every goal has its own.
     sessionId: string | null;
     // The keys of the Now items it has seen; only a new one makes a scheduled look call the model.
@@ -624,7 +666,20 @@ export type SpaceTurnKind = "chat" | "check";
 
 export type SpaceInput = Pick<
     Space,
-    "name" | "instructions" | "projects" | "cadence" | "agent" | "model" | "effort"
+    | "name"
+    | "instructions"
+    | "projects"
+    | "cadence"
+    | "agent"
+    | "model"
+    | "effort"
+    | "login"
+    | "backups"
+    | "failback"
+    | "character"
+    | "autonomy"
+    | "notify"
+    | "merges"
 >;
 
 // `open`: the agent works on it; `paused`: it waits, its automations are off; `done`: reached;
@@ -638,7 +693,7 @@ export interface Goal {
     // What it should achieve, and how the agent should work on it.
     purpose: string;
     instructions: string;
-    // A character of the panel (web/src/lib/characters.ts); an unknown one shows the default.
+    // No longer shown: the character is the workspace's (migration 39). Kept for one release.
     character: string;
     state: GoalState;
     // The session of the goal's chat; null starts a new one.
@@ -666,7 +721,9 @@ export interface GoalMemoryEntry {
 // the owner about a turn (it failed, stopped, was interrupted, or a look found nothing) or that
 // the goal left `open` before a turn took the messages above (`unanswered`, its text the state),
 // or that the goal's state changed (`state` by a person, its author, `ref` the card approved;
-// `agentState` by the agent; the text is the new state).
+// `agentState` by the agent; the text is the new state), in the workspace's own chat that the
+// workspace was paused, closed or resumed (`spaceState`, its author, the text the new state) or
+// that another of its agents answers now (`switched`, the text "<slot> <agent>[ <login>]").
 export type ManagerRole = "person" | "manager" | "answer" | "event" | "notice";
 export type ManagerNotice =
     | "failed"
@@ -675,7 +732,9 @@ export type ManagerNotice =
     | "quiet"
     | "unanswered"
     | "state"
-    | "agentState";
+    | "agentState"
+    | "spaceState"
+    | "switched";
 
 export interface SpaceMessage {
     seq: number;

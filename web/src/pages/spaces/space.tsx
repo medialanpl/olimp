@@ -1,6 +1,5 @@
 import {
     ArrowLeftIcon,
-    BoxesIcon,
     PanelRightIcon,
     PencilIcon,
     RefreshCwIcon,
@@ -10,6 +9,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
+import { CharacterAvatar } from "@/components/character-avatar";
 import { ErrorState, FormError, Loading } from "@/components/page";
 import { SpaceChatSkeleton } from "@/components/skeletons";
 import { Block, ChangesList, GoalsList, TasksList, WaitingList } from "@/components/spaces/aside";
@@ -40,6 +40,7 @@ import {
 } from "@/lib/space-queries";
 import {
     changesSince,
+    isResting,
     lastCheck,
     routinesPath,
     SPACES_HOME,
@@ -49,20 +50,6 @@ import {
 } from "@/lib/spaces";
 import type { SpaceDetail } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
-// A workspace's mark: it has no face of its own, its goals do.
-export function SpaceMark({ size = "md" }: { size?: "md" | "lg" }) {
-    return (
-        <span
-            className={cn(
-                "flex shrink-0 items-center justify-center rounded-[22%] bg-muted text-muted-foreground",
-                size === "lg" ? "size-10 [&_svg]:size-5" : "size-8 [&_svg]:size-4",
-            )}
-        >
-            <BoxesIcon aria-hidden />
-        </span>
-    );
-}
 
 function Header({
     space,
@@ -96,7 +83,7 @@ function Header({
                         <ArrowLeftIcon />
                     </Link>
                 </Button>
-                <SpaceMark size="lg" />
+                <CharacterAvatar id={space.character} size="lg" resting={isResting(space)} />
                 <div className="min-w-0 flex-1">
                     <h1 className="text-lg font-semibold wrap-anywhere">{space.name}</h1>
                     <p className="hidden flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:flex">
@@ -299,7 +286,7 @@ function SpaceView({ space }: { space: SpaceDetail }) {
                         chat={chat}
                         tasks={[]}
                         turn={turnHere}
-                        avatar={<SpaceMark />}
+                        avatar={<CharacterAvatar id={space.character} />}
                         name={space.name}
                         empty={{
                             title: t("spaces.chat.emptyTitle", { name: space.name }),

@@ -157,7 +157,8 @@ function SayForm({
     const t = useTranslations("web");
     const spaces = useSpaces();
     const repos = useRepos();
-    const list = byCreation(spaces.data ?? []);
+    // A paused or closed workspace takes no messages until it is resumed.
+    const list = byCreation(spaces.data ?? []).filter((s) => s.state === "active");
     const remembered = lastSpace();
     const preferred =
         list.find((s) => s.id === initial)?.id ??

@@ -18,19 +18,31 @@ import {
     accessOf,
     automationRepo,
     automationVersion,
+    changeGoalState,
     countTurnGoal,
     countTurnTask,
+    decideCard,
     mayServe,
+    moveTask,
     ownerMerges,
     spaceOfToken,
 } from "../managers.ts";
 import { projectNow } from "../now.ts";
 import { refKey } from "../refs.ts";
-import type { Goal, GoalState, Space, Store, Task, User } from "../store.ts";
+import type {
+    Goal,
+    GoalState,
+    Space,
+    SpaceCard,
+    SpaceTurnKind,
+    Store,
+    Task,
+    User,
+} from "../store.ts";
 import { userHome } from "../users.ts";
 import { githubRoute } from "./github.ts";
 import { type Answer, oneLineText } from "./shared.ts";
-import { goalInput, memoryRoute, trackedTasks } from "./spaces.ts";
+import { goalInput, memoryRoute, spaceMemoryRoute, trackedTasks } from "./spaces.ts";
 import { tasksRoute } from "./tasks.ts";
 
 // The request again, with a body the agent's route already read and checked.
@@ -56,12 +68,12 @@ const forbidden = (): never => {
 async function signedSpace(
     store: Store,
     req: IncomingMessage,
-): Promise<{ space: Space; chat: string | null }> {
+): Promise<{ space: Space; chat: string | null; kind: SpaceTurnKind }> {
     const token = req.headers["x-olimp-manager"];
     const turn = typeof token === "string" ? spaceOfToken(token) : null;
     const space = turn ? await store.space(turn.space) : undefined;
     if (!turn || !space) throw new HttpError(401, "manager.invalidToken");
-    return { space, chat: turn.goal };
+    return { space, chat: turn.goal, kind: turn.kind };
 }
 
 // What a space's agent may call, and only for the space's projects: reading them, starting and
@@ -74,19 +86,25 @@ export async function spaceAgentRoute(
     cfg: Config,
     req: IncomingMessage,
 ): Promise<Answer> {
-    const { space, chat } = await signedSpace(store, req);
+    const { space, chat, kind } = await signedSpace(store, req);
     const owner = space.author ? ((await store.user(space.author)) ?? null) : null;
     if (space.author && !owner) throw new HttpError(401, "manager.invalidToken");
     const home = owner ? userHome(cfg, owner.id) : cfg.installationHome;
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
     const method = req.method;
+    // Paused or closed during the turn: it may still read, but starts and changes nothing.
+    if (method !== "GET" && space.state !== "active")
+        throw new HttpError(409, "manager.spaceResting", { state: space.state });
     const may = (repo: string, write = false) => {
         const access = accessOf(space, repo);
         if (!access || (write && access !== "write"))
             throw new HttpError(403, "manager.projectForbidden", { repo });
     };
+    // A workspace that asks first starts no work in a look, only after the person's yes.
     const counted = () => {
+        if (space.autonomy === "ask" && kind === "check")
+            throw new HttpError(403, "manager.autonomyAsk");
         if (!countTurnTask(space.id))
             throw new HttpError(429, "manager.turnTasksLimit", { max: MANAGER_TURN_TASKS_MAX });
     };
@@ -207,7 +225,16 @@ export async function spaceAgentRoute(
     // A move of a task the workspace follows, to an open goal or under none, is a card the
     // person approves, in the turn's chat (the workspace's own once the goal of the chat is not
     // open).
-    const proposeMove = async (found: Task, goal: Goal | null, reason: unknown) => {
+    // A workspace that handles everything moves it at once.
+    const proposeMove = async (
+        found: Task,
+        goal: Goal | null,
+        reason: unknown,
+    ): Promise<Answer> => {
+        if (space.autonomy === "all") {
+            await moveTask(store, space.id, found.id, goal?.id ?? null, "agent");
+            return [200, await trackedTasks(store, space.id)];
+        }
         const own = chat ? await store.goal(chat) : undefined;
         return created(
             await store.proposeSpaceCard(space.id, own?.state === "open" ? own.id : null, {
@@ -276,6 +303,17 @@ export async function spaceAgentRoute(
             throw new HttpError(400, "goal.invalidState", { states: AGENT_GOAL_STATES.join(", ") });
         if (goal.state === state || goal.state === "done" || goal.state === "closed")
             throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
+        // A workspace that handles everything changes it at once; the goal's chat hears of it.
+        if (space.autonomy === "all") {
+            const changed = await changeGoalState(store, goal.id, state, {
+                actor: null,
+                agent: true,
+            });
+            return [
+                200,
+                { ...(changed?.goal ?? goal), pausedAutomations: changed?.automations ?? [] },
+            ];
+        }
         // Pausing, finishing and closing wait for the person's approval, in the goal's own chat.
         return created(
             await store.proposeSpaceCard(space.id, goal.id, {
@@ -333,6 +371,11 @@ export async function spaceAgentRoute(
         const key = memory[1] as string;
         if (!GOAL_MEMORY_KEY.test(key)) throw new HttpError(400, "goal.invalidKey");
         const body = await readJson(req);
+        if (body.shared === true)
+            return (
+                (await spaceMemoryRoute(store, replay(req, body), space, key, owner, true)) ??
+                forbidden()
+            );
         const goal = await goalOf(body.goal);
         if (!goal) throw new HttpError(400, "goal.required");
         return (await memoryRoute(store, replay(req, body), goal, key, owner, true)) ?? forbidden();
@@ -376,6 +419,7 @@ async function proposal(
     if (body.kind === "merge") {
         // Its owner could not approve the card: only an admin merges.
         if (!ownerMerges(owner)) throw new HttpError(403, "manager.mergeNeedsAdmin");
+        if (space.merges === "off") throw new HttpError(403, "manager.mergesOff");
         if (typeof body.repo !== "string")
             throw new HttpError(400, "repo.notRegistered", { repo: "" });
         may(body.repo);
@@ -403,7 +447,7 @@ async function proposal(
             throw new HttpError(409, "manager.pullNotOpen", { number });
         if (String(pr.headRefOid).toLowerCase() !== sha)
             throw new HttpError(409, "manager.headMoved", { head: String(pr.headRefOid) });
-        return created(
+        const answer = created(
             await store.proposeSpaceCard(space.id, chat, {
                 kind: "merge",
                 repo: repo.id,
@@ -421,6 +465,19 @@ async function proposal(
                 toGoal: null,
             }),
         );
+        // A workspace that merges automatically approves its own card at once, as its owner, on
+        // the head just checked, in a project it may write to; a read-only project's card and
+        // one another proposal left undecided wait for the person.
+        const proposed = answer[1] as { card: SpaceCard; existing: boolean };
+        if (space.merges === "auto" && !proposed.existing && accessOf(space, repo.id) === "write")
+            return [
+                201,
+                {
+                    ...proposed,
+                    card: await decideCard(store, cfg, space, proposed.card, "approve", owner),
+                },
+            ];
+        return answer;
     }
     if (body.kind === "automation") {
         const id = typeof body.automation === "string" ? body.automation : "";

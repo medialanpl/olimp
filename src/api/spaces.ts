@@ -1,5 +1,5 @@
 import type { IncomingMessage } from "node:http";
-import { AGENT_SPECS } from "../agents.ts";
+import { AGENT_SPECS, type AgentName, DEFAULT_LOGIN, LOGIN_NAME } from "../agents.ts";
 import type { Config } from "../config.ts";
 import { HttpError, readJson, requireAdmin, text } from "../http.ts";
 import { type Locale, localeFrom } from "../i18n.ts";
@@ -20,6 +20,12 @@ import {
     MANAGER_OPTION_MAX,
     MANAGER_PROJECTS_MAX,
     NAME_MAX,
+    SPACE_AUTONOMY,
+    SPACE_BACKUPS_MAX,
+    SPACE_FAILBACK,
+    SPACE_MERGES,
+    SPACE_NOTIFY,
+    SPACE_STATES,
     TITLE_MAX,
 } from "../limits.ts";
 import {
@@ -34,6 +40,7 @@ import {
     MANAGER_AGENTS,
     mayServe,
     moveTask,
+    ownerMerges,
     queuedIn,
     removeGoalFiles,
     removeSpaceFiles,
@@ -48,20 +55,21 @@ import type {
     GoalState,
     Space,
     SpaceAccess,
+    SpaceAgentSlot,
     SpaceInput,
     SpaceProject,
     SpaceRoute,
     Store,
     User,
 } from "../store.ts";
-import { userHome } from "../users.ts";
+import { agentLogins, userHome } from "../users.ts";
 import { scheduled } from "./automations.ts";
 import { moveRoute, routesView, sayInSpace, settleAsked } from "./say.ts";
 import { type Answer, agentOf, effortOf, modelOf, oneLineText, registered } from "./shared.ts";
 
 const ID = "([0-9a-f]{12})";
 const SPACE_PATH = new RegExp(
-    `^/api/spaces/${ID}(?:/(messages|stop|check|goals|seen|visit|routines|cards/${ID}/(approve|reject|dismiss)|questions/${ID}/answer|routes/${ID}/move))?$`,
+    `^/api/spaces/${ID}(?:/(messages|stop|check|goals|seen|visit|routines|cards/${ID}/(approve|reject|dismiss)|questions/${ID}/answer|routes/${ID}/move|memory(?:/([^/]+))?))?$`,
 );
 const GOAL_PATH = new RegExp(
     `^/api/goals/${ID}(?:/(messages|memory(?:/([^/]+))?|tasks/${ID}|automations/${ID}))?$`,
@@ -112,30 +120,97 @@ function stateOf(value: unknown): GoalState {
     return value as GoalState;
 }
 
+// One of `values` for `field`.
+function oneOf<T extends string>(value: unknown, field: string, values: readonly T[]): T {
+    if (!values.includes(value as T))
+        throw new HttpError(400, "space.invalidSetting", { field, values: values.join(", ") });
+    return value as T;
+}
+
+// A login of the owner's agent, by its name (null or the default one's name: their default).
+async function loginOf(
+    cfg: Config,
+    owner: string | null,
+    agent: AgentName,
+    value: unknown,
+): Promise<string | null> {
+    if (value === undefined || value === null || value === DEFAULT_LOGIN) return null;
+    const known =
+        typeof value === "string" && LOGIN_NAME.test(value)
+            ? (await agentLogins(cfg, owner, agent)).some((login) => login.name === value)
+            : false;
+    if (!known)
+        throw new HttpError(400, "space.unknownLogin", {
+            login: String(value).slice(0, 40),
+            agent: AGENT_SPECS[agent].label,
+        });
+    return value as string;
+}
+
+const managerAgent = (value: unknown): AgentName => {
+    const agent = agentOf(value);
+    if (!MANAGER_AGENTS.includes(agent))
+        throw new HttpError(400, "manager.agentUnsupported", {
+            agent: AGENT_SPECS[agent].label,
+            agents: MANAGER_AGENTS.join(", "),
+        });
+    return agent;
+};
+
+// The agents a workspace falls back on, each an agent with its model, level and login.
+async function backupsOf(
+    store: Store,
+    cfg: Config,
+    home: string,
+    owner: string | null,
+    value: unknown,
+): Promise<SpaceAgentSlot[]> {
+    if (!Array.isArray(value) || value.length > SPACE_BACKUPS_MAX)
+        throw new HttpError(400, "space.invalidBackups", { max: SPACE_BACKUPS_MAX });
+    const list: SpaceAgentSlot[] = [];
+    for (const entry of value) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry))
+            throw new HttpError(400, "space.invalidBackups", { max: SPACE_BACKUPS_MAX });
+        const slot = entry as Record<string, unknown>;
+        const agent = managerAgent(slot.agent);
+        const model = modelOf(slot.model);
+        list.push({
+            agent,
+            model,
+            effort: await effortOf(store, cfg, home, slot.effort, agent, model),
+            login: await loginOf(cfg, owner, agent, slot.login),
+        });
+    }
+    return list;
+}
+
 // A whole space from a body, over `current` for a change: what the body leaves out stays.
+// `owner` is the account whose logins the agents run on (null: the installation's).
 export async function spaceInput(
     store: Store,
     cfg: Config,
     home: string,
     body: Record<string, unknown>,
     current?: Space,
+    owner: string | null = current?.author ?? null,
 ): Promise<SpaceInput> {
     const has = (key: string) => body[key] !== undefined;
     const projects = has("projects") ? projectsOf(body.projects) : (current?.projects ?? []);
     for (const { repo } of has("projects") ? projects : [])
         if (!(await store.repo(repo))) throw new HttpError(400, "repo.notRegistered", { repo });
-    const agent = has("agent") ? agentOf(body.agent) : (current?.agent ?? "claude");
-    if (!MANAGER_AGENTS.includes(agent))
-        throw new HttpError(400, "manager.agentUnsupported", {
-            agent: AGENT_SPECS[agent].label,
-            agents: MANAGER_AGENTS.join(", "),
-        });
+    const agent = has("agent") ? managerAgent(body.agent) : (current?.agent ?? "claude");
     const model = has("model") ? modelOf(body.model) : (current?.model ?? null);
     // A new agent or model drops a level it may not take, as a continuation does.
     const effort = has("effort")
         ? await effortOf(store, cfg, home, body.effort, agent, model)
         : current && current.agent === agent && current.model === model
           ? current.effort
+          : null;
+    // Another agent has logins of its own.
+    const login = has("login")
+        ? await loginOf(cfg, owner, agent, body.login)
+        : current && current.agent === agent
+          ? current.login
           : null;
     return {
         name: has("name")
@@ -151,7 +226,45 @@ export async function spaceInput(
         agent,
         model,
         effort,
+        login,
+        backups: has("backups")
+            ? await backupsOf(store, cfg, home, owner, body.backups)
+            : (current?.backups ?? []),
+        failback: has("failback")
+            ? oneOf(body.failback, "failback", SPACE_FAILBACK)
+            : (current?.failback ?? "auto"),
+        character: has("character")
+            ? characterOf(body.character)
+            : (current?.character ?? DEFAULT_CHARACTER),
+        autonomy: has("autonomy")
+            ? oneOf(body.autonomy, "autonomy", SPACE_AUTONOMY)
+            : (current?.autonomy ?? "routine"),
+        notify: has("notify")
+            ? oneOf(body.notify, "notify", SPACE_NOTIFY)
+            : (current?.notify ?? "decisions"),
+        merges: has("merges")
+            ? oneOf(body.merges, "merges", SPACE_MERGES)
+            : (current?.merges ?? "card"),
     };
+}
+
+// Merging at once is an admin's, as merging is: only a workspace whose owner may merge takes it
+// (`owner` null: no accounts).
+export function mayMergeAuto(input: Pick<SpaceInput, "merges">, owner: User | null): void {
+    if (input.merges === "auto" && !ownerMerges(owner))
+        throw new HttpError(403, "space.autoMergeNeedsAdmin");
+}
+
+// The agent that answers now: 0 the first, else a backup's number.
+function slotOf(value: unknown, input: Pick<SpaceInput, "backups">): number {
+    if (
+        typeof value !== "number" ||
+        !Number.isInteger(value) ||
+        value < 0 ||
+        value > input.backups.length
+    )
+        throw new HttpError(400, "space.invalidSlot", { max: input.backups.length });
+    return value;
 }
 
 // A whole goal from a body (the title under `field`), over `current` for a change.
@@ -200,7 +313,9 @@ export const TOLD_ROLES = ["manager", "notice"];
 
 // What waits in a chat and the latest the agent told the person there (the panel's time and
 // unread mark).
-export async function chatState(store: Store, space: string, scope: ChatScope) {
+// With `preview`, the latest comes with the start of its text (the sidebar's line under a
+// workspace).
+export async function chatState(store: Store, space: string, scope: ChatScope, preview = false) {
     const latest = await store.latestSpaceMessage(space, scope, TOLD_ROLES);
     return {
         queued: await queuedIn(store, space, scope),
@@ -212,10 +327,13 @@ export async function chatState(store: Store, space: string, scope: ChatScope) {
                   role: latest.role,
                   notice: latest.notice,
                   createdAt: latest.createdAt,
+                  ...(preview && { text: latest.text.slice(0, PREVIEW_MAX) }),
               }
             : null,
     };
 }
+
+const PREVIEW_MAX = 200;
 
 // Whose marks of what was seen a request reads and writes: the account's, '' without accounts.
 const viewerOf = (actor: User | null) => actor?.id ?? "";
@@ -237,11 +355,12 @@ type Seen = Awaited<ReturnType<typeof seenOf>>;
 // last opened the space.
 async function spaceView(store: Store, space: Space, actor: User | null, known?: Seen) {
     const goals = await store.goals(space.id);
-    const own = await chatState(store, space.id, { goal: null });
+    const own = await chatState(store, space.id, { goal: null }, true);
     const all = await chatState(store, space.id, {});
     const seen = known ?? (await seenOf(store, space.id, actor));
     return {
         ...space,
+        memory: (await store.spaceMemory(space.id)).length,
         goalCount: goals.length,
         openGoals: goals.filter((g) => g.state === "open").length,
         queued: all.queued,
@@ -393,7 +512,7 @@ async function waitingView(store: Store, actor: User | null) {
     for (const space of (await store.spaces()).filter((s) => sees(s, actor))) {
         const goals = await store.goals(space.id);
         const seen = await seenOf(store, space.id, actor);
-        const where = { id: space.id, name: space.name };
+        const where = { id: space.id, name: space.name, character: space.character };
         named.push(...goals.map((g) => ({ id: g.id, title: g.title, space: g.space })));
         const goalOf = (id: string | null) => {
             const goal = id ? goals.find((g) => g.id === id) : undefined;
@@ -501,6 +620,12 @@ export async function dropGoal(store: Store, cfg: Config, goal: Goal): Promise<v
     removeGoalFiles(cfg, goal.space, goal.id);
 }
 
+// A paused or closed workspace takes nothing that would start a turn.
+export function mustBeActive(space: Space): void {
+    if (space.state !== "active")
+        throw new HttpError(409, "space.notActive", { space: space.name, state: space.state });
+}
+
 // A person's message in a chat, which starts a turn there; only an open goal takes one. In the
 // workspace's own chat each of its requests first goes where it belongs (src/api/say.ts), and
 // only what stays with the agent starts a turn; `route: false` sends it all to the agent.
@@ -513,6 +638,7 @@ export async function postMessage(
     actor: User | null,
     locale: Locale = "en",
 ) {
+    mustBeActive(space);
     if (goal && goal.state !== "open")
         throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
     const said = text(body.text, "text", MANAGER_MESSAGE_MAX);
@@ -576,7 +702,9 @@ export async function answer(
     const found = await store.spaceQuestion(questionId);
     if (!found || found.space !== space.id || (chats && !chats.includes(found.goal)))
         throw new HttpError(404, "manager.questionNotFound", { question: questionId });
-    // An answer starts a turn in the question's chat, which only an open goal takes.
+    // An answer starts a turn in the question's chat, which only an open goal takes, of an
+    // active workspace.
+    mustBeActive(space);
     const goal = found.goal ? await store.goal(found.goal) : null;
     if (goal && goal.state !== "open")
         throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
@@ -646,7 +774,15 @@ async function spaceRoute(
             return [200, await Promise.all(spaces.map((s) => spaceView(store, s, actor)))];
         }
         if (method === "POST") {
-            const input = await spaceInput(store, cfg, home, await readJson(req));
+            const input = await spaceInput(
+                store,
+                cfg,
+                home,
+                await readJson(req),
+                undefined,
+                ownerKey(actor),
+            );
+            mayMergeAuto(input, actor);
             return [
                 201,
                 await spaceView(store, await store.createSpace(input, ownerKey(actor)), actor),
@@ -654,7 +790,7 @@ async function spaceRoute(
         }
         return undefined;
     }
-    const [, id = "", action, card, decision, question, route] = SPACE_PATH.exec(path) ?? [];
+    const [, id = "", action, card, decision, question, route, key] = SPACE_PATH.exec(path) ?? [];
     const space = await ownSpace(store, id, actor);
     const locale = localeFrom(req.headers["accept-language"]);
     if (!action) {
@@ -671,9 +807,26 @@ async function spaceRoute(
             ];
         }
         if (method === "PATCH") {
-            const input = await spaceInput(store, cfg, home, await readJson(req), space);
-            const updated = (await store.updateSpace(id, input)) as Space;
-            return [200, await spaceView(store, updated, actor)];
+            const body = await readJson(req);
+            const state =
+                body.state !== undefined ? oneOf(body.state, "state", SPACE_STATES) : null;
+            const input = await spaceInput(store, cfg, home, body, space);
+            if (input.merges !== space.merges)
+                mayMergeAuto(
+                    input,
+                    space.author ? ((await store.user(space.author)) ?? null) : null,
+                );
+            const slot = body.agentSlot !== undefined ? slotOf(body.agentSlot, input) : undefined;
+            await store.updateSpace(id, input, slot);
+            if (state) {
+                const changed = await store.setSpaceState(id, state, ownerKey(actor));
+                // A turn at work ends with the pause: a resting workspace starts nothing.
+                if (state !== "active") stopSpace(id);
+                // What waited while it rested gets its turns now.
+                if (changed && changed.previous !== "active" && state === "active")
+                    wakeSpace(store, cfg, id);
+            }
+            return [200, await spaceView(store, (await store.space(id)) as Space, actor)];
         }
         if (method === "DELETE") {
             await dropSpace(store, cfg, id);
@@ -724,6 +877,12 @@ async function spaceRoute(
     }
     if (action === "routines")
         return method === "GET" ? [200, await routinesView(store, space)] : undefined;
+    if (action === "memory")
+        return method === "GET" ? [200, await store.spaceMemory(id)] : undefined;
+    if (action?.startsWith("memory/")) {
+        if (!GOAL_MEMORY_KEY.test(key ?? "")) throw new HttpError(400, "goal.invalidKey");
+        return spaceMemoryRoute(store, req, space, key as string, actor, false);
+    }
     if (method !== "POST") return undefined;
     if (action === "seen") return [200, await markSeen(store, space, await readJson(req), actor)];
     if (action === "visit") return [200, { previous: await store.visitSpace(viewerOf(actor), id) }];
@@ -757,12 +916,16 @@ async function sayNew(
     const access = body.access ?? "write";
     if (access !== "write" && access !== "read") throw new HttpError(400, "space.invalidAccess");
     const home = actor ? userHome(cfg, actor.id) : cfg.installationHome;
-    const [found] = (await store.spaces())
+    const own = (await store.spaces())
         .filter((s) => s.author === ownerKey(actor) && accessOf(s, repo))
         .sort(
             (a, b) =>
                 a.projects.length - b.projects.length || b.updatedAt.localeCompare(a.updatedAt),
         );
+    const found = own.find((s) => s.state === "active");
+    // A paused workspace of the project is resumed, not doubled; a closed one is put away.
+    const paused = own.find((s) => s.state === "paused");
+    if (!found && paused) mustBeActive(paused);
     const space =
         found ??
         (await store.createSpace(
@@ -909,6 +1072,36 @@ async function goalRoute(
                 throw new HttpError(404, "goal.automationNotLinked", { automation });
             return [200, await goalAutomations(store, goal)];
         }
+    }
+    return undefined;
+}
+
+// Writing and dropping an entry of a workspace's shared memory, by a person or its agent.
+export async function spaceMemoryRoute(
+    store: Store,
+    req: IncomingMessage,
+    space: Space,
+    key: string,
+    actor: User | null,
+    byAgent: boolean,
+): Promise<Answer | undefined> {
+    if (req.method === "PUT") {
+        const body = await readJson(req);
+        const entry = await store.setSpaceMemory(
+            space.id,
+            key,
+            oneLineText(body.text, "text", GOAL_MEMORY_TEXT_MAX),
+            byAgent ? null : ownerKey(actor),
+            byAgent,
+            GOAL_MEMORY_MAX,
+        );
+        if (!entry) throw new HttpError(409, "space.memoryFull", { max: GOAL_MEMORY_MAX });
+        return [200, entry];
+    }
+    if (req.method === "DELETE") {
+        if (!(await store.deleteSpaceMemory(space.id, key)))
+            throw new HttpError(404, "space.memoryNotFound", { key });
+        return [200, await store.spaceMemory(space.id)];
     }
     return undefined;
 }

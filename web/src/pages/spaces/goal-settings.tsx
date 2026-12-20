@@ -4,7 +4,6 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { ErrorState, FormActions, Loading, PageHeader } from "@/components/page";
 import { CardSkeleton, PageHeaderSkeleton } from "@/components/skeletons";
-import { CharacterGallery } from "@/components/spaces/form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -21,7 +20,6 @@ const fieldsOf = (g: GoalDetail): GoalFields => ({
     title: g.title,
     purpose: g.purpose,
     instructions: g.instructions,
-    character: g.character,
 });
 
 function SettingsForm({ goal }: { goal: GoalDetail }) {
@@ -94,10 +92,6 @@ function SettingsForm({ goal }: { goal: GoalDetail }) {
                                 {t("spaces.goalSettings.instructionsHint")}
                             </p>
                         </div>
-                        <CharacterGallery
-                            value={draft.character}
-                            onChange={(character) => set({ character })}
-                        />
                         <FormActions error={update.error}>
                             <Button
                                 type="submit"
