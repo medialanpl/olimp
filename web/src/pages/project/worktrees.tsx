@@ -559,7 +559,7 @@ function OnDisk({ repo }: { repo: Repo }) {
     );
 }
 
-// How many finished worktrees stay, and the ones on disk now.
+// As in Cezar: how many finished worktrees stay, the scripts around each, the ones on disk now.
 export function Worktrees({ repo }: { repo: Repo }) {
     const t = useTranslations("web");
     if (!repo.git)
@@ -572,11 +572,11 @@ export function Worktrees({ repo }: { repo: Repo }) {
         );
     return (
         <>
-            <Section title={t("repo.scripts.title")} description={t("repo.scripts.hint")}>
-                <Scripts repo={repo} />
-            </Section>
             <Section title={t("repo.keepTitle")} description={t("repo.keepHint")}>
                 <Keep repo={repo} />
+            </Section>
+            <Section title={t("repo.scripts.title")} description={t("repo.scripts.hint")}>
+                <Scripts repo={repo} />
             </Section>
             <Section title={t("repo.onDiskTitle")} description={t("repo.onDiskHint")}>
                 <OnDisk repo={repo} />

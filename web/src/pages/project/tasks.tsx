@@ -1,9 +1,9 @@
 import {
-    CircleDotIcon,
     FolderInputIcon,
     GitBranchIcon,
     GitMergeIcon,
     GitPullRequestDraftIcon,
+    ListChecksIcon,
     MessageSquareCodeIcon,
     SaveIcon,
     SparklesIcon,
@@ -14,7 +14,6 @@ import {
 import { type FormEvent, type ReactNode, useState } from "react";
 import { useTranslations } from "use-intl";
 import { FormActions, FormError } from "@/components/page";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -134,7 +133,7 @@ export function Toggle({
     label,
 }: {
     repo: Repo;
-    field: "teamSkills" | "draftPr" | "typeLabel" | "prReview" | "memory";
+    field: "teamSkills" | "typeLabel" | "prReview" | "memory";
     label: string;
 }) {
     const t = useTranslations("web");
@@ -312,6 +311,7 @@ function DefaultSkill({ repo }: { repo: Repo }) {
     );
 }
 
+// Cezar's "Required checks": one command per line, which every prompt asks the agent to run.
 function Commands({ repo }: { repo: Repo }) {
     const t = useTranslations("web");
     const [text, setText] = useState(repo.commands.join("\n"));
@@ -330,93 +330,58 @@ function Commands({ repo }: { repo: Repo }) {
         );
     };
     return (
-        <Section title={t("repo.commandsTitle")} description={t("repo.commandsHint")}>
-            <form onSubmit={submit} className="space-y-3">
-                <Label htmlFor="commands" className="sr-only">
-                    {t("repo.commandsTitle")}
-                </Label>
-                <Textarea
-                    id="commands"
-                    value={text}
-                    spellCheck={false}
-                    placeholder={"pnpm typecheck\npnpm lint\npnpm run test"}
-                    className="font-mono"
-                    onChange={(e) => setText(e.target.value)}
-                />
-                <FormActions error={write.error}>
-                    <Button type="submit" disabled={write.isPending || !changed}>
-                        <SaveIcon />
-                        {t("common.save")}
-                    </Button>
-                    <span className="text-sm text-muted-foreground">
-                        {write.isSuccess && !changed
-                            ? t("repo.saved")
-                            : t("repo.commandsCount", { count: commands.length })}
-                    </span>
-                </FormActions>
-            </form>
-        </Section>
+        <form onSubmit={submit} className="space-y-3">
+            <Textarea
+                id="commands"
+                value={text}
+                spellCheck={false}
+                placeholder={"pnpm typecheck\npnpm lint\npnpm run test"}
+                className="font-mono"
+                onChange={(e) => setText(e.target.value)}
+            />
+            <FormActions error={write.error}>
+                <Button type="submit" disabled={write.isPending || !changed}>
+                    <SaveIcon />
+                    {t("common.save")}
+                </Button>
+                <span className="text-sm text-muted-foreground">
+                    {write.isSuccess && !changed
+                        ? t("repo.saved")
+                        : t("repo.commandsCount", { count: commands.length })}
+                </span>
+            </FormActions>
+        </form>
     );
 }
 
-function Issues({ repo }: { repo: Repo }) {
+// Cezar's "When a task finishes", as far as OLIMP goes: the pull request opens ready or as a draft.
+function TaskFinishSelect({ repo }: { repo: Repo }) {
     const t = useTranslations("web");
-    const [label, setLabel] = useState(repo.issueLabel ?? "olimp");
     const write = useRepoWrite(repo.id);
-    const submit = (event: FormEvent) => {
-        event.preventDefault();
-        if (label.trim())
-            write.mutate({ method: "PUT", path: "issues", body: { label: label.trim() } });
-    };
     return (
-        <Section
-            title={t("repo.issuesTitle")}
-            description={t("repo.issuesHint")}
-            action={
-                <Badge variant={repo.issueLabel ? "constructive" : "secondary"}>
-                    <CircleDotIcon />
-                    {repo.issueLabel ? t("repo.on") : t("repo.off")}
-                </Badge>
-            }
-        >
-            {repo.github ? (
-                <form onSubmit={submit} className="space-y-3">
-                    <div className="space-y-2">
-                        <Label htmlFor="issue-label">{t("repo.label")}</Label>
-                        <Input
-                            id="issue-label"
-                            value={label}
-                            maxLength={50}
-                            className="sm:max-w-xs"
-                            onChange={(e) => setLabel(e.target.value)}
-                        />
-                    </div>
-                    <FormActions error={write.error}>
-                        <Button type="submit" disabled={write.isPending || !label.trim()}>
-                            <SaveIcon />
-                            {repo.issueLabel ? t("common.save") : t("repo.enable")}
-                        </Button>
-                        {repo.issueLabel && (
-                            <Button
-                                type="button"
-                                variant="outline"
-                                disabled={write.isPending}
-                                onClick={() => write.mutate({ method: "DELETE", path: "issues" })}
-                            >
-                                {t("repo.disable")}
-                            </Button>
-                        )}
-                    </FormActions>
-                </form>
-            ) : (
-                <p className="text-sm text-muted-foreground">{t("repo.issuesGithubOnly")}</p>
-            )}
-        </Section>
+        <>
+            <Select
+                value={repo.settings.taskFinish}
+                disabled={write.isPending}
+                onValueChange={(value) =>
+                    write.mutate({ method: "PATCH", path: "settings", body: { taskFinish: value } })
+                }
+            >
+                <SelectTrigger id="taskFinish" className="w-full sm:max-w-md">
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="pr">{t("repo.taskFinishPr")}</SelectItem>
+                    <SelectItem value="draft-pr">{t("repo.taskFinishDraftPr")}</SelectItem>
+                </SelectContent>
+            </Select>
+            <FormError error={write.error} />
+        </>
     );
 }
 
-// The task settings: where tasks work and from which branch, the checks
-// agents run, and GitHub issues as a task source.
+// The task settings in Cezar's cards: where tasks work, the skills a new task starts with, and
+// what a finished task does. The pull request extras below the finish are OLIMP's own.
 export function Tasks({ repo }: { repo: Repo }) {
     const t = useTranslations("web");
     return (
@@ -432,6 +397,14 @@ export function Tasks({ repo }: { repo: Repo }) {
                         <Workspace repo={repo} />
                     </Row>
                     <Row
+                        icon={<ListChecksIcon />}
+                        id="commands"
+                        title={t("repo.commandsTitle")}
+                        hint={t("repo.commandsHint")}
+                    >
+                        <Commands repo={repo} />
+                    </Row>
+                    <Row
                         icon={<GitBranchIcon />}
                         id="base-branch"
                         title={t("repo.baseTitle")}
@@ -441,7 +414,7 @@ export function Tasks({ repo }: { repo: Repo }) {
                     </Row>
                 </div>
             </Section>
-            <Section title={t("repo.composerTitle")} description={t("repo.composerHint")}>
+            <Section title={t("repo.skillsTitle")}>
                 <div className="divide-y">
                     <Row
                         icon={<SparklesIcon />}
@@ -465,12 +438,12 @@ export function Tasks({ repo }: { repo: Repo }) {
                 <div className="divide-y">
                     <Row
                         icon={<GitPullRequestDraftIcon />}
-                        id="draftPr"
-                        title={t("repo.draftPrTitle")}
-                        hint={t("repo.draftPrHint")}
+                        id="taskFinish"
+                        title={t("repo.taskFinishTitle")}
+                        hint={t("repo.taskFinishHint")}
                     >
                         {repo.github ? (
-                            <Toggle repo={repo} field="draftPr" label={t("repo.draftPrTitle")} />
+                            <TaskFinishSelect repo={repo} />
                         ) : (
                             <p className="text-sm text-muted-foreground">
                                 {t("repo.noPullRequests")}
@@ -523,8 +496,6 @@ export function Tasks({ repo }: { repo: Repo }) {
                     )}
                 </div>
             </Section>
-            <Commands repo={repo} />
-            <Issues key={repo.issueLabel} repo={repo} />
         </>
     );
 }

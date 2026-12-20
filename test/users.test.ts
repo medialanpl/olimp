@@ -314,7 +314,7 @@ test("tasks, automations, workflows, runs, notes and memory record their author"
     // Reviews run as whoever turned them on, not as whoever saves the settings later.
     const settings = "/api/repos/demo/settings";
     await call("PATCH", settings, as(member.token, { prReview: true }));
-    await call("PATCH", settings, as(admin.token, { prReview: true, draftPr: true }));
+    await call("PATCH", settings, as(admin.token, { prReview: true, taskFinish: "draft-pr" }));
     assert.equal((await store.repo("demo"))?.settings.prReviewAuthor, member.id);
 });
 

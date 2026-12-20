@@ -167,6 +167,8 @@ test("a project's own settings change field by field, and the composer's default
     }
     const flags = await call("PATCH", "/api/repos/site/settings", { teamSkills: "no" });
     assert.equal(flags.json.code, "field.invalidBoolean");
+    const finish = await call("PATCH", "/api/repos/site/settings", { taskFinish: "stop" });
+    assert.equal(finish.json.code, "project.invalidTaskFinish");
 });
 
 test("the default skill is stored canonical, and team skills can be left out of the list", async () => {
@@ -179,7 +181,7 @@ test("the default skill is stored canonical, and team skills can be left out of 
     const saved = await call("PATCH", "/api/repos/site/settings", {
         defaultSkill: "./tidy",
         teamSkills: false,
-        draftPr: true,
+        taskFinish: "draft-pr",
         worktreeScripts: {
             afterCreate: [
                 {
@@ -193,11 +195,11 @@ test("the default skill is stored canonical, and team skills can be left out of 
     assert.equal(saved.status, 200, JSON.stringify(saved.json));
     const settings = saved.json.settings as Record<string, unknown>;
     assert.deepEqual(
-        [settings.defaultSkill, settings.teamSkills, settings.draftPr, settings.worktreeScripts],
+        [settings.defaultSkill, settings.teamSkills, settings.taskFinish, settings.worktreeScripts],
         [
             "./tidy",
             false,
-            true,
+            "draft-pr",
             {
                 afterCreate: [
                     {
@@ -807,14 +809,16 @@ test("a project's worktrees on disk are listed with their job and removed when i
     assert.deepEqual([missing.status, missing.json.code], [404, "worktree.notFound"]);
 });
 
-test("settings saved with plain setup commands read back as setup scripts", () => {
+test("settings saved with plain setup commands and the draft switch read back as today's", () => {
     const settings = settingsFrom('{"setupCommands":["pnpm install"],"draftPr":true}');
     assert.deepEqual(settings.worktreeScripts, {
         afterCreate: [{ name: "", command: "pnpm install", timeoutSeconds: null }],
         beforeRemove: [],
     });
-    assert.equal(settings.draftPr, true);
+    assert.equal(settings.taskFinish, "draft-pr");
     assert.equal("setupCommands" in settings, false);
+    assert.equal("draftPr" in settings, false);
+    assert.equal(settingsFrom('{"draftPr":false}').taskFinish, "pr");
 });
 
 test("an ntfy notification shows a gate's Markdown as a short plain excerpt", () => {
