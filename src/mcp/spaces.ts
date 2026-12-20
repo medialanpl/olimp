@@ -2,11 +2,10 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { LOGIN_NAME } from "../agents.ts";
 import {
+    GOAL_KINDS,
     GOAL_MEMORY_KEY,
     GOAL_MEMORY_TEXT_MAX,
     GOAL_STATES,
-    MANAGER_CADENCE_MAX,
-    MANAGER_CADENCE_MIN,
     MANAGER_CHARACTER,
     MANAGER_GOAL_MAX,
     MANAGER_INSTRUCTIONS_MAX,
@@ -59,7 +58,7 @@ const spaceFields = {
     instructions: z
         .string()
         .max(MANAGER_INSTRUCTIONS_MAX)
-        .describe("How its agent should work in every goal: what to watch, what to leave alone"),
+        .describe("Its purpose: what it is for and how its agent should work in every goal"),
     projects: z
         .array(
             z.object({
@@ -67,19 +66,13 @@ const spaceFields = {
                 access: z
                     .enum(["write", "read"])
                     .describe(
-                        "write: its agent may also start and continue tasks there; read: it " +
-                            "only looks, proposes and asks (the default)",
+                        "write: its agent may also start, continue and cancel tasks there; " +
+                            "read: its goals look and propose, but start no work (the default)",
                     ),
             }),
         )
         .max(MANAGER_PROJECTS_MAX)
         .describe("The projects it looks after, each with its access"),
-    cadence: z
-        .number()
-        .int()
-        .min(MANAGER_CADENCE_MIN)
-        .max(MANAGER_CADENCE_MAX)
-        .describe("Minutes between two looks at its projects (15 by default)"),
     agent: z.enum(["claude"]).describe("The agent it runs on; only claude for now"),
     model,
     effort,
@@ -121,22 +114,34 @@ const spaceFields = {
     autonomy: z
         .enum(SPACE_AUTONOMY)
         .describe(
-            "How much its agent does alone: ask (proposes and starts work only after a yes; a " +
-                "look starts nothing), routine (starts tasks itself, asks before goal changes, " +
-                "the default), all (also pauses, finishes, closes goals and moves tasks itself). " +
-                "Merges and automations always follow merges and a card.",
+            "How much its agent does alone: ask (asks before starting work), routine (handles " +
+                "routine work, asks before big changes; the default) or all (handles everything " +
+                "within its rules). It never merges, turns a routine on or finishes a goal " +
+                "without the person.",
         ),
     notify: z
         .enum(SPACE_NOTIFY)
         .describe(
-            "What the panel notifies of: decisions (cards and questions, the default), " +
-                "everything (every answer too) or off",
+            "What the panel notifies of: decisions (cards, questions and what its agent marks " +
+                "important; the default), everything (every answer too) or off",
         ),
     merges: z
         .enum(SPACE_MERGES)
         .describe(
             "A ready pull request: off (no proposal), card (a card the person approves, the " +
                 "default) or auto (merged at once; only an admin's workspace)",
+        ),
+    followUp: z
+        .boolean()
+        .describe(
+            "Follow up on its tasks: its agent replies on its own when a task it started or " +
+                "follows ends or a pull request it watches changes (true by default)",
+        ),
+    cancelAny: z
+        .boolean()
+        .describe(
+            "Cancel any task: its agent may also cancel tasks it did not start in its write " +
+                "projects (false by default)",
         ),
 };
 
@@ -146,17 +151,21 @@ const goalFields = {
         .string()
         .max(MANAGER_GOAL_MAX)
         .describe("What it should achieve and how to tell it is reached"),
-    instructions: z
-        .string()
-        .max(MANAGER_INSTRUCTIONS_MAX)
-        .describe("How the agent should work on this goal"),
-    character: z
-        .string()
-        .regex(MANAGER_CHARACTER)
-        .describe(
-            "No longer shown: the character is the workspace's (olimp_update_space). Kept " +
-                "for one release",
-        ),
+    kind: z
+        .enum(GOAL_KINDS)
+        .describe("once: a one-off goal, done when reached; ongoing: recurring (the default)"),
+    autonomy: z
+        .enum(SPACE_AUTONOMY)
+        .nullable()
+        .describe("How much the agent does alone in this goal; null follows the workspace"),
+    merges: z
+        .enum(SPACE_MERGES)
+        .nullable()
+        .describe("What becomes of this goal's ready pull requests; null follows the workspace"),
+    notify: z
+        .enum(SPACE_NOTIFY)
+        .nullable()
+        .describe("What the panel notifies of in this goal; null follows the workspace"),
 };
 
 // A person's tools: their workspaces (spaces in the API), the goals in them, the chats, cards,
@@ -167,9 +176,9 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
         {
             description:
                 "List the calling account's workspaces (every one while OLIMP has no accounts). " +
-                "A workspace has projects with access, one agent that looks at them every " +
-                "cadence minutes, and goals, each with its own chat. state is active, paused " +
-                "or closed (a paused or closed one starts nothing). Each comes with latest (its " +
+                "A workspace has projects with access, one agent and goals, each with its own " +
+                "chat. state is active or paused (a paused one starts nothing). Each comes " +
+                "with latest (its " +
                 "own chat's latest message with the start of its text), memory (entries of its " +
                 "shared memory), agentSlot (0: the first agent answers, else a backup), turn (what " +
                 "its agent does now, or null, and in which goal's chat), goalCount, openGoals, " +
@@ -183,15 +192,14 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
         "olimp_create_space",
         {
             description:
-                "Create a workspace for the calling account. Its agent looks at its projects " +
-                "every cadence minutes (the model is called only when something new waits on " +
-                "their Now pages) and reports in the workspace's own chat; it works only through " +
-                "OLIMP's tools, with no shell or files, and never merges or turns automations " +
-                "on itself. Add goals with olimp_create_goal.",
+                "Create a workspace for the calling account. Its agent answers in the " +
+                "workspace's chat and its goals' chats and follows up on its tasks and the pull " +
+                "requests it watches; it works only through OLIMP's tools, with no shell or " +
+                "files, and never merges, turns automations on or finishes a goal itself. Add " +
+                "goals with olimp_create_goal.",
             inputSchema: {
                 ...spaceFields,
                 instructions: spaceFields.instructions.optional(),
-                cadence: spaceFields.cadence.optional(),
                 agent: spaceFields.agent.optional(),
                 model: model.optional(),
                 effort: effort.optional(),
@@ -202,6 +210,8 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
                 autonomy: spaceFields.autonomy.optional(),
                 notify: spaceFields.notify.optional(),
                 merges: spaceFields.merges.optional(),
+                followUp: spaceFields.followUp.optional(),
+                cancelAny: spaceFields.cancelAny.optional(),
             },
         },
         (args) => call("POST", "/api/spaces", args),
@@ -222,15 +232,14 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
             description:
                 "Change a workspace: what is left out stays. Another agent, login, name or " +
                 "instructions starts new sessions in every chat. state pauses it (running " +
-                "tasks finish, nothing new starts, messages are refused), closes it (the same, " +
-                "and the panel files it under the closed ones) or resumes it (active), which " +
-                "leaves a notice in its own chat. agentSlot 0 switches back to the first agent.",
+                "tasks finish, nothing new starts, messages are refused) or resumes it " +
+                "(active), which leaves a notice in its own chat. agentSlot 0 switches back to " +
+                "the first agent.",
             inputSchema: {
                 space,
                 name: spaceFields.name.optional(),
                 instructions: spaceFields.instructions.optional(),
                 projects: spaceFields.projects.optional(),
-                cadence: spaceFields.cadence.optional(),
                 agent: spaceFields.agent.optional(),
                 model: model.nullable().optional(),
                 effort: effort.nullable().optional(),
@@ -241,6 +250,8 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
                 autonomy: spaceFields.autonomy.optional(),
                 notify: spaceFields.notify.optional(),
                 merges: spaceFields.merges.optional(),
+                followUp: spaceFields.followUp.optional(),
+                cancelAny: spaceFields.cancelAny.optional(),
                 state: z.enum(SPACE_STATES).optional(),
                 agentSlot: z
                     .number()
@@ -366,9 +377,9 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
         "olimp_check_space",
         {
             description:
-                "Make the workspace's agent look at its projects now and call its model even " +
-                "when nothing new appeared; with nothing worth telling, its chat gets a short " +
-                "notice.",
+                "Make the workspace's agent look at its projects now, read-only: it may ask a " +
+                "question or say what needs the person, but starts and changes nothing; with " +
+                "nothing worth telling, its chat gets a short notice.",
             inputSchema: { space },
         },
         ({ space }) => call("POST", `/api/spaces/${space}/check`),
@@ -436,11 +447,12 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
         [
             "approve",
             "Approve a card of a workspace: OLIMP reads GitHub again and merges the pull " +
-                "request at the head the card names with its method, turns the automation on " +
-                "as it was proposed (and files it under the card's goal), sets the goal's state " +
-                "the card asks for (paused, which turns its automations off; done; or closed, " +
-                "which cancels the tasks the workspace started there that are at work), or moves " +
-                "the task to the goal it names (none when toGoal is null). A card that went " +
+                "request at the head the card names with its method; turns the automation on " +
+                "as it was proposed (and files it under the card's goal); marks the goal done " +
+                "(which turns its automations off); moves the task to the goal it names (none " +
+                "when toGoal is null); splits work off into its own goal (newGoal) or another " +
+                "(toGoal); cleans up goals (merges them into toGoal, deletes them, or both); or " +
+                "hands work over to the workspace toSpace as a new goal there. A card that went " +
                 "stale meanwhile is closed instead (status dismissed, closed says why); a " +
                 "refused merge ends failed with GitHub's reason. Replies with the card.",
         ],
@@ -473,8 +485,9 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
         "olimp_list_goals",
         {
             description:
-                "List a workspace's goals, oldest first, each with its state (open, paused, " +
-                "done, closed) and what waits in its chat. state filters, e.g. open,paused.",
+                "List a workspace's goals, oldest first, each with its kind (once or ongoing), " +
+                "state (open, paused or done) and what waits in its chat. state filters, e.g. " +
+                "open,paused.",
             inputSchema: {
                 space,
                 state: z
@@ -497,8 +510,10 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
                 space,
                 ...goalFields,
                 purpose: goalFields.purpose.optional(),
-                instructions: goalFields.instructions.optional(),
-                character: goalFields.character.optional(),
+                kind: goalFields.kind.optional(),
+                autonomy: goalFields.autonomy.optional(),
+                merges: goalFields.merges.optional(),
+                notify: goalFields.notify.optional(),
             },
         },
         ({ space, ...rest }) => call("POST", `/api/spaces/${space}/goals`, rest),
@@ -517,18 +532,20 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
         "olimp_update_goal",
         {
             description:
-                "Change a goal: what is left out stays; a new title, purpose or instructions " +
-                "starts a new session in its chat. state open, paused, done (reached) or closed " +
-                "(dropped, which cancels the queued and running tasks the workspace started under it): leaving open turns its " +
-                "automations off, and coming back turns them on again only with " +
+                "Change a goal: what is left out stays; a new title or purpose starts a new " +
+                "session in its chat. state open, paused or done (reached); its tasks go on: " +
+                "leaving open turns its automations off, and coming back turns them on again only " +
+                "with " +
                 "resumeAutomations; pausedAutomations names them. Each change leaves a notice " +
                 "in the goal's chat.",
             inputSchema: {
                 goal,
                 title: goalFields.title.optional(),
                 purpose: goalFields.purpose.optional(),
-                instructions: goalFields.instructions.optional(),
-                character: goalFields.character.optional(),
+                kind: goalFields.kind.optional(),
+                autonomy: goalFields.autonomy.optional(),
+                merges: goalFields.merges.optional(),
+                notify: goalFields.notify.optional(),
                 state: z.enum(GOAL_STATES).optional(),
                 resumeAutomations: z
                     .boolean()

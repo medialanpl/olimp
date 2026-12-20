@@ -1,11 +1,11 @@
 import {
     CheckCircle2Icon,
-    CircleSlashIcon,
+    ChevronDownIcon,
     PauseIcon,
     PlayIcon,
     RotateCcwIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { FormError, Loading } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -18,18 +18,22 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { useGoal, useSpace, useUpdateGoal } from "@/lib/space-queries";
-import { cancelledOnClose } from "@/lib/spaces";
-import type { GoalState, GoalView } from "@/lib/types";
+import { useGoal, useUpdateGoal } from "@/lib/space-queries";
+import type { GoalDetail, GoalState, GoalView } from "@/lib/types";
 
 const STATE_ICON: Record<GoalState, typeof PauseIcon> = {
     open: PlayIcon,
     paused: PauseIcon,
     done: CheckCircle2Icon,
-    closed: CircleSlashIcon,
 };
 
 // What moving a goal from `from` to `to` is called: back to open is Resume after a pause and
@@ -52,9 +56,9 @@ export function StateIcon({ from, to }: { from: GoalState; to: GoalState }) {
     return <Icon />;
 }
 
-// A change of a goal's state after a word of what follows: closing cancels its tasks at work,
-// and coming back offers to turn on again the automations its pause or end turned off. The goal's
-// detail is read only while the dialog is open, for the counts.
+// A change of a goal's state after a word of what follows: its tasks go on, and coming back offers
+// to turn on again the automations its pause or end turned off. The goal's detail is read only
+// while the dialog is open, for that count.
 export function GoalStateDialog({
     space,
     goal,
@@ -69,20 +73,10 @@ export function GoalStateDialog({
     const t = useTranslations("web");
     const label = useStateLabel();
     const detail = useGoal(space, goal.id, asked !== null);
-    // The workspace's projects as they are now, read again when the dialog opens: a task in one
-    // it may only read is not cancelled. Until then the count waits and so does the button.
-    const detailOfSpace = useSpace(space);
-    const { refetch } = detailOfSpace;
-    const open = asked !== null;
-    useEffect(() => {
-        if (open) void refetch();
-    }, [open, refetch]);
-    const projects = detailOfSpace.data?.projects;
-    const counting = detail.isPending || detailOfSpace.isFetching || !projects;
+    const counting = detail.isPending;
     const update = useUpdateGoal(space, goal.id);
     const [resume, setResume] = useState(true);
     const paused = detail.data?.automations.filter((a) => a.pausedWithGoal).length ?? 0;
-    const running = cancelledOnClose(detail.data?.tasks ?? [], projects ?? []);
     const close = () => {
         update.reset();
         onClose();
@@ -106,11 +100,7 @@ export function GoalStateDialog({
                         </Loading>
                     ) : (
                         <DialogDescription>
-                            {asked &&
-                                t(`spaces.goalConfirm.${asked}`, {
-                                    title: goal.title,
-                                    count: running,
-                                })}
+                            {asked && t(`spaces.goalConfirm.${asked}`, { title: goal.title })}
                         </DialogDescription>
                     )}
                 </DialogHeader>
@@ -126,16 +116,12 @@ export function GoalStateDialog({
                         </Label>
                     </div>
                 )}
-                <FormError error={update.error ?? detail.error ?? detailOfSpace.error} />
+                <FormError error={update.error ?? detail.error} />
                 <DialogFooter>
                     <Button variant="outline" onClick={close}>
                         {t("common.cancel")}
                     </Button>
-                    <Button
-                        variant={asked === "closed" ? "destructive" : "default"}
-                        disabled={update.isPending || counting}
-                        onClick={confirm}
-                    >
+                    <Button disabled={update.isPending || counting} onClick={confirm}>
                         {update.isPending ? (
                             <Spinner />
                         ) : (
@@ -146,5 +132,71 @@ export function GoalStateDialog({
                 </DialogFooter>
             </DialogContent>
         </Dialog>
+    );
+}
+
+// The changes of state a person makes from each state, as Cezar's; the agent only proposes to
+// finish a goal, with a card.
+const NEXT: Record<GoalState, GoalState[]> = {
+    open: ["paused", "done"],
+    paused: ["open", "done"],
+    done: ["open"],
+};
+
+// Changing a goal's state: pausing at once, the rest after a word of what follows.
+export function StateActions({ goal, space }: { goal: GoalDetail; space: string }) {
+    const t = useTranslations("web");
+    const label = useStateLabel();
+    const pause = useUpdateGoal(space, goal.id);
+    const [asked, setAsked] = useState<GoalState | null>(null);
+    const pick = (state: GoalState) =>
+        state === "paused" ? pause.mutate({ state }) : setAsked(state);
+    const [first, ...rest] = NEXT[goal.state];
+    if (!first) return null;
+    return (
+        <>
+            <div className="flex items-center">
+                <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pause.isPending}
+                    onClick={() => pick(first)}
+                    className={rest.length ? "rounded-r-none" : undefined}
+                >
+                    {pause.isPending ? <Spinner /> : <StateIcon from={goal.state} to={first} />}
+                    <span className="hidden sm:inline">{label(goal.state, first)}</span>
+                    <span className="sr-only sm:hidden">{label(goal.state, first)}</span>
+                </Button>
+                {rest.length > 0 && (
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button
+                                variant="outline"
+                                size="icon-sm"
+                                aria-label={t("spaces.goalAction.more")}
+                                className="-ml-px rounded-l-none"
+                            >
+                                <ChevronDownIcon />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                            {rest.map((state) => (
+                                <DropdownMenuItem key={state} onSelect={() => pick(state)}>
+                                    <StateIcon from={goal.state} to={state} />
+                                    {label(goal.state, state)}
+                                </DropdownMenuItem>
+                            ))}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                )}
+            </div>
+            <GoalStateDialog
+                space={space}
+                goal={goal}
+                asked={asked}
+                onClose={() => setAsked(null)}
+            />
+            <FormError error={pause.error} />
+        </>
     );
 }

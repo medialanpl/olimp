@@ -194,7 +194,7 @@ export async function start(folder: string | null = null): Promise<void> {
     startAutoMerge(store, cfg);
     startReferences(store, cfg);
     startNowClock(store, bus);
-    startManagers(store, cfg);
+    startManagers(store, cfg, bus);
     startEventPurge(store);
     startUpdateCheck();
     startLoadMonitor();

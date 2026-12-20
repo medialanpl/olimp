@@ -117,13 +117,24 @@ export const WEBHOOK_URL_MAX = 2000;
 export const AGENT_CONFIG_MAX = 200_000;
 
 // Managers: what a person sets, and what the manager's own tools send.
-export const MANAGER_GOAL_MAX = 4000;
 export const MANAGER_INSTRUCTIONS_MAX = 20_000;
+// A goal's purpose took in its instructions in migration 40, so it holds as much as both did.
+export const MANAGER_GOAL_MAX = 4000 + 2 + MANAGER_INSTRUCTIONS_MAX;
 export const MANAGER_PROJECTS_MAX = 20;
-export const MANAGER_CADENCE_MIN = 5;
-export const MANAGER_CADENCE_MAX = 24 * 60;
-export const MANAGER_CADENCE_DEFAULT = 15;
 export const MANAGER_CHARACTER = /^[a-z][a-z0-9-]{0,31}$/;
+// What a workspace's agent may watch a pull request for, and how many it watches at once.
+export const WATCH_CONDITIONS = [
+    "ci-green",
+    "ci-failed",
+    "mergeable",
+    "conflicting",
+    "review-submitted",
+    "merged-or-closed",
+] as const;
+export const WATCHES_MAX = 30;
+// A goal's opening brief: a few short lines for the plan, what it will ask and when it is done.
+export const GOAL_BRIEF_LINES_MAX = 8;
+export const GOAL_BRIEF_LINE_MAX = 300;
 export const MANAGER_MESSAGE_MAX = 20_000;
 export const MANAGER_REASON_MAX = 2000;
 export const MANAGER_QUESTION_MAX = 1000;
@@ -142,11 +153,13 @@ export const MANAGER_TURN_GOALS_MAX = 3;
 export const GOAL_MEMORY_MAX = 40;
 export const GOAL_MEMORY_TEXT_MAX = 280;
 export const GOAL_MEMORY_KEY = /^[a-z0-9][a-z0-9-]{0,63}$/;
-export const GOAL_STATES = ["open", "paused", "done", "closed"] as const;
+export const GOAL_STATES = ["open", "paused", "done"] as const;
+// A goal done once (One-off) or kept going (Recurring), as in Cezar.
+export const GOAL_KINDS = ["once", "ongoing"] as const;
 // A workspace: its state, how much it does alone, what the panel notifies of, what becomes of a
 // ready pull request, and the agents it falls back on after the first. Its shared memory takes
 // as many entries as a goal's.
-export const SPACE_STATES = ["active", "paused", "closed"] as const;
+export const SPACE_STATES = ["active", "paused"] as const;
 export const SPACE_AUTONOMY = ["ask", "routine", "all"] as const;
 export const SPACE_NOTIFY = ["decisions", "everything", "off"] as const;
 export const SPACE_MERGES = ["off", "card", "auto"] as const;

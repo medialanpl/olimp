@@ -15,7 +15,6 @@ import { SpaceChatSkeleton } from "@/components/skeletons";
 import { Block, ChangesList, GoalsList, TasksList, WaitingList } from "@/components/spaces/aside";
 import { SpaceGoals } from "@/components/spaces/cards";
 import { ChatComposer, ChatView } from "@/components/spaces/chat";
-import { useCadenceLabel } from "@/components/spaces/labels";
 import { PhoneSpaceHome, usePhone } from "@/components/spaces/phone";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,14 +60,8 @@ function Header({
     back?: string;
 }) {
     const t = useTranslations("web");
-    const format = useFormat();
-    const cadence = useCadenceLabel();
     const { check } = useChatActions(space.id);
     const looking = space.turn?.kind === "check" || check.isPending;
-    const next =
-        space.nextCheckAt && Date.parse(space.nextCheckAt) > Date.now()
-            ? t("spaces.chat.next", { when: format.relative(space.nextCheckAt) })
-            : t("spaces.chat.nextSoon");
     return (
         <header className="shrink-0 border-b px-4 py-3 md:px-6">
             <div className="flex items-center gap-3">
@@ -106,10 +99,6 @@ function Header({
                         ) : (
                             <span>{t("spaces.aside.noProjects")}</span>
                         )}
-                        <span aria-hidden>·</span>
-                        <span>{cadence(space.cadence)}</span>
-                        <span aria-hidden>·</span>
-                        <span>{next}</span>
                     </p>
                 </div>
                 <Button

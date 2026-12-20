@@ -712,6 +712,52 @@ export const MIGRATIONS: Migration[] = [
             "text TEXT NOT NULL, author TEXT, by_agent INTEGER NOT NULL, " +
             "updated_at TEXT NOT NULL, PRIMARY KEY (space, key));",
     },
+    // Managers as Cezar's: an answer may be important (its headline notifies); a workspace
+    // follows up on its tasks and may cancel any task when asked to; a goal is one-off or
+    // recurring and may override how much it does alone, its merges and notifications, but keeps
+    // no instructions of its own (they join its purpose); cards propose splits, hand-offs and
+    // clean-ups; a workspace watches pull requests; a tracked task remembers what was told of it.
+    // A goal or workspace no longer closes, and no clock wakes a workspace.
+    {
+        version: 40,
+        sql:
+            "ALTER TABLE space_messages ADD COLUMN important INTEGER NOT NULL DEFAULT 0;\n" +
+            "ALTER TABLE space_messages ADD COLUMN headline TEXT;\n" +
+            "ALTER TABLE spaces ADD COLUMN follow_up INTEGER NOT NULL DEFAULT 1;\n" +
+            "ALTER TABLE spaces ADD COLUMN cancel_any INTEGER NOT NULL DEFAULT 0;\n" +
+            "ALTER TABLE goals ADD COLUMN kind TEXT NOT NULL DEFAULT 'ongoing';\n" +
+            "ALTER TABLE goals ADD COLUMN autonomy TEXT;\n" +
+            "ALTER TABLE goals ADD COLUMN merges TEXT;\n" +
+            "ALTER TABLE goals ADD COLUMN notify TEXT;\n" +
+            "UPDATE goals SET purpose = CASE WHEN purpose = '' THEN instructions " +
+            "ELSE purpose || char(10) || char(10) || instructions END, session_id = NULL " +
+            "WHERE instructions <> '';\n" +
+            "UPDATE goals SET instructions = '';\n" +
+            "ALTER TABLE space_cards ADD COLUMN body TEXT;\n" +
+            "ALTER TABLE space_cards ADD COLUMN message TEXT;\n" +
+            "ALTER TABLE space_cards ADD COLUMN new_goal TEXT;\n" +
+            "ALTER TABLE space_cards ADD COLUMN goals TEXT;\n" +
+            "ALTER TABLE space_cards ADD COLUMN mode TEXT;\n" +
+            "ALTER TABLE space_cards ADD COLUMN to_space TEXT;\n" +
+            "ALTER TABLE space_tasks ADD COLUMN told TEXT;\n" +
+            // What settled before follow-ups existed is not told again.
+            "UPDATE space_tasks SET told = (SELECT status FROM tasks WHERE tasks.id = " +
+            "space_tasks.task AND status IN ('done', 'failed', 'cancelled'));\n" +
+            "CREATE TABLE space_watches (id TEXT PRIMARY KEY, space TEXT NOT NULL, goal TEXT, " +
+            "repo TEXT NOT NULL, number INTEGER NOT NULL, conditions TEXT NOT NULL, " +
+            "fired TEXT NOT NULL DEFAULT '{}', checked_at TEXT, created_at TEXT NOT NULL);\n" +
+            "CREATE UNIQUE INDEX space_watches_pr ON space_watches (space, repo, number);\n" +
+            // Cezar has no closed goal or workspace: a closed goal is done, a closed workspace
+            // paused, and a workspace wakes on what happens, not on a clock.
+            "UPDATE goals SET state = 'done' WHERE state = 'closed';\n" +
+            "UPDATE space_cards SET state = 'done' WHERE kind = 'goal' AND state = 'closed';\n" +
+            "UPDATE space_messages SET text = 'done' WHERE role = 'notice' AND " +
+            "notice IN ('state', 'agentState', 'unanswered') AND text = 'closed';\n" +
+            "UPDATE spaces SET state = 'paused' WHERE state = 'closed';\n" +
+            "UPDATE space_messages SET text = 'paused' WHERE role = 'notice' AND " +
+            "notice = 'spaceState' AND text = 'closed';\n" +
+            "UPDATE spaces SET next_check_at = NULL;",
+    },
 ];
 
 type Row = Record<string, string | number | null>;

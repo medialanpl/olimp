@@ -595,8 +595,8 @@ export interface SpaceProject {
 }
 
 // `active`: its agent works; `paused`: running tasks finish, nothing new starts and what is said
-// waits; `closed`: as paused, and the panel files it under the closed workspaces.
-export type SpaceState = "active" | "paused" | "closed";
+// waits.
+export type SpaceState = "active" | "paused";
 
 // How much its agent does alone, as in Cezar: `ask` proposes and waits for a yes before it starts
 // work, `routine` starts tasks on its own and asks before big changes, `all` also pauses, finishes
@@ -628,8 +628,6 @@ export interface Space extends Authored {
     // How its agent works in every goal, set by its owner.
     instructions: string;
     projects: SpaceProject[];
-    // Minutes between two looks at its projects.
-    cadence: number;
     agent: AgentName;
     model: string | null;
     effort: string | null;
@@ -647,13 +645,17 @@ export interface Space extends Authored {
     autonomy: SpaceAutonomy;
     notify: SpaceNotify;
     merges: SpaceMerges;
+    // Reply on its own when a task it started or follows ends or a pull request it watches
+    // changes.
+    followUp: boolean;
+    // May cancel tasks it did not start, in its write projects.
+    cancelAny: boolean;
     // The session of the workspace's own chat and looks; every goal has its own.
     sessionId: string | null;
-    // The keys of the Now items it has seen; only a new one makes a scheduled look call the model.
+    // The keys of the Now items its last look saw, which the next one marks as new against.
     seenKeys: string[];
-    // Failed looks in a row, which space the next ones out.
+    // Failed looks in a row.
     failures: number;
-    nextCheckAt: string | null;
     checkedAt: string | null;
     // While a turn runs: since when, what it does and in whose chat (`goal`, null for the
     // workspace's own).
@@ -662,14 +664,15 @@ export interface Space extends Authored {
     updatedAt: string;
 }
 
-export type SpaceTurnKind = "chat" | "check";
+// `chat`: a person's message or answer; `check`: a look at the projects the person asked for;
+// `followup`: tasks it follows settled, or pull requests it watches met a condition.
+export type SpaceTurnKind = "chat" | "check" | "followup";
 
 export type SpaceInput = Pick<
     Space,
     | "name"
     | "instructions"
     | "projects"
-    | "cadence"
     | "agent"
     | "model"
     | "effort"
@@ -680,21 +683,28 @@ export type SpaceInput = Pick<
     | "autonomy"
     | "notify"
     | "merges"
+    | "followUp"
+    | "cancelAny"
 >;
 
-// `open`: the agent works on it; `paused`: it waits, its automations are off; `done`: reached;
-// `closed`: dropped without being reached. Only an open goal takes messages and new work.
-export type GoalState = "open" | "paused" | "done" | "closed";
+// `open`: the agent works on it; `paused`: it waits, its automations are off; `done`: reached,
+// as paused. Only an open goal takes messages and new work.
+export type GoalState = "open" | "paused" | "done";
+
+// A one-off goal is reached once; a recurring one keeps going (its routines serve it).
+export type GoalKind = "once" | "ongoing";
 
 export interface Goal {
     id: string;
     space: string;
     title: string;
-    // What it should achieve, and how the agent should work on it.
+    // What it should achieve and how to tell it is reached.
     purpose: string;
-    instructions: string;
-    // No longer shown: the character is the workspace's (migration 39). Kept for one release.
-    character: string;
+    kind: GoalKind;
+    // What it does differently from its workspace; null follows the workspace.
+    autonomy: SpaceAutonomy | null;
+    merges: SpaceMerges | null;
+    notify: SpaceNotify | null;
     state: GoalState;
     // The session of the goal's chat; null starts a new one.
     sessionId: string | null;
@@ -703,7 +713,7 @@ export interface Goal {
     updatedAt: string;
 }
 
-export type GoalInput = Pick<Goal, "title" | "purpose" | "instructions" | "character">;
+export type GoalInput = Pick<Goal, "title" | "purpose" | "kind" | "autonomy" | "merges" | "notify">;
 
 // What the goal's agent keeps in mind in every turn of the goal: a few short entries by key,
 // written by the person or the agent.
@@ -722,9 +732,14 @@ export interface GoalMemoryEntry {
 // the goal left `open` before a turn took the messages above (`unanswered`, its text the state),
 // or that the goal's state changed (`state` by a person, its author, `ref` the card approved;
 // `agentState` by the agent; the text is the new state), in the workspace's own chat that the
-// workspace was paused, closed or resumed (`spaceState`, its author, the text the new state) or
-// that another of its agents answers now (`switched`, the text "<slot> <agent>[ <login>]").
-export type ManagerRole = "person" | "manager" | "answer" | "event" | "notice";
+// workspace was paused or resumed (`spaceState`, its author, the text the new state) or
+// that another of its agents answers now (`switched`, the text "<slot> <agent>[ <login>]"), a
+// task it follows settled (`task`, `ref` the task, the text its state: done, failed or
+// cancelled) or a pull request it watches met a condition (`watch`, the
+// text "<condition> <repo> <number>").
+// `followup`: OLIMP tells the agent that a task it follows settled or a pull request it watches
+// met a condition; these wake a follow-up turn once they settle down.
+export type ManagerRole = "person" | "manager" | "answer" | "event" | "notice" | "followup";
 export type ManagerNotice =
     | "failed"
     | "stopped"
@@ -734,7 +749,10 @@ export type ManagerNotice =
     | "state"
     | "agentState"
     | "spaceState"
-    | "switched";
+    | "switched"
+    | "task"
+    | "watch"
+    | "brief";
 
 export interface SpaceMessage {
     seq: number;
@@ -757,6 +775,9 @@ export interface SpaceMessage {
     durationMs: number | null;
     // On the agent's answer, the tool calls of its turn ("tool: input"), in order.
     tools: string[];
+    // An answer the agent marked to interrupt the person, with its one-line headline.
+    important: boolean;
+    headline: string | null;
     createdAt: string;
 }
 
@@ -772,6 +793,8 @@ export type SpaceMessageInput = Pick<SpaceMessage, "role" | "text"> &
             | "outputTokens"
             | "durationMs"
             | "tools"
+            | "important"
+            | "headline"
         >
     > & { queued?: boolean };
 
@@ -782,9 +805,15 @@ export interface ChatScope {
     shared?: boolean;
 }
 
-// `goal`: the agent asks to finish or close a goal; `move`: to move a task it follows to another
-// goal (or under none). Only a person's approval carries any of them out.
-export type CardKind = "merge" | "automation" | "goal" | "move";
+// `goal`: the agent asks to pause a goal or mark it done (its completion, with the evidence in
+// `reason`); `move`: a split, which takes a task it follows (`task`) or the person's message
+// (`message`, its text in `body`) out of the goal of the card to another goal (`toGoal`), a new
+// one (`newGoal`, its title) or under none; `cleanup`: merging duplicate goals into `toGoal` and
+// deleting empty ones (`goals`, `mode`); `handoff`: a fix (`body`) in a project this workspace
+// cannot write, given to another workspace (`toSpace`) as a new goal (`newGoal`). Only a
+// person's approval carries any of them out.
+export type CardKind = "merge" | "automation" | "goal" | "move" | "cleanup" | "handoff";
+export type CleanupMode = "merge" | "merge-and-delete" | "delete";
 // `approved` while OLIMP carries the decision out, then `done` or `failed`; `dismissed` when the
 // owner set it aside without a decision or it went stale by itself (`closed` says why).
 export type CardStatus = "pending" | "approved" | "rejected" | "dismissed" | "done" | "failed";
@@ -824,6 +853,13 @@ export interface SpaceCard {
     // A move: the task, and the goal it would go to (null: under none).
     task: string | null;
     toGoal: string | null;
+    // See CardKind.
+    newGoal: string | null;
+    message: string | null;
+    body: string | null;
+    goals: string[];
+    mode: CleanupMode | null;
+    toSpace: string | null;
     status: CardStatus;
     closed: CardClosed | null;
     error: string | null;
@@ -850,7 +886,8 @@ export type SpaceCardInput = Pick<
     | "state"
     | "task"
     | "toGoal"
->;
+> &
+    Partial<Pick<SpaceCard, "newGoal" | "message" | "body" | "goals" | "mode" | "toSpace">>;
 
 export interface SpaceQuestion {
     id: string;
@@ -865,10 +902,36 @@ export interface SpaceQuestion {
 }
 
 // A task the workspace's agent started or follows, filed under a goal (null: not filed yet).
+// `told`: the state the workspace last posted a status card for ("done", "failed" or
+// "cancelled"; null once it runs again), so each end is told once.
 export interface SpaceTask {
     task: string;
     goal: string | null;
     started: boolean;
+    told: string | null;
+    createdAt: string;
+}
+
+// A pull request the workspace watches for a goal (null: its own chat): each condition that
+// starts to hold wakes it once per head (`fired`: condition to the head it fired at). It ends
+// when the pull request is merged or closed.
+export type WatchCondition =
+    | "ci-green"
+    | "ci-failed"
+    | "mergeable"
+    | "conflicting"
+    | "review-submitted"
+    | "merged-or-closed";
+
+export interface SpaceWatch {
+    id: string;
+    space: string;
+    goal: string | null;
+    repo: string;
+    number: number;
+    conditions: WatchCondition[];
+    fired: Record<string, string>;
+    checkedAt: string | null;
     createdAt: string;
 }
 

@@ -200,19 +200,13 @@ function UnreadDot() {
     );
 }
 
-// The sidebar's order, the closed ones last.
-function ordered(spaces: SpaceView[]): SpaceView[] {
-    const { open, closed } = orderSpaces(spaces);
-    return [...open, ...closed];
-}
-
 // The workspaces on a phone: one row each with its manager's face, bold while it needs the
 // person.
 export function PhoneSpaceList({ spaces }: { spaces: SpaceView[] }) {
     const t = useTranslations("web");
     return (
         <ul>
-            {ordered(spaces).map((space) => {
+            {orderSpaces(spaces).map((space) => {
                 const waiting = waitingOf(space);
                 return (
                     <Row

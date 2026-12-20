@@ -5,14 +5,20 @@ import {
     ChevronRightIcon,
     CircleHelpIcon,
     CircleSlashIcon,
+    CombineIcon,
+    EyeIcon,
+    ForwardIcon,
     GitMergeIcon,
+    GitPullRequestIcon,
     ListChecksIcon,
+    PauseCircleIcon,
     SendIcon,
+    SplitIcon,
     WrenchIcon,
     XIcon,
     ZapIcon,
 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
 import { Link } from "react-router";
 import { useTranslations } from "use-intl";
 import { agentLabel } from "@/components/agent-mark";
@@ -27,8 +33,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useFormat } from "@/lib/format";
-import { type CardDecision, useAnswerQuestion, useDecideCard } from "@/lib/space-queries";
-import { cardAnchor, cardKindKey, goalPath, questionAnchor, toolCall } from "@/lib/spaces";
+import {
+    type CardDecision,
+    useAnswerQuestion,
+    useDecideCard,
+    useSpaces,
+} from "@/lib/space-queries";
+import {
+    type CardKindKey,
+    cardAnchor,
+    cardKindKey,
+    goalPath,
+    questionAnchor,
+    spacePath,
+    toolCall,
+} from "@/lib/spaces";
 import type {
     AgentName,
     GoalState,
@@ -71,12 +90,29 @@ const CARD_BADGE: Record<
     failed: "destructive",
 };
 
-const CARD_ICON: Record<SpaceCard["kind"], typeof GitMergeIcon> = {
+const CARD_ICON: Record<CardKindKey, typeof GitMergeIcon> = {
     merge: GitMergeIcon,
     automation: ZapIcon,
-    goal: CheckCircle2Icon,
+    "goal.done": CheckCircle2Icon,
+    "goal.paused": PauseCircleIcon,
     move: ArrowRightLeftIcon,
+    split: SplitIcon,
+    cleanup: CombineIcon,
+    handoff: ForwardIcon,
 };
+
+// A workspace by its name, for a hand-off.
+function SpaceName({ id }: { id: string | null }) {
+    const spaces = useSpaces();
+    const space = spaces.data?.find((s) => s.id === id);
+    if (!id) return null;
+    if (!space) return <span className="font-mono text-xs">{id}</span>;
+    return (
+        <Link to={spacePath(space.id)} className="font-medium wrap-anywhere hover:underline">
+            {space.name}
+        </Link>
+    );
+}
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
     return (
@@ -106,6 +142,61 @@ function CardFacts({ card }: { card: SpaceCard }) {
                         {t(`spaces.goalState.${card.state as GoalState}`)}
                     </span>
                 </Fact>
+                {proposed}
+            </dl>
+        );
+    if (card.kind === "move" && card.message)
+        return (
+            <dl className="grid gap-1.5">
+                <Fact label={t("spaces.card.request")}>
+                    <span className="whitespace-pre-wrap wrap-anywhere">{card.body}</span>
+                </Fact>
+                <Fact label={t("spaces.card.to")}>
+                    {card.newGoal ? (
+                        <span className="wrap-anywhere">
+                            {t("spaces.card.newGoal", { title: card.newGoal })}
+                        </span>
+                    ) : (
+                        <GoalName id={card.toGoal} />
+                    )}
+                </Fact>
+                {proposed}
+            </dl>
+        );
+    if (card.kind === "cleanup")
+        return (
+            <dl className="grid gap-1.5 sm:grid-cols-2">
+                <Fact label={t("spaces.card.goals")}>
+                    <span className="inline-flex flex-wrap gap-x-2">
+                        {card.goals.map((id) => (
+                            <GoalName key={id} id={id} />
+                        ))}
+                    </span>
+                </Fact>
+                {card.toGoal && (
+                    <Fact label={t("spaces.card.into")}>
+                        <GoalName id={card.toGoal} />
+                    </Fact>
+                )}
+                {proposed}
+            </dl>
+        );
+    if (card.kind === "handoff")
+        return (
+            <dl className="grid gap-1.5 sm:grid-cols-2">
+                <Fact label={t("spaces.card.workspace")}>
+                    <SpaceName id={card.toSpace} />
+                </Fact>
+                <Fact label={t("fields.project")}>
+                    <code className="font-mono text-xs">{card.repo}</code>
+                </Fact>
+                {card.body && (
+                    <div className="sm:col-span-2">
+                        <Fact label={t("spaces.card.request")}>
+                            <span className="whitespace-pre-wrap wrap-anywhere">{card.body}</span>
+                        </Fact>
+                    </div>
+                )}
                 {proposed}
             </dl>
         );
@@ -162,17 +253,44 @@ function CardFacts({ card }: { card: SpaceCard }) {
     );
 }
 
+// What approving a card says: a split names where the work goes, a clean-up what it does.
+function useApproveLabel() {
+    const t = useTranslations("web");
+    const goals = useContext(SpaceGoals);
+    return (card: SpaceCard, kind: CardKindKey) => {
+        if (kind === "split")
+            return card.newGoal
+                ? t("spaces.card.approve.split.own")
+                : t("spaces.card.approve.split.to", {
+                      goal: goals.find((g) => g.id === card.toGoal)?.title ?? "–",
+                  });
+        if (kind === "cleanup") return t(`spaces.card.approve.cleanup.${card.mode ?? "merge"}`);
+        return t(`spaces.card.approve.${kind}`);
+    };
+}
+
+// What rejecting a card says, as in Cezar: keep the work here, keep the goal open, not now.
+const DECLINE: Partial<Record<CardKindKey, "keep" | "keepOpen" | "notNow">> = {
+    move: "keep",
+    split: "keep",
+    "goal.done": "keepOpen",
+    handoff: "notNow",
+};
+
 // The approval of what only a person decides: a merge pinned to the head the agent looked at,
-// turning an automation on pinned to its settings, pausing, finishing or closing a goal, or moving a
-// task to another goal. Decided, it stays without buttons.
+// turning an automation on pinned to its settings, finishing a goal, moving a task to another
+// goal, splitting work off a goal, cleaning goals up or handing work to another workspace.
+// Decided, it stays without buttons.
 export function ApprovalCard({ card }: { card: SpaceCard }) {
     const t = useTranslations("web");
     const decide = useDecideCard();
     const pending = card.status === "pending";
     const busy = decide.isPending ? decide.variables?.decision : null;
     const act = (decision: CardDecision) => decide.mutate({ card, decision });
-    const Icon = CARD_ICON[card.kind];
     const kind = cardKindKey(card);
+    const Icon = CARD_ICON[kind];
+    const approveLabel = useApproveLabel();
+    const decline = DECLINE[kind];
     return (
         <article
             id={cardAnchor(card.id)}
@@ -197,9 +315,6 @@ export function ApprovalCard({ card }: { card: SpaceCard }) {
                 </Badge>
             </header>
             <CardFacts card={card} />
-            {card.kind === "goal" && card.state === "closed" && pending && (
-                <p className="text-xs text-muted-foreground">{t("spaces.card.closeNote")}</p>
-            )}
             {card.kind === "goal" && card.state === "paused" && pending && (
                 <p className="text-xs text-muted-foreground">{t("spaces.card.pauseNote")}</p>
             )}
@@ -217,7 +332,7 @@ export function ApprovalCard({ card }: { card: SpaceCard }) {
                 <div className="flex flex-wrap items-center gap-2">
                     <Button size="sm" disabled={!!busy} onClick={() => act("approve")}>
                         {busy === "approve" ? <Spinner /> : <Icon />}
-                        {t(`spaces.card.approve.${kind}`)}
+                        {approveLabel(card, kind)}
                     </Button>
                     <Button
                         size="sm"
@@ -226,7 +341,7 @@ export function ApprovalCard({ card }: { card: SpaceCard }) {
                         onClick={() => act("reject")}
                     >
                         {busy === "reject" ? <Spinner /> : <XIcon />}
-                        {t("spaces.card.reject")}
+                        {t(decline ? `spaces.card.decline.${decline}` : "spaces.card.reject")}
                     </Button>
                     <Button
                         size="sm"
@@ -427,21 +542,190 @@ function StateNotice({ message }: { message: SpaceMessage }) {
 // An agent's name from a notice's text, as it came (an agent this panel does not know keeps it).
 const agentName = (agent: string) => agentLabel(agent as AgentName) ?? agent;
 
-const SPACE_STATE_NOTICE: Record<string, "active" | "paused" | "closed"> = {
+const SPACE_STATE_NOTICE: Record<string, "active" | "paused"> = {
     active: "active",
     paused: "paused",
-    closed: "closed",
 };
 
+const TASK_STATES = ["done", "failed", "cancelled"] as const;
+type TaskState = (typeof TASK_STATES)[number];
+
+// A status card OLIMP posts at once when a task the workspace follows settles, before the agent
+// follows up on it, as Cezar's task update.
+export function TaskUpdateCard({
+    message,
+    task,
+}: {
+    message: SpaceMessage;
+    task: TrackedTask | undefined;
+}) {
+    const t = useTranslations("web");
+    const format = useFormat();
+    const state = (TASK_STATES as readonly string[]).includes(message.text)
+        ? (message.text as TaskState)
+        : "done";
+    return (
+        <Link
+            to={`/tasks/${message.ref}`}
+            className={cn(
+                "group flex items-center gap-3 rounded-xl border bg-card px-4 py-3 transition-colors outline-none hover:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+                message.important && "border-destructive/40",
+            )}
+        >
+            <ListChecksIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="text-xs text-muted-foreground">
+                    {t("spaces.update.task")} · {format.dateTime(message.createdAt)}
+                </span>
+                <span className="text-sm font-medium wrap-anywhere">
+                    {task?.title ?? message.ref}
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className={cn("size-1.5 rounded-full", STATUS_DOT[state])} />
+                    {t(`status.${state}`)}
+                    {task?.pr && <RefChip reference={task.pr} />}
+                </span>
+            </span>
+            <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+        </Link>
+    );
+}
+
+const WATCH_CONDITIONS = [
+    "ci-green",
+    "ci-failed",
+    "mergeable",
+    "conflicting",
+    "review-submitted",
+    "merged-or-closed",
+] as const;
+type WatchCondition = (typeof WATCH_CONDITIONS)[number];
+
+// The line a notification says for a status card OLIMP marked important: a task that ended,
+// or a condition of a watched pull request.
+export function useNoticeLine() {
+    const t = useTranslations("web");
+    return useCallback(
+        (notice: { kind: string; text: string }): string => {
+            if (notice.kind === "task") {
+                const state = (TASK_STATES as readonly string[]).includes(notice.text)
+                    ? (notice.text as TaskState)
+                    : "done";
+                return `${t("spaces.update.task")}: ${t(`status.${state}`)}`;
+            }
+            const [condition = "", repo = "", number = ""] = notice.text.split(" ");
+            const known = (WATCH_CONDITIONS as readonly string[]).includes(condition);
+            return `${repo}#${number}: ${known ? t(`spaces.update.condition.${condition as WatchCondition}`) : condition}`;
+        },
+        [t],
+    );
+}
+
+// A pull request the agent watches met a condition: OLIMP's card, before the agent acts on it.
+export function WatchUpdateCard({ message }: { message: SpaceMessage }) {
+    const t = useTranslations("web");
+    const format = useFormat();
+    // "<condition> <repo> <number>"
+    const [condition = "", repo = "", number = ""] = message.text.split(" ");
+    const known = (WATCH_CONDITIONS as readonly string[]).includes(condition);
+    return (
+        <div
+            className={cn(
+                "flex items-center gap-3 rounded-xl border bg-card px-4 py-3",
+                message.important && "border-destructive/40",
+            )}
+        >
+            <GitPullRequestIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="text-xs text-muted-foreground">
+                    {t("spaces.update.watch")} · {format.dateTime(message.createdAt)}
+                </span>
+                <span className="text-sm font-medium break-all">
+                    {repo}#{number}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                    {known
+                        ? t(`spaces.update.condition.${condition as WatchCondition}`)
+                        : condition}
+                </span>
+            </span>
+            <EyeIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        </div>
+    );
+}
+
+interface Brief {
+    purpose?: string;
+    steps?: string[];
+    asks?: string[];
+    done?: string[];
+}
+
+const briefOf = (text: string): Brief => {
+    try {
+        const parsed = JSON.parse(text) as unknown;
+        return parsed && typeof parsed === "object" ? (parsed as Brief) : {};
+    } catch {
+        return {};
+    }
+};
+
+// The brief a goal the agent created opens with, as Cezar's: the goal, the plan, what it will ask
+// the person and when it is done.
+export function BriefCard({ message }: { message: SpaceMessage }) {
+    const t = useTranslations("web");
+    const brief = briefOf(message.text);
+    const list = (items: string[] | undefined, ordered = false) => {
+        if (!items?.length) return null;
+        const Tag = ordered ? "ol" : "ul";
+        return (
+            <Tag className={cn("space-y-0.5 pl-5 text-sm", ordered ? "list-decimal" : "list-disc")}>
+                {items.map((item, i) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the same line may repeat, in order.
+                    <li key={i} className="wrap-anywhere">
+                        {item}
+                    </li>
+                ))}
+            </Tag>
+        );
+    };
+    const section = (label: string, body: ReactNode) =>
+        body && (
+            <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">{label}</p>
+                {body}
+            </div>
+        );
+    return (
+        <article
+            aria-label={t("spaces.brief.title")}
+            className="space-y-3 rounded-xl border bg-card p-4"
+        >
+            {section(
+                t("spaces.brief.goal"),
+                brief.purpose ? (
+                    <p className="text-sm whitespace-pre-wrap wrap-anywhere">{brief.purpose}</p>
+                ) : null,
+            )}
+            {section(t("spaces.brief.plan"), list(brief.steps, true))}
+            {section(t("spaces.brief.asks"), list(brief.asks))}
+            {section(t("spaces.brief.done"), list(brief.done))}
+        </article>
+    );
+}
+
 // What OLIMP says of a turn: it failed (with the agent's own output), stopped, was cut off by a
-// restart, a look asked for found nothing, the goal's state changed, the workspace was paused,
-// closed or resumed, or another of its agents answers now.
+// restart, a look asked for found nothing, the goal's state changed, the workspace was paused or
+// resumed, or another of its agents answers now.
 export function NoticeLine({ message }: { message: SpaceMessage }) {
     const t = useTranslations("web");
     const format = useFormat();
     const [open, setOpen] = useState(false);
     const kind = message.notice ?? "failed";
     const failed = kind === "failed";
+    if (kind === "brief") return <BriefCard message={message} />;
+    if (kind === "watch") return <WatchUpdateCard message={message} />;
+    if (kind === "task") return <TaskUpdateCard message={message} task={undefined} />;
     if (kind === "state" || kind === "agentState")
         return (
             <div className="flex justify-center text-center text-xs">

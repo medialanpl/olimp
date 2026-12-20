@@ -6,7 +6,6 @@ import { agentLabel } from "@/components/agent-mark";
 import { AgentSelect, EffortSelect, ModelSelect } from "@/components/agent-select";
 import { CharacterAvatar } from "@/components/character-avatar";
 import { FormError, Loading } from "@/components/page";
-import { useCadenceLabel } from "@/components/spaces/labels";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -19,11 +18,12 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CHARACTERS } from "@/lib/characters";
 import { useAgents, useBranches, useRepos, useSetBaseBranch } from "@/lib/queries";
 import type { SpaceFields } from "@/lib/space-queries";
-import { CADENCES, MANAGER_AGENTS } from "@/lib/spaces";
+import { MANAGER_AGENTS } from "@/lib/spaces";
 import type { AgentName, Repo, SpaceAccess, SpaceProject, SpaceView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { SPACE_BACKUPS_MAX } from "../../../../src/limits.ts";
@@ -210,35 +210,29 @@ export function ProjectsPicker({
     );
 }
 
-export function CadenceSelect({
-    value,
+// A setting that is on or off and saves at once: its label and what it does beside the switch.
+export function SettingSwitch({
+    id,
+    label,
+    hint,
+    checked,
+    disabled,
     onChange,
 }: {
-    value: number;
-    onChange: (minutes: number) => void;
+    id: string;
+    label: string;
+    hint: string;
+    checked: boolean;
+    disabled?: boolean;
+    onChange: (on: boolean) => void;
 }) {
-    const t = useTranslations("web");
-    const label = useCadenceLabel();
-    // A cadence set through the API that the list does not have stays a choice.
-    const options = CADENCES.includes(value as (typeof CADENCES)[number])
-        ? [...CADENCES]
-        : [...CADENCES, value].sort((a, b) => a - b);
     return (
-        <div className="space-y-2">
-            <Label htmlFor="space-cadence">{t("spaces.form.cadence")}</Label>
-            <Select value={String(value)} onValueChange={(next) => onChange(Number(next))}>
-                <SelectTrigger id="space-cadence" className="w-full sm:w-56">
-                    <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                    {options.map((minutes) => (
-                        <SelectItem key={minutes} value={String(minutes)}>
-                            {label(minutes)}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">{t("spaces.form.cadenceHint")}</p>
+        <div className="flex items-start justify-between gap-4">
+            <div className="space-y-0.5">
+                <Label htmlFor={id}>{label}</Label>
+                <p className="text-xs text-muted-foreground">{hint}</p>
+            </div>
+            <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
         </div>
     );
 }

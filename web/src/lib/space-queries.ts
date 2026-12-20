@@ -89,7 +89,6 @@ export type SpaceFields = Pick<
     | "name"
     | "instructions"
     | "projects"
-    | "cadence"
     | "agent"
     | "model"
     | "effort"
@@ -100,21 +99,22 @@ export type SpaceFields = Pick<
     | "autonomy"
     | "notify"
     | "merges"
+    | "followUp"
+    | "cancelAny"
 >;
 
-// What a change of a workspace may carry besides its fields: pausing, closing or resuming it, and
+// What a change of a workspace may carry besides its fields: pausing or resuming it, and
 // switching the agent that answers.
 export type SpacePatch = Partial<SpaceFields> & {
     state?: SpaceView["state"];
     agentSlot?: number;
 };
 
-// The character of a goal is the workspace's now; the API still takes one, unread.
-export interface GoalFields {
-    title: string;
-    purpose: string;
-    instructions: string;
-}
+// A goal's own fields; autonomy, merges and notify null follow the workspace.
+export type GoalFields = Pick<
+    GoalView,
+    "title" | "purpose" | "kind" | "autonomy" | "merges" | "notify"
+>;
 
 // For you reads every workspace, so a burst of changes (a turn writing, a run ending) reads it
 // once, a second after the first of them.

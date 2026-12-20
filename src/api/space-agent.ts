@@ -4,7 +4,10 @@ import type { Config } from "../config.ts";
 import { ghJson, METHODS, type MergeMethod } from "../github.ts";
 import { HttpError, readJson, text } from "../http.ts";
 import {
+    GOAL_BRIEF_LINE_MAX,
+    GOAL_BRIEF_LINES_MAX,
     GOAL_MEMORY_KEY,
+    MANAGER_MESSAGE_MAX,
     MANAGER_OPTION_MAX,
     MANAGER_OPTION_NOTE_MAX,
     MANAGER_OPTIONS_MAX,
@@ -13,35 +16,42 @@ import {
     MANAGER_REASON_MAX,
     MANAGER_TURN_GOALS_MAX,
     MANAGER_TURN_TASKS_MAX,
+    TITLE_MAX,
 } from "../limits.ts";
+import { effective } from "../manager-prompts.ts";
 import {
     accessOf,
     automationRepo,
     automationVersion,
-    changeGoalState,
+    conditionsOf,
     countTurnGoal,
     countTurnTask,
     decideCard,
     mayServe,
     moveTask,
     ownerMerges,
+    readWatched,
     spaceOfToken,
+    WATCH_CONDITIONS,
+    WATCHES_MAX,
 } from "../managers.ts";
 import { projectNow } from "../now.ts";
 import { refKey } from "../refs.ts";
 import type {
+    CleanupMode,
     Goal,
-    GoalState,
     Space,
     SpaceCard,
+    SpaceMerges,
     SpaceTurnKind,
     Store,
     Task,
     User,
+    WatchCondition,
 } from "../store.ts";
 import { userHome } from "../users.ts";
 import { githubRoute } from "./github.ts";
-import { type Answer, oneLineText } from "./shared.ts";
+import { type Answer, cancel, oneLineText } from "./shared.ts";
 import { goalInput, memoryRoute, spaceMemoryRoute, trackedTasks } from "./spaces.ts";
 import { tasksRoute } from "./tasks.ts";
 
@@ -53,11 +63,6 @@ function replay(req: IncomingMessage, body: Record<string, unknown>): IncomingMe
         headers: req.headers,
     }) as unknown as IncomingMessage;
 }
-
-// The states the agent may ask for: it proposes to pause, finish or close a goal with a card the
-// person approves, as in Cezar, where every change of a goal's state confirms; reopening one,
-// and turning its automations on again, is the person's.
-const AGENT_GOAL_STATES: GoalState[] = ["paused", "done", "closed"];
 
 const forbidden = (): never => {
     throw new HttpError(403, "manager.toolForbidden");
@@ -76,11 +81,12 @@ async function signedSpace(
     return { space, chat: turn.goal, kind: turn.kind };
 }
 
-// What a space's agent may call, and only for the space's projects: reading them, starting and
-// continuing tasks where it may write, filing, moving and following tasks, creating goals and
-// pausing, finishing or closing them, proposing cards, asking questions and keeping a goal's
-// memory, all in its own space. Merging and turning automations on are not here: only a
-// person's decision does that.
+// What a space's agent may call, and only for the space's projects: reading them, starting,
+// continuing and cancelling tasks where it may write, filing, moving and following tasks,
+// watching pull requests, creating goals, proposing cards (a merge, an automation, a goal's
+// completion, a split, a clean-up, a hand-off), asking questions and keeping memory, all in its
+// own space. Merging, turning automations on and finishing goals are not here: only a person's
+// decision does that. A look at the projects is read-only: it may only ask and remember.
 export async function spaceAgentRoute(
     store: Store,
     cfg: Config,
@@ -93,18 +99,31 @@ export async function spaceAgentRoute(
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
     const method = req.method;
-    // Paused or closed during the turn: it may still read, but starts and changes nothing.
+    // Paused during the turn: it may still read, but starts and changes nothing.
     if (method !== "GET" && space.state !== "active")
         throw new HttpError(409, "manager.spaceResting", { state: space.state });
+    if (
+        kind === "check" &&
+        method !== "GET" &&
+        path !== "/api/manager/questions" &&
+        !path.startsWith("/api/manager/memory/")
+    )
+        throw new HttpError(403, "manager.lookReadOnly");
     const may = (repo: string, write = false) => {
         const access = accessOf(space, repo);
         if (!access || (write && access !== "write"))
             throw new HttpError(403, "manager.projectForbidden", { repo });
     };
-    // A workspace that asks first starts no work in a look, only after the person's yes.
+    // A follow-up turn runs without the person: where they asked to be asked first, it starts
+    // and continues nothing, as a look in an `ask` workspace did before.
+    const asks =
+        kind === "followup" &&
+        effective(space, chat ? ((await store.goal(chat)) ?? null) : null).autonomy === "ask";
+    const unasked = () => {
+        if (asks) throw new HttpError(403, "manager.autonomyAsk");
+    };
     const counted = () => {
-        if (space.autonomy === "ask" && kind === "check")
-            throw new HttpError(403, "manager.autonomyAsk");
+        unasked();
         if (!countTurnTask(space.id))
             throw new HttpError(429, "manager.turnTasksLimit", { max: MANAGER_TURN_TASKS_MAX });
     };
@@ -153,10 +172,11 @@ export async function spaceAgentRoute(
                 name: space.name,
                 projects: space.projects,
                 chat,
-                goals: goals.map(({ id, title, purpose, state }) => ({
+                goals: goals.map(({ id, title, purpose, kind, state }) => ({
                     id,
                     title,
                     purpose,
+                    kind,
                     state,
                 })),
                 cards: await store.spaceCards(space.id, {}, ["pending", "approved"]),
@@ -164,6 +184,15 @@ export async function spaceAgentRoute(
                 questions: await agentQuestions(store, space.id),
                 tasks: await trackedTasks(store, space.id),
                 automations: await store.goalAutomations(space.id),
+                watches: (await store.spaceWatches(space.id)).map(
+                    ({ id, goal, repo, number, conditions }) => ({
+                        id,
+                        goal,
+                        repo,
+                        number,
+                        conditions,
+                    }),
+                ),
             },
         ];
     }
@@ -231,11 +260,11 @@ export async function spaceAgentRoute(
         goal: Goal | null,
         reason: unknown,
     ): Promise<Answer> => {
-        if (space.autonomy === "all") {
+        const own = chat ? await store.goal(chat) : undefined;
+        if (effective(space, own ?? null).autonomy === "all") {
             await moveTask(store, space.id, found.id, goal?.id ?? null, "agent");
             return [200, await trackedTasks(store, space.id)];
         }
-        const own = chat ? await store.goal(chat) : undefined;
         return created(
             await store.proposeSpaceCard(space.id, own?.state === "open" ? own.id : null, {
                 ...NO_CARD,
@@ -287,34 +316,46 @@ export async function spaceAgentRoute(
         return proposeMove(found, goal, body.reason);
     }
     if (path === "/api/manager/goals" && method === "POST") {
-        const input = goalInput(await readJson(req));
+        unasked();
+        const body = await readJson(req);
+        // Its own autonomy, merges and notifications are the person's to set, not the agent's.
+        const input = { ...goalInput(body), autonomy: null, merges: null, notify: null };
+        const brief = {
+            purpose: input.purpose,
+            steps: briefLines(body.steps, "steps"),
+            asks: briefLines(body.asks, "asks"),
+            done: briefLines(body.done, "done"),
+        };
         if (!countTurnGoal(space.id))
             throw new HttpError(429, "manager.turnGoalsLimit", { max: MANAGER_TURN_GOALS_MAX });
-        return [201, await store.createGoal(space.id, input)];
-    }
-    const goalPath = /^\/api\/manager\/goals\/([0-9a-f]{12})$/.exec(path);
-    if (goalPath && method === "PATCH") {
-        const goal = await store.goal(goalPath[1] as string);
-        if (!goal || goal.space !== space.id)
-            throw new HttpError(404, "goal.notFound", { goal: goalPath[1] as string });
-        const body = await readJson(req);
-        const state = body.state as GoalState;
-        if (!AGENT_GOAL_STATES.includes(state))
-            throw new HttpError(400, "goal.invalidState", { states: AGENT_GOAL_STATES.join(", ") });
-        if (goal.state === state || goal.state === "done" || goal.state === "closed")
-            throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
-        // A workspace that handles everything changes it at once; the goal's chat hears of it.
-        if (space.autonomy === "all") {
-            const changed = await changeGoalState(store, goal.id, state, {
-                actor: null,
-                agent: true,
+        const goal = await store.createGoal(space.id, input);
+        // As in Cezar: its chat opens with the person's request that led to it, when the turn
+        // answers one (a follow-up or a check answers none), and the brief OLIMP writes from what
+        // the agent said of it.
+        const request = kind === "chat" ? await lastRequest(store, space.id, chat) : null;
+        if (request)
+            await store.addSpaceMessage(space.id, goal.id, {
+                role: "person",
+                text: request.text,
+                author: request.author,
+                ref: request.id,
             });
-            return [
-                200,
-                { ...(changed?.goal ?? goal), pausedAutomations: changed?.automations ?? [] },
-            ];
-        }
-        // Pausing, finishing and closing wait for the person's approval, in the goal's own chat.
+        await store.addSpaceMessage(space.id, goal.id, {
+            role: "notice",
+            notice: "brief",
+            text: JSON.stringify(brief),
+        });
+        return [201, goal];
+    }
+    const completion = /^\/api\/manager\/goals\/([0-9a-f]{12})\/completion$/.exec(path);
+    if (completion && method === "POST") {
+        // Only the person marks a goal done, as in Cezar: the agent proposes it with the evidence.
+        const goal = await store.goal(completion[1] as string);
+        if (!goal || goal.space !== space.id)
+            throw new HttpError(404, "goal.notFound", { goal: completion[1] as string });
+        if (goal.state !== "open")
+            throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
+        const body = await readJson(req);
         return created(
             await store.proposeSpaceCard(space.id, goal.id, {
                 ...NO_CARD,
@@ -322,10 +363,173 @@ export async function spaceAgentRoute(
                 repo: "",
                 target: `goal:${goal.id}`,
                 title: goal.title,
-                reason: text(body.reason ?? "", "reason", MANAGER_REASON_MAX, false),
-                state,
+                reason: text(body.evidence, "evidence", MANAGER_REASON_MAX),
+                state: "done",
             }),
         );
+    }
+    if (path === "/api/manager/splits" && method === "POST") {
+        // Only in a goal's chat: the person's latest message there, or a task filed under it,
+        // may belong to another goal or one of its own. One open split per goal.
+        const own = chat ? await store.goal(chat) : undefined;
+        if (own?.state !== "open") throw new HttpError(409, "manager.splitNeedsGoal");
+        const body = await readJson(req);
+        const to = body.to === undefined || body.to === null ? null : await goalOf(body.to);
+        if (to?.id === own.id) throw new HttpError(409, "manager.splitSameGoal");
+        const title = to ? null : oneLineText(body.title, "title", TITLE_MAX);
+        let task: Task | null = null;
+        let message: { id: string; text: string } | null = null;
+        if (body.task !== undefined && body.task !== null) {
+            task = await taskIn(String(body.task));
+            const filed = (await store.spaceTasks(space.id)).find((t) => t.task === task?.id);
+            if (filed?.goal !== own.id)
+                throw new HttpError(404, "manager.taskNotFollowed", { task: task.id });
+        } else {
+            message = await lastRequest(store, space.id, own.id);
+            if (!message) throw new HttpError(409, "manager.splitNothing");
+        }
+        return created(
+            await store.proposeSpaceCard(space.id, own.id, {
+                ...NO_CARD,
+                kind: "move",
+                repo: task?.repo ?? "",
+                target: `split:${own.id}`,
+                title: task?.title ?? oneLine(message?.text ?? "", TITLE_MAX),
+                reason: text(body.reason, "reason", MANAGER_REASON_MAX),
+                task: task?.id ?? null,
+                toGoal: to?.id ?? null,
+                newGoal: title,
+                message: message?.id ?? null,
+                body: message?.text ?? null,
+            }),
+        );
+    }
+    if (path === "/api/manager/cleanups" && method === "POST") {
+        const body = await readJson(req);
+        const mode = body.mode as CleanupMode;
+        if (!CLEANUP_MODES.includes(mode))
+            throw new HttpError(400, "space.invalidSetting", {
+                field: "mode",
+                values: CLEANUP_MODES.join(", "),
+            });
+        if (!Array.isArray(body.goals) || !body.goals.length || body.goals.length > 20)
+            throw new HttpError(400, "goal.required");
+        const goals: Goal[] = [];
+        for (const id of new Set(body.goals.map(String))) {
+            const goal = await store.goal(id);
+            if (!goal || goal.space !== space.id)
+                throw new HttpError(404, "goal.notFound", { goal: id });
+            goals.push(goal);
+        }
+        if (mode !== "delete" && (body.into === undefined || body.into === null))
+            throw new HttpError(400, "goal.required");
+        const into = mode === "delete" ? null : await goalOf(body.into);
+        if (into && goals.some((g) => g.id === into.id))
+            throw new HttpError(409, "manager.splitSameGoal");
+        if (mode === "delete")
+            for (const goal of goals)
+                if (
+                    (await store.spaceTasks(space.id, { goal: goal.id })).length ||
+                    (await store.goalAutomations(space.id, goal.id)).length
+                )
+                    throw new HttpError(409, "manager.goalNotEmpty", { goal: goal.id });
+        const ids = goals.map((g) => g.id).sort();
+        return created(
+            await store.proposeSpaceCard(space.id, (await goalOf(undefined))?.id ?? null, {
+                ...NO_CARD,
+                kind: "cleanup",
+                repo: "",
+                target: `cleanup:${ids.join(",")}`,
+                title: goals.map((g) => g.title).join(", "),
+                reason: text(body.reason ?? "", "reason", MANAGER_REASON_MAX, false),
+                toGoal: into?.id ?? null,
+                goals: ids,
+                mode,
+            }),
+        );
+    }
+    if (path === "/api/manager/handoffs" && method === "POST") {
+        // A fix in a project this workspace cannot write goes to a workspace of the same owner
+        // that can, only through the person's card.
+        const body = await readJson(req);
+        const repo = typeof body.repo === "string" ? body.repo : "";
+        if (!(await store.repo(repo))) throw new HttpError(404, "repo.notRegistered", { repo });
+        if (accessOf(space, repo) === "write")
+            throw new HttpError(409, "manager.handoffCanWrite", { repo });
+        const others = (await store.spaces(space.author)).filter(
+            (s) => s.id !== space.id && s.state === "active" && accessOf(s, repo) === "write",
+        );
+        const to =
+            body.to === undefined || body.to === null
+                ? others[0]
+                : others.find((s) => s.id === body.to);
+        if (!to) throw new HttpError(409, "manager.handoffNoWorkspace", { repo });
+        const task =
+            body.task === undefined || body.task === null ? null : await taskIn(String(body.task));
+        const own = chat ? await store.goal(chat) : undefined;
+        return created(
+            await store.proposeSpaceCard(space.id, own?.state === "open" ? own.id : null, {
+                ...NO_CARD,
+                kind: "handoff",
+                repo,
+                target: `handoff:${own?.id ?? space.id}:${to.id}`,
+                title: oneLineText(body.title, "title", TITLE_MAX),
+                reason: text(body.reason, "reason", MANAGER_REASON_MAX),
+                task: task?.id ?? null,
+                newGoal: oneLineText(body.title, "title", TITLE_MAX),
+                body: text(body.body, "body", MANAGER_MESSAGE_MAX),
+                toSpace: to.id,
+            }),
+        );
+    }
+    if (path === "/api/manager/watches" && method === "PUT") {
+        // Watching a pull request: OLIMP reads it and wakes the agent once per head for each
+        // condition that starts to hold; what holds already is said at once and not fired again.
+        const body = await readJson(req);
+        const repo = typeof body.repo === "string" ? body.repo : "";
+        may(repo);
+        const number = body.number;
+        if (typeof number !== "number" || !Number.isInteger(number) || number < 1)
+            throw new HttpError(400, "manager.invalidPull");
+        const on = Array.isArray(body.on) ? body.on : [];
+        if (!on.length || on.some((c: unknown) => !WATCH_CONDITIONS.includes(c as WatchCondition)))
+            throw new HttpError(400, "space.invalidSetting", {
+                field: "on",
+                values: WATCH_CONDITIONS.join(", "),
+            });
+        const watches = await store.spaceWatches(space.id);
+        if (
+            watches.length >= WATCHES_MAX &&
+            !watches.some((w) => w.repo === repo && w.number === number)
+        )
+            throw new HttpError(429, "manager.watchesLimit", { max: WATCHES_MAX });
+        const pr = await readWatched(store, cfg, repo, number);
+        const holds = conditionsOf(pr);
+        const conditions = [...new Set(on as WatchCondition[])];
+        const fired = Object.fromEntries(
+            conditions.filter((c) => holds[c]).map((c) => [c, holds[c] as string]),
+        );
+        const watch = await store.watchPull(
+            space.id,
+            (await goalOf(body.goal))?.id ?? null,
+            repo,
+            number,
+            conditions,
+            fired,
+        );
+        return [200, { watch, holdsNow: Object.keys(fired), head: String(pr.headRefOid ?? "") }];
+    }
+    const cancelled = /^\/api\/manager\/tasks\/([0-9a-f]{12})\/cancel$/.exec(path);
+    if (cancelled && method === "POST") {
+        // Only a task it started, unless the person let it cancel any task in its write projects.
+        unasked();
+        const found = await taskIn(cancelled[1] as string, true);
+        const filed = (await store.spaceTasks(space.id)).find((t) => t.task === found.id);
+        if (!filed?.started && !space.cancelAny)
+            throw new HttpError(403, "manager.cancelOwnOnly", { task: found.id });
+        // Not in the person's name: they did not cancel it.
+        await cancel(store, "task", found.id, found.status, null);
+        return [200, await store.task(found.id)];
     }
     if (path === "/api/automations" && method === "GET") {
         const own = [];
@@ -337,7 +541,8 @@ export async function spaceAgentRoute(
     }
     if (path === "/api/manager/proposals" && method === "POST") {
         const body = await readJson(req);
-        return proposal(store, cfg, space, await goalOf(body.goal), body, may, owner);
+        const own = chat ? ((await store.goal(chat)) ?? null) : null;
+        return proposal(store, cfg, space, await goalOf(body.goal), own, body, may, owner);
     }
     if (path === "/api/manager/questions" && method === "POST") {
         const body = await readJson(req);
@@ -383,6 +588,32 @@ export async function spaceAgentRoute(
     return forbidden();
 }
 
+const CLEANUP_MODES: CleanupMode[] = ["merge", "merge-and-delete", "delete"];
+
+const oneLine = (value: string, max: number) => {
+    const flat = value.replace(/\s+/g, " ").trim();
+    return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+};
+
+// A goal's brief lines from the agent: a few short lines, each one line.
+function briefLines(value: unknown, field: string): string[] {
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value) || value.length > GOAL_BRIEF_LINES_MAX)
+        throw new HttpError(400, "goal.invalidBrief", {
+            field,
+            max: GOAL_BRIEF_LINES_MAX,
+            length: GOAL_BRIEF_LINE_MAX,
+        });
+    return value.map((line) => oneLineText(line, field, GOAL_BRIEF_LINE_MAX));
+}
+
+// The person's latest message in a chat, which the turn answers.
+async function lastRequest(store: Store, space: string, chat: string | null) {
+    return (await store.latestSpaceMessage(space, { goal: chat }, ["person"])) ?? null;
+}
+
+const MERGE_RANK: Record<SpaceMerges, number> = { off: 0, card: 1, auto: 2 };
+
 // The fields a card of one kind leaves empty.
 const NO_CARD = {
     number: null,
@@ -410,6 +641,8 @@ async function proposal(
     cfg: Config,
     space: Space,
     goal: Goal | null,
+    // The goal of the turn's chat, whose settings hold too, whatever goal the agent names.
+    own: Goal | null,
     body: Record<string, unknown>,
     may: (repo: string) => void,
     owner: User | null,
@@ -419,7 +652,12 @@ async function proposal(
     if (body.kind === "merge") {
         // Its owner could not approve the card: only an admin merges.
         if (!ownerMerges(owner)) throw new HttpError(403, "manager.mergeNeedsAdmin");
-        if (space.merges === "off") throw new HttpError(403, "manager.mergesOff");
+        // The stricter of the goal it names and the chat it talks in: naming a goal that merges
+        // automatically does not get around the chat's own cards.
+        const named = effective(space, goal).merges;
+        const here = effective(space, own).merges;
+        const merges = MERGE_RANK[named] <= MERGE_RANK[here] ? named : here;
+        if (merges === "off") throw new HttpError(403, "manager.mergesOff");
         if (typeof body.repo !== "string")
             throw new HttpError(400, "repo.notRegistered", { repo: "" });
         may(body.repo);
@@ -469,7 +707,7 @@ async function proposal(
         // the head just checked, in a project it may write to; a read-only project's card and
         // one another proposal left undecided wait for the person.
         const proposed = answer[1] as { card: SpaceCard; existing: boolean };
-        if (space.merges === "auto" && !proposed.existing && accessOf(space, repo.id) === "write")
+        if (merges === "auto" && !proposed.existing && accessOf(space, repo.id) === "write")
             return [
                 201,
                 {

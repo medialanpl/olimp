@@ -1,5 +1,4 @@
 import {
-    ArchiveIcon,
     BellOffIcon,
     CheckIcon,
     LockIcon,
@@ -22,11 +21,11 @@ import { MemoryEditor } from "@/components/spaces/aside";
 import {
     AgentFields,
     BackupsEditor,
-    CadenceSelect,
     CharacterGallery,
     ChoiceTiles,
     LoginSelect,
     ProjectsPicker,
+    SettingSwitch,
 } from "@/components/spaces/form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -197,7 +196,8 @@ function ProjectsSection({ space }: { space: Space }) {
     );
 }
 
-// How much the manager does alone, and how often it looks; each choice saves at once.
+// How much the manager does alone, as Cezar's: the level, what it never does without the person,
+// following up on its tasks and cancelling tasks it did not start; each choice saves at once.
 function AutonomySection({ space }: { space: Space }) {
     const t = useTranslations("web");
     const update = useUpdateSpace(space.id);
@@ -223,9 +223,21 @@ function AutonomySection({ space }: { space: Space }) {
                     <LockIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
                     {t("spaces.settings.locked")}
                 </p>
-                <CadenceSelect
-                    value={space.cadence}
-                    onChange={(cadence) => update.mutate({ cadence })}
+                <SettingSwitch
+                    id="space-follow-up"
+                    label={t("spaces.settings.followUp")}
+                    hint={t("spaces.settings.followUpHint")}
+                    checked={space.followUp}
+                    disabled={update.isPending}
+                    onChange={(followUp) => update.mutate({ followUp })}
+                />
+                <SettingSwitch
+                    id="space-cancel-any"
+                    label={t("spaces.settings.cancelAny")}
+                    hint={t("spaces.settings.cancelAnyHint")}
+                    checked={space.cancelAny}
+                    disabled={update.isPending}
+                    onChange={(cancelAny) => update.mutate({ cancelAny })}
                 />
                 <FormError error={update.error} />
             </div>
@@ -531,7 +543,7 @@ function WorkflowsSection({ space }: { space: Space }) {
     );
 }
 
-// Pausing, closing or resuming the workspace, and deleting it.
+// Pausing or resuming the workspace, and deleting it.
 function LifecycleSection({ space }: { space: Space }) {
     const t = useTranslations("web");
     const navigate = useNavigate();
@@ -568,21 +580,7 @@ function LifecycleSection({ space }: { space: Space }) {
                             onClick={() => update.mutate({ state: "active" })}
                         >
                             <PlayIcon />
-                            {t(
-                                space.state === "closed"
-                                    ? "spaces.lifecycle.reopen"
-                                    : "spaces.lifecycle.resume",
-                            )}
-                        </Button>
-                    )}
-                    {space.state !== "closed" && (
-                        <Button
-                            variant="outline"
-                            disabled={update.isPending}
-                            onClick={() => update.mutate({ state: "closed" })}
-                        >
-                            <ArchiveIcon />
-                            {t("spaces.lifecycle.close")}
+                            {t("spaces.lifecycle.resume")}
                         </Button>
                     )}
                     {update.isPending && <Spinner />}
@@ -603,9 +601,9 @@ function LifecycleSection({ space }: { space: Space }) {
 }
 
 // A workspace's settings, as Cezar's: name and purpose with its manager's face, the projects with
-// their access, how much it does alone, notifications, merges, the agent and the accounts it
-// falls back on, the memory its goals share, the workflows of its projects, and pausing,
-// closing or deleting it.
+// their access, how much it does alone, notifications, merges, the workflows of its projects, the
+// agent and the accounts it falls back on, the memory its goals share, and pausing or deleting
+// it.
 export function SpaceSettingsPage() {
     const t = useTranslations("web");
     const { id = "" } = useParams();
@@ -653,9 +651,9 @@ export function SpaceSettingsPage() {
                 <AutonomySection space={data} />
                 <NotifySection space={data} />
                 <MergesSection space={data} />
+                <WorkflowsSection space={data} />
                 <AgentSection space={data} />
                 <MemorySection space={data} />
-                <WorkflowsSection space={data} />
                 <LifecycleSection space={data} />
             </div>
         </div>
