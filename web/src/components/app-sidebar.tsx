@@ -43,10 +43,10 @@ import { AddRepoMenu } from "@/components/add-repo";
 import { EmptyState } from "@/components/empty-state";
 import { LanguageSelect } from "@/components/language-select";
 import { OlimpLogo } from "@/components/logo";
+import { ManagerNav, ModeSwitch, NewManagerButton } from "@/components/manager/sidebar";
 import { PlanUsageMeter } from "@/components/plan-usage";
 import { RefChip, RefSummary } from "@/components/ref-chip";
 import { SearchMenu } from "@/components/search";
-import { ModeSwitch, SayButton, SpacesNav } from "@/components/spaces/sidebar";
 import { STATUS_DOT } from "@/components/status-badge";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -108,7 +108,7 @@ import {
 } from "@/lib/queries";
 import { prNumber, threadsOf } from "@/lib/reads";
 import { keysOf, triggered, useKeyMap } from "@/lib/shortcuts";
-import { isSpacesPath } from "@/lib/spaces";
+import { isManagerPath } from "@/lib/spaces";
 import type { Reference, Repo, Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import symbol from "../../../docs/brand/olimp-symbol.svg";
@@ -860,7 +860,7 @@ export function AppSidebar() {
     const [order, setOrder] = useStoredList("olimp.repoOrder");
     const ordered = inOrder(repos.data ?? [], order);
     const active = useActiveRepo(ordered);
-    const spacesMode = isSpacesPath(pathname);
+    const managerMode = isManagerPath(pathname);
     const newTask = active ? `${NEW_TASK}?repo=${active}` : NEW_TASK;
     useNewTaskShortcut(newTask);
     // The menu opens on the level of the current page and follows navigation, as in the kit.
@@ -899,8 +899,8 @@ export function AppSidebar() {
                                 <span>{t("nav.back")}</span>
                             </SidebarMenuButton>
                         </SidebarMenuItem>
-                    ) : spacesMode ? (
-                        <SayButton close={close} />
+                    ) : managerMode ? (
+                        <NewManagerButton close={close} />
                     ) : (
                         <SidebarMenuItem>
                             <SidebarMenuButton
@@ -920,7 +920,7 @@ export function AppSidebar() {
                         </SidebarMenuItem>
                     )}
                 </SidebarMenu>
-                {!drill && !spacesMode && active && (
+                {!drill && !managerMode && active && (
                     <SidebarMenu>
                         <SidebarMenuItem>
                             <ProjectSwitcher
@@ -939,7 +939,7 @@ export function AppSidebar() {
                 long list. A new level, project or collapse remounts it, so it opens on the active item with the fade reset. */}
             <SidebarContent
                 ref={showActive}
-                key={`${state}:${drill}:${spacesMode}:${active}`}
+                key={`${state}:${drill}:${managerMode}:${active}`}
                 className="[--scroll-fade-reveal:min(calc(var(--spacing)*24),50%)] group-data-[variant=inset]:-mx-2 group-data-[variant=inset]:px-2"
             >
                 {drill ? (
@@ -949,8 +949,8 @@ export function AppSidebar() {
                         setOrder={setOrder}
                         close={close}
                     />
-                ) : spacesMode ? (
-                    <SpacesNav close={close} />
+                ) : managerMode ? (
+                    <ManagerNav close={close} />
                 ) : (
                     <>
                         {repos.data && !repos.data.length && (

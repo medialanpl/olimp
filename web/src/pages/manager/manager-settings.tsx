@@ -6,15 +6,15 @@ import {
     PauseIcon,
     PlayIcon,
     PlusIcon,
-    RepeatIcon,
     RotateCcwIcon,
     SaveIcon,
     WorkflowIcon,
 } from "lucide-react";
-import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { CharacterAvatar } from "@/components/character-avatar";
+import { ManagerNotFound } from "@/components/manager/not-found";
 import { ErrorState, FormActions, FormError, Loading, PageHeader } from "@/components/page";
 import { CardSkeleton, PageHeaderSkeleton } from "@/components/skeletons";
 import { MemoryEditor } from "@/components/spaces/aside";
@@ -44,9 +44,10 @@ import {
     useDeleteSpace,
     useSpace,
     useSpaceMemory,
+    useSpaces,
     useUpdateSpace,
 } from "@/lib/space-queries";
-import { routinesPath, SPACES_HOME, spacePath } from "@/lib/spaces";
+import { MANAGER_HOME, managerPath, managerSettingsPath } from "@/lib/spaces";
 import type { SpaceDetail } from "@/lib/types";
 import { ConfirmDelete, Section } from "@/pages/project/shared";
 import { MANAGER_INSTRUCTIONS_MAX, NAME_MAX } from "../../../../src/limits.ts";
@@ -492,15 +493,6 @@ function WorkflowsSection({ space }: { space: Space }) {
         <Section
             title={t("spaces.settings.workflows")}
             description={t("spaces.settings.workflowsHint")}
-            action={
-                <Link
-                    to={routinesPath(space.id)}
-                    className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                >
-                    <RepeatIcon className="size-4" />
-                    {t("spaces.routines.nav")}
-                </Link>
-            }
         >
             <div className="space-y-3">
                 {workflows.isPending ? (
@@ -591,7 +583,7 @@ function LifecycleSection({ space }: { space: Space }) {
                     question={t("spaces.settings.deleteQuestion", { name: space.name })}
                     pending={remove.isPending}
                     onConfirm={() =>
-                        remove.mutate(space.id, { onSuccess: () => navigate(SPACES_HOME) })
+                        remove.mutate(space.id, { onSuccess: () => navigate(MANAGER_HOME) })
                     }
                 />
                 <p className="text-xs text-muted-foreground">{t("spaces.settings.deleteHint")}</p>
@@ -600,14 +592,24 @@ function LifecycleSection({ space }: { space: Space }) {
     );
 }
 
-// A workspace's settings, as Cezar's: name and purpose with its manager's face, the projects with
-// their access, how much it does alone, notifications, merges, the workflows of its projects, the
-// agent and the accounts it falls back on, the memory its goals share, and pausing or deleting
-// it.
-export function SpaceSettingsPage() {
+// A manager's own settings, all of what its gear opens in Cezar: its persona (name, instructions
+// and face), the projects with their access, how much it does alone, notifications, merges, the
+// workflows of its projects, the agent and the accounts it falls back on, its memory, and
+// deactivating or deleting it. `#projects` and `#agent` open on their cards.
+export function ManagerOwnSettingsPage() {
     const t = useTranslations("web");
     const { id = "" } = useParams();
-    const space = useSpace(id);
+    const { hash } = useLocation();
+    const list = useSpaces();
+    const known = list.data?.some((m) => m.id === id);
+    const space = useSpace(known === false ? null : id);
+    const loaded = space.isSuccess;
+    useEffect(() => {
+        if (loaded && hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+    }, [loaded, hash]);
+    // An id of the Manager mode before workspaces is a goal's: its workspace's settings open.
+    if (list.isSuccess && !known && !list.isFetching)
+        return <ManagerNotFound id={id} to={managerSettingsPath} />;
     if (space.isPending)
         return (
             <Loading className="mx-auto max-w-4xl space-y-6">
@@ -637,22 +639,26 @@ export function SpaceSettingsPage() {
                 description={t("spaces.settings.description")}
                 actions={
                     <Button asChild variant="outline">
-                        <Link to={spacePath(id)}>
+                        <Link to={managerPath(id)}>
                             <MessageSquareIcon />
                             {t("spaces.settings.openChat")}
                         </Link>
                     </Button>
                 }
             />
-            {/* Each card keeps its own draft; a new workspace starts them over. */}
+            {/* Each card keeps its own draft; another manager starts them over. */}
             <div key={data.id} className="space-y-6">
                 <IdentitySection space={data} />
-                <ProjectsSection space={data} />
+                <div id="projects" className="scroll-mt-4">
+                    <ProjectsSection space={data} />
+                </div>
                 <AutonomySection space={data} />
                 <NotifySection space={data} />
                 <MergesSection space={data} />
                 <WorkflowsSection space={data} />
-                <AgentSection space={data} />
+                <div id="agent" className="scroll-mt-4">
+                    <AgentSection space={data} />
+                </div>
                 <MemorySection space={data} />
                 <LifecycleSection space={data} />
             </div>

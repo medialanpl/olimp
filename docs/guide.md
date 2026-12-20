@@ -1444,48 +1444,46 @@ and their chats, cards, questions and
 tasks moved with them. Their agents start new sessions, and the old `OLIMP_HOME/managers` folder
 goes at the next start.
 
-In the panel, the switch under the logo moves between Projects and Workspaces (every page under
-`/spaces`; an old `/manager/...` address leads to the goal that manager became, its Approvals and
-Now to For you, the rest to the workspaces). The sidebar starts with For you and how many things
-wait for you in all your workspaces, then lists the workspaces, each with how many cards and
-questions wait for you and a dot for what is unread, and under the open one its goals at work
-(open, then paused), its finished goals and its routines. What you read and your last visit are
-kept on the server for your account, so another browser or the phone sees the same. "Say
-something" (the button at the top, or S) writes to a workspace you pick, the last one by default,
-or with none yet makes one for the project you pick: the answer says in one line what became of
-each request, with a link to its goal and Move to send its task elsewhere.
+In the panel, the switch under the logo moves between Projects and Manager, laid out as Cezar's
+Classic view: each workspace is a manager, and its own chat is the manager's chat (every page
+under `/manager`; an old `/spaces/...` address leads to the matching manager page). Goals stay
+in the API and the MCP tools, but the panel shows none of them: what you write to a manager goes to
+its agent, which starts the work itself as tasks with no goal.
 
-With no workspace yet, `/spaces` shows one sentence and "Say something": what you write makes the
-workspace for your project. Beside it, "Set up a workspace step by step" (`/spaces/new`) goes
-through the agent (whether its login works, connecting it if not), the projects with read or
-write access and the base branch each one's tasks start from, then the name, suggested from the
-repositories, and an optional first goal, whose text becomes its first message (the goal is
-named after its first sentence, the whole text is its purpose). With workspaces,
-`/spaces` lists them in a table.
+The sidebar has New manager and then your managers, the active ones first and the inactive ones
+under a divider, each with its character, a line of what it last said or what waits for you, a dot
+for what is unread and how long ago it last did something; its ⋯ menu opens the chat or the
+settings, deactivates or reactivates it, or deletes it. Under them are Now, with how many things
+wait for you, Approvals, with how many cards, and Manager settings. What you read is kept on the
+server for your account, so another browser or the phone sees the same.
 
-For you (`/spaces/for-you`) gathers what waits in every workspace: cards to approve and questions
-to answer right there, routines whose latest run failed, and chats with news since you read them.
-A workspace's routines (`/spaces/:id/routines`) are its automations as one list by the goals they
-serve, each with how its latest run went, the week's runs and cost, a switch, Run now and the goal
-it serves, where one under none can be added to a goal.
+New manager (`/manager/new`) asks for a character (nine, as in Cezar), what the manager should do
+(one field, with Options for templates and three suggestions), the projects it watches (all of
+them with write or read access, or ones you pick), the model and the account. Create makes the
+manager with these instructions and opens its chat; your text is its first message. "All
+projects" means the projects registered at that moment: a project added later has to be added in
+the manager's settings.
 
-A workspace's page is its own chat, with beside it what waits for you, what changed since your
-last visit, its goals, its routines and the quick tasks under none, and its settings: identity,
-projects and access, autonomy, notifications, merges, workflows (follow-ups and cancelling), the
-agent, memory and pausing. A goal's page is its chat with the answers in Markdown (an important one
-with its headline), the tool calls of each turn folded above them, the tasks with a card for each
-that ended, the goal's opening brief, the cards with Approve and the choice beside it, and the
-questions to answer, a bar that jumps to the first thing that waits for you, and its state: Pause
-at once, Resume, Mark done and Reopen after a word of what follows. Beside it are its purpose, its
-tasks (each can be moved to another goal), its memory and its automations. A goal's settings hold
-its title, purpose and kind, its own autonomy, notifications and merges (or the workspace's), its
-memory and its state. Finished goals have a page of their own. The composer's model and level change the
-workspace's own, and Stop ends the turn at work. The event stream keeps all of it live.
+A manager's chat (`/manager/:id`) shows the answers in Markdown (an important one with its
+headline), the tool calls of each turn folded above them, the tasks with a card for each that
+ended, the cards with Approve and the choice beside it and the questions to answer. A "Needs you"
+strip at the top counts what waits and jumps to the first. The header has Check now, a Watching
+panel (the tasks it started, the projects it watches, its last check) and a gear with
+notifications, follow-ups, cancelling, memory, Check now, deactivate and delete. The composer's
+model and level change the manager's own, and Stop ends the turn at work. An inactive manager
+makes no checks or model calls; writing to it reactivates it.
 
-On a phone (below 768 px) a bar at the bottom holds For you with its count, the open workspace,
-its routines and "Say something", which opens as a sheet from the bottom. A workspace opens on what
-waits for you and its goals; its own chat is one row further. A goal's or workspace's title takes
-its own line, at most two (a tap shows the whole goal title), and its actions sit in a ⋯ menu.
+Approvals (`/manager/approvals`) holds the pending cards of every manager, grouped by manager. Now
+(`/manager/now`) gathers what waits for you, cards and questions of every manager, routines whose
+latest run failed and chats with news, then the tasks the managers have running; a filter narrows
+it to one manager. Manager settings (`/manager/settings`) turns each manager on or off and leads to
+its own settings (`/manager/:id/settings`): identity and character, projects and access,
+autonomy, notifications, merges, workflows, follow-ups and cancelling, the agent, memory,
+deactivating and deleting.
+
+On a phone (below 768 px) a bar at the bottom holds Now and Approvals with their counts, Manager
+(the list of managers) and More (the sidebar). A chat has its own header with a back arrow to
+the list.
 
 What a manager may do is narrow. Its agent runs with no built-in tool (no shell, no reading or
 editing files) in a folder of each chat, `OLIMP_HOME/spaces/<id>/work` for the workspace's and

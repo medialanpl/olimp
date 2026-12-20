@@ -6,17 +6,13 @@ import {
     useQuery,
     useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 import { MANAGER_MESSAGES_PAGE } from "../../../src/limits.ts";
 import { api } from "./api";
-import { keys } from "./queries";
 import type {
     GoalDetail,
     GoalMemoryEntry,
-    GoalState,
-    GoalView,
     RouteView,
-    RoutineView,
     SpaceCard,
     SpaceDetail,
     SpaceMessage,
@@ -35,8 +31,6 @@ export const spaceKeys = {
     detail: (id: string) => ["spaces", id, "detail"] as const,
     chat: (id: string) => ["spaces", id, "chat"] as const,
     goal: (space: string, goal: string) => ["spaces", space, "goals", goal] as const,
-    goalChat: (space: string, goal: string) => ["spaces", space, "goals", goal, "chat"] as const,
-    routines: (id: string) => ["spaces", id, "routines"] as const,
     memory: (id: string) => ["spaces", id, "memory"] as const,
 };
 
@@ -59,13 +53,6 @@ export const useSpace = (id: string | null) =>
         enabled: !!id,
     });
 
-export const useGoal = (space: string, goal: string, enabled = true) =>
-    useQuery({
-        queryKey: spaceKeys.goal(space, goal),
-        queryFn: () => api<GoalDetail>(`/api/goals/${goal}`),
-        enabled,
-    });
-
 // A chat in pages of messages, the latest first; every page carries the cards and questions.
 function useChat(key: readonly string[], path: string) {
     return useInfiniteQuery({
@@ -80,9 +67,6 @@ function useChat(key: readonly string[], path: string) {
 
 export const useSpaceChat = (space: string) =>
     useChat(spaceKeys.chat(space), `/api/spaces/${space}/messages`);
-
-export const useGoalChat = (space: string, goal: string) =>
-    useChat(spaceKeys.goalChat(space, goal), `/api/goals/${goal}/messages`);
 
 export type SpaceFields = Pick<
     SpaceView,
@@ -110,12 +94,6 @@ export type SpacePatch = Partial<SpaceFields> & {
     agentSlot?: number;
 };
 
-// A goal's own fields; autonomy, merges and notify null follow the workspace.
-export type GoalFields = Pick<
-    GoalView,
-    "title" | "purpose" | "kind" | "autonomy" | "merges" | "notify"
->;
-
 // For you reads every workspace, so a burst of changes (a turn writing, a run ending) reads it
 // once, a second after the first of them.
 const waitingTimers = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
@@ -130,7 +108,7 @@ export const rereadWaiting = (client: QueryClient) => {
     );
 };
 
-const rereadSpace = (client: QueryClient, id?: string) => {
+export const rereadSpaces = (client: QueryClient, id?: string) => {
     void client.invalidateQueries({ queryKey: spaceKeys.list, exact: true });
     rereadWaiting(client);
     if (id) void client.invalidateQueries({ queryKey: spaceKeys.space(id) });
@@ -141,7 +119,7 @@ export function useCreateSpace() {
     return useMutation({
         mutationFn: (fields: Partial<SpaceFields> & Pick<SpaceFields, "name">) =>
             api<SpaceView>("/api/spaces", { method: "POST", body: fields }),
-        onSuccess: () => rereadSpace(client),
+        onSuccess: () => rereadSpaces(client),
     });
 }
 
@@ -150,7 +128,7 @@ export function useUpdateSpace(id: string) {
     return useMutation({
         mutationFn: (fields: SpacePatch) =>
             api<SpaceView>(`/api/spaces/${id}`, { method: "PATCH", body: fields }),
-        onSuccess: () => rereadSpace(client, id),
+        onSuccess: () => rereadSpaces(client, id),
     });
 }
 
@@ -160,7 +138,7 @@ export function useDeleteSpace() {
         mutationFn: (id: string) => api<SpaceView>(`/api/spaces/${id}`, { method: "DELETE" }),
         onSuccess: (_, id) => {
             client.removeQueries({ queryKey: spaceKeys.space(id) });
-            rereadSpace(client);
+            rereadSpaces(client);
         },
     });
 }
@@ -177,13 +155,14 @@ export type Said = SpaceMessage & {
 // ask for a look. The event stream brings the result in; the chat is read again at once too.
 export function useChatActions(space: string, goal: string | null = null) {
     const client = useQueryClient();
-    const done = () => rereadSpace(client, space);
+    const done = () => rereadSpaces(client, space);
     return {
         send: useMutation({
             mutationFn: (text: string) =>
                 api<Said>(goal ? `/api/goals/${goal}/messages` : `/api/spaces/${space}/messages`, {
                     method: "POST",
-                    body: { text },
+                    // The manager's chat talks to its agent: no request goes to a goal on its own.
+                    body: goal ? { text } : { text, route: false },
                 }),
             onSuccess: done,
         }),
@@ -198,34 +177,6 @@ export function useChatActions(space: string, goal: string | null = null) {
     };
 }
 
-// "Say something" with no workspace yet: the workspace for the project, or a new one.
-export function useSayNew() {
-    const client = useQueryClient();
-    return useMutation({
-        mutationFn: (body: { text: string; repo: string }) =>
-            api<{ space: SpaceView; created: boolean; message: Said }>("/api/spaces/say", {
-                method: "POST",
-                body,
-            }),
-        onSuccess: ({ space }) => rereadSpace(client, space.id),
-    });
-}
-
-export type MoveTo = { goal: string | null } | { newGoal: true };
-
-// Move the task a request of the workspace's chat started: another open goal, none or a new one.
-export function useMoveRoute(space: string) {
-    const client = useQueryClient();
-    return useMutation({
-        mutationFn: ({ route, to }: { route: string; to: MoveTo }) =>
-            api<RouteView>(`/api/spaces/${space}/routes/${route}/move`, {
-                method: "POST",
-                body: to,
-            }),
-        onSettled: () => rereadSpace(client, space),
-    });
-}
-
 export type CardDecision = "approve" | "reject" | "dismiss";
 
 export const DECIDE_KEY = ["space-decide"] as const;
@@ -238,7 +189,7 @@ export function useDecideCard() {
             api<SpaceCard>(`/api/spaces/${card.space}/cards/${card.id}/${decision}`, {
                 method: "POST",
             }),
-        onSettled: (_, __, { card }) => rereadSpace(client, card.space),
+        onSettled: (_, __, { card }) => rereadSpaces(client, card.space),
     });
 }
 
@@ -260,63 +211,7 @@ export function useAnswerQuestion() {
                 method: "POST",
                 body: { answer },
             }),
-        onSettled: (_, __, { question }) => rereadSpace(client, question.space),
-    });
-}
-
-// ---- Goals ----
-
-export function useCreateGoal(space: string) {
-    const client = useQueryClient();
-    return useMutation({
-        mutationFn: (fields: Partial<GoalFields> & Pick<GoalFields, "title">) =>
-            api<GoalView>(`/api/spaces/${space}/goals`, { method: "POST", body: fields }),
-        onSuccess: () => rereadSpace(client, space),
-    });
-}
-
-export type GoalPatch = Partial<GoalFields> & { state?: GoalState; resumeAutomations?: boolean };
-
-export function useUpdateGoal(space: string, goal: string) {
-    const client = useQueryClient();
-    return useMutation({
-        mutationFn: (patch: GoalPatch) =>
-            api<GoalView & { pausedAutomations: string[] }>(`/api/goals/${goal}`, {
-                method: "PATCH",
-                body: patch,
-            }),
-        onSettled: () => rereadSpace(client, space),
-    });
-}
-
-export function useDeleteGoal(space: string) {
-    const client = useQueryClient();
-    return useMutation({
-        mutationFn: (goal: string) => api<GoalView>(`/api/goals/${goal}`, { method: "DELETE" }),
-        onSuccess: (_, goal) => {
-            client.removeQueries({ queryKey: spaceKeys.goal(space, goal) });
-            rereadSpace(client, space);
-        },
-    });
-}
-
-// A task the workspace follows, filed under a goal or under none (`goal` null), by the person.
-export function useFileTask(space: string) {
-    const client = useQueryClient();
-    return useMutation({
-        mutationFn: ({
-            task,
-            from,
-            to,
-        }: {
-            task: string;
-            from: string | null;
-            to: string | null;
-        }) =>
-            to
-                ? api(`/api/goals/${to}/tasks/${task}`, { method: "PUT" })
-                : api(`/api/goals/${from}/tasks/${task}`, { method: "DELETE" }),
-        onSettled: () => rereadSpace(client, space),
+        onSettled: (_, __, { question }) => rereadSpaces(client, question.space),
     });
 }
 
@@ -325,7 +220,7 @@ export function useSpaceMemory(space: string) {
     const client = useQueryClient();
     const done = () => {
         void client.invalidateQueries({ queryKey: spaceKeys.memory(space) });
-        rereadSpace(client, space);
+        rereadSpaces(client, space);
     };
     return {
         list: useQuery({
@@ -343,26 +238,6 @@ export function useSpaceMemory(space: string) {
         remove: useMutation({
             mutationFn: (key: string) =>
                 api(`/api/spaces/${space}/memory/${key}`, { method: "DELETE" }),
-            onSuccess: done,
-        }),
-    };
-}
-
-export function useGoalMemory(space: string, goal: string) {
-    const client = useQueryClient();
-    const done = () => rereadSpace(client, space);
-    return {
-        set: useMutation({
-            mutationFn: ({ key, text }: { key: string; text: string }) =>
-                api<GoalMemoryEntry>(`/api/goals/${goal}/memory/${key}`, {
-                    method: "PUT",
-                    body: { text },
-                }),
-            onSuccess: done,
-        }),
-        remove: useMutation({
-            mutationFn: (key: string) =>
-                api(`/api/goals/${goal}/memory/${key}`, { method: "DELETE" }),
             onSuccess: done,
         }),
     };
@@ -420,23 +295,6 @@ export function useMarkSeen(space: string, goal: string | null) {
     );
 }
 
-// The person opens a workspace: when they opened it before (null the first time, undefined
-// until the server answers), so its page shows what changed since. Once per page.
-export function useVisit(space: string): string | null | undefined {
-    // Kept with the workspace it answers for, so another one opened meanwhile never shows it.
-    const [visit, setVisit] = useState<{ space: string; previous: string | null } | null>(null);
-    // In an effect, once per workspace: StrictMode runs effects twice, the ref keeps one visit.
-    const asked = useRef<string | null>(null);
-    useEffect(() => {
-        if (asked.current === space) return;
-        asked.current = space;
-        api<{ previous: string | null }>(`/api/spaces/${space}/visit`, { method: "POST" })
-            .then((answer) => setVisit({ space, previous: answer.previous }))
-            .catch(() => setVisit({ space, previous: null }));
-    }, [space]);
-    return visit?.space === space ? visit.previous : undefined;
-}
-
 // The workspace open last, where the switch to the workspaces returns: this browser's.
 const LAST_KEY = "olimp.lastSpace";
 
@@ -453,52 +311,10 @@ export const rememberSpace = (id: string) => {
     } catch {}
 };
 
-// ---- For you and the routines ----
+// ---- Now and Approvals ----
 
 export const useWaiting = () =>
     useQuery({
         queryKey: spaceKeys.waiting,
         queryFn: () => api<WaitingView>("/api/spaces/waiting"),
     });
-
-export const useRoutines = (space: string) =>
-    useQuery({
-        queryKey: spaceKeys.routines(space),
-        queryFn: () => api<RoutineView[]>(`/api/spaces/${space}/routines`),
-    });
-
-// What the person does with a routine: run it now, turn it on or off, file it under a goal of
-// the workspace or under none.
-export function useRoutineActions(space: string) {
-    const client = useQueryClient();
-    const done = () => {
-        rereadSpace(client, space);
-        void client.invalidateQueries({ queryKey: keys.automations });
-    };
-    return {
-        run: useMutation({
-            mutationFn: (id: string) => api(`/api/automations/${id}/run`, { method: "POST" }),
-            onSettled: done,
-        }),
-        toggle: useMutation({
-            mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
-                api(`/api/automations/${id}`, { method: "PATCH", body: { enabled } }),
-            onSettled: done,
-        }),
-        file: useMutation({
-            mutationFn: ({
-                id,
-                from,
-                to,
-            }: {
-                id: string;
-                from: string | null;
-                to: string | null;
-            }) =>
-                to
-                    ? api(`/api/goals/${to}/automations/${id}`, { method: "PUT" })
-                    : api(`/api/goals/${from}/automations/${id}`, { method: "DELETE" }),
-            onSettled: done,
-        }),
-    };
-}

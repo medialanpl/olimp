@@ -1727,36 +1727,36 @@ running task. Below it the active project's tasks, memory, skills, git, automati
 settings, its pinned and four recent threads, then Dashboard and All tasks; a header with
 breadcrumbs (repository, then section).
 
-Under the logo a switch moves between Projects and Workspaces; the mode is the address's (every
-page under `/spaces`; `web/src/lib/spaces.ts` holds the paths and the pure logic of these pages:
-a workspace's state, what is unread, a chat as one line in time, what waits, what changed since
-the last visit, a new workspace's name, the routines by goal, the phone's tabs and where an old
-`/manager/...` address leads, tested in `test/spaces-panel.test.ts`). In that mode the sidebar has
-"Say something" (S), For you with what waits in every workspace, and the workspaces, each with
-what waits for the person and an unread dot, the open one's goals under it (open, then paused) and
-rows to its finished goals and routines. `/spaces` lists the workspaces in a table; with none it is
-Cezar's first run: one sentence and "Say something", whose message makes the workspace for the
-project, and a link to `/spaces/new`, the setup step by step (`?step=`: the agent and whether its
-login works, the projects with read or write access and each one's base branch, the name suggested
-from the repositories and an optional first goal, whose text becomes its first message).
-`/spaces/for-you` decides the cards and answers the questions of every workspace in place, with
-the failed routines and the chats with news; `/spaces/:id/routines` is the routines page.
-`/spaces/:id` is the workspace's own chat with what waits, what changed since the last visit, its
-goals, routines and quick tasks beside it, and
-`/spaces/:id/goals/:goal` a goal's chat with its state (Pause at once; Resume, Mark done,
-Close and Reopen after a confirmation), purpose, tasks (each movable), memory and automations;
-both chats are chunks of their own. "Say something" (`web/src/components/spaces/say.tsx`) sends to
-the chosen workspace's own chat, or with none to `POST /api/spaces/say`, and shows what became of
-each request with Move; on a phone it is a sheet from the bottom. `web/src/lib/space-queries.ts`
-reads them, and a `space` event reads the workspace or the goal again, as does a task it files when
-its status moves, and a task or run of an automation the routines. What was read in a chat and the
-last visit are kept on the server per account (see For you under [Managers](#managers)); only the
-last workspace opened stays in the browser's `localStorage`. Below 768 px the view is Cezar's phone
-(`web/src/components/spaces/phone.tsx`): a bar at the bottom with For you and its count, the open
-workspace, its routines and "Say something"; the list of workspaces as rows, and a workspace that
-opens on what waits and its goals, with its own chat one row further (`?chat=1`). `/manager/...`
-addresses redirect: a manager's to its goal, its Approvals and Now to For you, the rest to the
-workspaces.
+Under the logo a switch moves between Projects and Manager, Cezar's Classic view built on the
+workspaces: a workspace is a manager and its own chat the manager's chat. The mode is the
+address's (every page under `/manager`; `web/src/lib/spaces.ts` holds the paths and the pure logic
+of these pages: a manager's state, what is unread, a chat as one line in time, what waits, the
+sidebar's order, a new manager's name and where an old `/spaces/...` address leads, tested in
+`test/spaces-panel.test.ts`). Goals stay in the API and the MCP tools, but the panel shows none:
+the manager's chat posts with `route: false`, so no request is filed into a goal on its own, and
+the workspace's prompt (`src/manager-prompts.ts`) tells its agent to start the work itself, as
+tasks with no goal. In Manager mode the sidebar (`web/src/components/manager/sidebar.tsx`) has
+New manager, the managers (active first, then the inactive ones under a divider, each with its
+character, a preview line, an unread dot and its age, and a menu to deactivate or delete it), then
+Now, Approvals and Manager settings. `/manager/new` is the new manager: the nine characters, one
+instruction field with Options and suggestion chips, and the projects (all of them, with write or
+read access, are the projects registered at that moment), the model and the account; Create makes
+the workspace and sends the instructions as its first message. `/manager` opens the latest
+manager's chat, or the new manager with none; `/manager?all=1` is the list as a screen of its own.
+`/manager/:id` is the chat with a "Needs you" strip, Check now, a gear
+(`web/src/components/manager/gear.tsx`: notifications, follow-ups, cancelling, memory, deactivate
+and delete) and a Watching panel (tasks it started, its projects, the last check); an inactive
+(paused) manager's composer reactivates it before it sends. `/manager/approvals` holds the pending
+cards of every manager, `/manager/now` every card and question (goal chats' included), failed
+routines, unread chats and running tasks, `/manager/settings` turns managers on and off, and
+`/manager/:id/settings` is one manager's settings (`#projects` and `#agent` scroll to their
+section). `web/src/lib/space-queries.ts` reads them, and a `space` event reads the workspace again.
+What was read in a chat is kept on the server per account. Below 768 px Cezar's phone layout
+holds: a chat has its own header with a back arrow to the list, and a bar at the bottom
+(`web/src/components/manager/tab-bar.tsx`) has Now and Approvals with their counts, Manager (the
+list) and More (the sidebar). Every `/spaces/...` address redirects (`web/src/pages/manager/legacy.tsx`):
+a workspace and its goals to the manager's chat, its settings to the manager's settings, For you to
+Now and a new workspace to a new manager.
 
 A workflow run is a task in the panel: the task list shows runs beside tasks (the Workflow filter
 picks them out), and `/tasks/:id` opens either, with no Runs section. The page knows the kind from

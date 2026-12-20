@@ -1,12 +1,6 @@
-import { shortTitle } from "../../../src/say.ts";
 import type {
     AgentName,
-    GoalState,
-    GoalView,
-    RouteView,
-    RoutineView,
     SpaceCard,
-    SpaceDetail,
     SpaceMessage,
     SpaceQuestion,
     SpaceView,
@@ -14,95 +8,62 @@ import type {
     WaitingView,
 } from "./types.ts";
 
-// The panel's view of workspaces and goals, as in Cezar: its pages live under /spaces, so the
-// address alone tells the view.
+// The panel's Manager mode, as Cezar's Classic view: a workspace is a manager, its own chat is
+// the manager's chat, and every page lives under /manager, so the address alone tells the mode.
+// Goals stay in the API; the panel shows none of them.
 
-export const SPACES_HOME = "/spaces";
-export const NEW_SPACE = "/spaces/new";
-// What waits for the person in every workspace at once, Cezar's For you.
-export const FOR_YOU = "/spaces/for-you";
+export const MANAGER_HOME = "/manager";
+export const NEW_MANAGER = "/manager/new";
+// Pending cards of every manager, Cezar's Approvals.
+export const MANAGER_APPROVALS = "/manager/approvals";
+// What waits for the person from every manager, and what the managers' tasks run, Cezar's Now.
+export const MANAGER_NOW = "/manager/now";
+// Every manager at once: on or off, and the way to each one's settings.
+export const MANAGER_SETTINGS = "/manager/settings";
+// The list as a screen of its own, the phone's way back from a chat.
+export const MANAGER_LIST = "/manager?all=1";
 
-export const spacePath = (id: string) => `${SPACES_HOME}/${id}`;
-export const spaceSettingsPath = (id: string) => `${SPACES_HOME}/${id}/settings`;
-export const finishedGoalsPath = (id: string) => `${SPACES_HOME}/${id}/finished`;
-export const routinesPath = (id: string) => `${SPACES_HOME}/${id}/routines`;
-// On a phone a workspace opens on its goals; its own chat is one step further.
-export const spaceChatPath = (id: string) => `${spacePath(id)}?chat=1`;
-export const goalPath = (space: string, goal: string) => `${SPACES_HOME}/${space}/goals/${goal}`;
-export const goalSettingsPath = (space: string, goal: string) =>
-    `${goalPath(space, goal)}/settings`;
+export const managerPath = (id: string) => `${MANAGER_HOME}/${id}`;
+export const managerSettingsPath = (id: string) => `${MANAGER_HOME}/${id}/settings`;
 
-export const isSpacesPath = (pathname: string) =>
-    pathname === SPACES_HOME || pathname.startsWith(`${SPACES_HOME}/`);
+export const isManagerPath = (pathname: string) =>
+    pathname === MANAGER_HOME || pathname.startsWith(`${MANAGER_HOME}/`);
 
 const ID = "[0-9a-f]{12}";
 
-// The workspace a page belongs to, and the goal.
-export const spaceIdOf = (pathname: string) =>
-    new RegExp(`^/spaces/(${ID})(?:/|$)`).exec(pathname)?.[1] ?? null;
-export const goalIdOf = (pathname: string) =>
-    new RegExp(`^/spaces/${ID}/goals/(${ID})(?:/|$)`).exec(pathname)?.[1] ?? null;
+// The manager a page belongs to.
+export const managerIdOf = (pathname: string) =>
+    new RegExp(`^/manager/(${ID})(?:/|$)`).exec(pathname)?.[1] ?? null;
 
-// A workspace's chat and a goal's fill the window, as a task's page does.
-export const isChatPage = (pathname: string) =>
-    new RegExp(`^/spaces/${ID}(?:/goals/${ID})?$`).test(pathname);
+// A manager's chat fills the window, as a task's page does.
+export const isChatPage = (pathname: string) => new RegExp(`^/manager/${ID}$`).test(pathname);
 
-// Where an address of the Manager mode before workspaces leads now: a manager was a goal with the
-// same id, whose workspace the panel reads first (`goal`); its Approvals and Now are For you; the
-// rest go to the workspaces.
-export function legacyTarget(pathname: string): { goal: string; settings: boolean } | string {
-    const goal = new RegExp(`^/manager/(${ID})(/settings)?/?$`).exec(pathname);
-    if (goal) return { goal: goal[1] as string, settings: !!goal[2] };
-    if (/^\/manager\/new\/?$/.test(pathname)) return NEW_SPACE;
-    if (/^\/manager\/(?:approvals|now)\/?$/.test(pathname)) return FOR_YOU;
-    return SPACES_HOME;
+// Where an address of the workspaces view before Manager mode leads now: a workspace and all its
+// pages (its goals, finished goals and routines included) to its manager's chat, its settings to
+// the manager's settings, For you to Now and a new workspace to a new manager.
+export function legacyTarget(pathname: string): string {
+    const space = new RegExp(`^/spaces/(${ID})(/.*)?$`).exec(pathname);
+    if (space?.[1])
+        return /^\/settings\/?$/.test(space[2] ?? "")
+            ? managerSettingsPath(space[1])
+            : managerPath(space[1]);
+    if (/^\/spaces\/new\/?$/.test(pathname)) return NEW_MANAGER;
+    if (/^\/spaces\/for-you\/?$/.test(pathname)) return MANAGER_NOW;
+    return MANAGER_HOME;
 }
 
 // The agents a workspace runs on, as the API takes them (MANAGER_AGENTS in src/managers.ts).
 export const MANAGER_AGENTS: readonly AgentName[] = ["claude"];
 
-// ---- Workspaces and goals in lists ----
+// ---- What waits ----
 
 type Waits = Pick<SpaceView, "pendingCards" | "openQuestions">;
 
 // What waits for the person: cards to decide and questions to answer.
 export const waitingOf = (item: Waits) => item.pendingCards + item.openQuestions;
 
-export const isFinished = (state: GoalState) => state === "done";
-
-// The goals the sidebar and the workspace list: open ones first, then paused, each the oldest
-// first (a goal keeps its place); finished ones go to their own page.
-export function activeGoals<T extends Pick<GoalView, "state" | "createdAt">>(goals: T[]): T[] {
-    const rank = (g: T) => (g.state === "open" ? 0 : 1);
-    return goals
-        .filter((g) => !isFinished(g.state))
-        .sort((a, b) => rank(a) - rank(b) || a.createdAt.localeCompare(b.createdAt));
-}
-
-// Finished goals, the latest finished first.
-export function finishedGoals<T extends Pick<GoalView, "state" | "stateChangedAt" | "updatedAt">>(
-    goals: T[],
-): T[] {
-    const at = (g: T) => g.stateChangedAt ?? g.updatedAt;
-    return goals.filter((g) => isFinished(g.state)).sort((a, b) => at(b).localeCompare(at(a)));
-}
-
-// Workspaces keep their place: the oldest first.
-export const byCreation = <T extends Pick<SpaceView, "createdAt">>(list: T[]) =>
-    [...list].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-
 // A paused workspace rests: its agent starts nothing and it takes no messages.
 export const isResting = (space: Pick<SpaceView, "state">) => space.state !== "active";
-
-// The sidebar's order, as Cezar's: the workspaces at work, then the paused ones, each the oldest
-// first.
-export function orderSpaces<T extends Pick<SpaceView, "state" | "createdAt">>(list: T[]): T[] {
-    const sorted = byCreation(list);
-    return [
-        ...sorted.filter((s) => s.state === "active"),
-        ...sorted.filter((s) => s.state === "paused"),
-    ];
-}
 
 // The line under a workspace in the sidebar (Cezar's managerRowPreview): that it rests, what
 // waits for the person, that its agent works, else the start of the latest it wrote. A catalog
@@ -353,73 +314,6 @@ export function toolCall(summary: string): { name: string; input: string } {
     return { name: name || raw, input };
 }
 
-// ---- Say something ----
-
-// The routes of each person's message of the workspace's chat, in the order of its requests.
-export function routesByMessage(routes: RouteView[]): Map<string, RouteView[]> {
-    const out = new Map<string, RouteView[]>();
-    for (const route of [...routes].sort((a, b) => a.part - b.part)) {
-        const list = out.get(route.message) ?? [];
-        list.push(route);
-        out.set(route.message, list);
-    }
-    return out;
-}
-
-// A request whose task the person may move elsewhere: OLIMP started a task for it that the
-// workspace still files.
-export const movable = (route: RouteView, tasks: Pick<TrackedTask, "task">[]) =>
-    !!route.task &&
-    route.kind !== "answer" &&
-    route.kind !== "asked" &&
-    tasks.some((t) => t.task === route.task);
-
-// ---- What waits, and what changed ----
-
-export type WaitingItem =
-    | { kind: "card"; at: string; card: SpaceCard }
-    | { kind: "question"; at: string; question: SpaceQuestion };
-
-// Every card and question of a workspace that waits for the person, the oldest first; OLIMP's
-// own questions included (a request it could not place).
-export function waitingItems(cards: SpaceCard[], questions: SpaceQuestion[]): WaitingItem[] {
-    return [
-        ...cards
-            .filter((card) => card.status === "pending")
-            .map((card) => ({ kind: "card" as const, at: card.createdAt, card })),
-        ...questions
-            .filter((q) => q.answer === null)
-            .map((question) => ({ kind: "question" as const, at: question.createdAt, question })),
-    ].sort((a, b) => a.at.localeCompare(b.at));
-}
-
-export type Change =
-    | { kind: "goal"; at: string; goal: GoalView }
-    | { kind: "state"; at: string; goal: GoalView }
-    | { kind: "task"; at: string; task: TrackedTask };
-
-const ENDED = new Set(["done", "failed", "cancelled"]);
-
-// What changed in a workspace since the person last opened it (`since`, null the first time):
-// goals made, goals that changed state and tasks it files that finished, the latest first.
-export function changesSince(
-    detail: Pick<SpaceDetail, "goals" | "tasks">,
-    since: string | null,
-    max = 12,
-): Change[] {
-    if (!since) return [];
-    const changes: Change[] = [];
-    for (const goal of detail.goals) {
-        if (goal.createdAt > since) changes.push({ kind: "goal", at: goal.createdAt, goal });
-        else if (goal.stateChangedAt && goal.stateChangedAt > since)
-            changes.push({ kind: "state", at: goal.stateChangedAt, goal });
-    }
-    for (const task of detail.tasks)
-        if (ENDED.has(task.status) && task.updatedAt > since)
-            changes.push({ kind: "task", at: task.updatedAt, task });
-    return changes.sort((a, b) => b.at.localeCompare(a.at)).slice(0, max);
-}
-
 // ---- Time ----
 
 // How long ago, as a short age beside a name: now, minutes, hours, days.
@@ -449,110 +343,66 @@ export function lastCheck(
     return "quiet";
 }
 
-// ---- The first run ----
-
-type Project = { id: string; github: string | null };
-
-// A new workspace's name from its projects, as in Cezar: one names it; several that mostly share
-// a GitHub owner take the owner's name; otherwise the first one's. `why` says which for the hint.
-export function spaceNameFor(projects: Project[]): {
-    name: string;
-    why: "repository" | "owner" | "ownerOfMost" | "first" | null;
-} {
-    const [first] = projects;
-    if (!first) return { name: "", why: null };
-    if (projects.length === 1) return { name: first.id, why: "repository" };
-    const counts = new Map<string, number>();
-    for (const project of projects) {
-        const owner = project.github?.split("/")[0];
-        if (owner) counts.set(owner, (counts.get(owner) ?? 0) + 1);
-    }
-    const [top] = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-    if (top && top[1] >= 2)
-        return { name: top[0], why: top[1] === projects.length ? "owner" : "ownerOfMost" };
-    return { name: first.id, why: "first" };
-}
-
-// A goal's title from what the person wrote first, short as the server names one: the first
-// sentence of its first line, as written (`shortTitle`), cut at a word.
-export function goalTitleFrom(text: string): string {
-    return shortTitle(text.trim().split("\n")[0]?.trim() ?? "");
-}
-
-// ---- Routines ----
-
-export type RoutineGroup = { goal: GoalView | null; routines: RoutineView[] };
-
-// The routines as one list by the goals they serve, in the sidebar's order (open, paused, then
-// finished goals), and last those that serve none; each group by name.
-export function groupRoutines(routines: RoutineView[], goals: GoalView[]): RoutineGroup[] {
-    const byName = (list: RoutineView[]) =>
-        [...list].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-    const order = [...activeGoals(goals), ...finishedGoals(goals)];
-    const groups: RoutineGroup[] = order
-        .map((goal) => ({ goal, routines: byName(routines.filter((r) => r.goal === goal.id)) }))
-        .filter((group) => group.routines.length > 0);
-    const known = new Set(goals.map((goal) => goal.id));
-    const loose = routines.filter((r) => !r.goal || !known.has(r.goal));
-    if (loose.length) groups.push({ goal: null, routines: byName(loose) });
-    return groups;
-}
-
-// How a routine stands: off, never run, at work now, or how its latest run ended.
-export type RoutineState = "off" | "never" | "running" | "done" | "failed" | "cancelled";
-
-export function routineState(routine: Pick<RoutineView, "enabled" | "last">): RoutineState {
-    const status = routine.last?.status;
-    if (status === "queued" || status === "running" || status === "waiting") return "running";
-    if (!routine.enabled) return "off";
-    if (!status) return "never";
-    return status;
-}
-
-// What the routines cost over the week, and how many failed then.
-export function routinesWeek(routines: RoutineView[]): {
-    runs: number;
-    failed: number;
-    costUsd: number;
-} {
-    return routines.reduce(
-        (sum, r) => ({
-            runs: sum.runs + r.week.runs,
-            failed: sum.failed + r.week.failed,
-            costUsd: sum.costUsd + r.week.costUsd,
-        }),
-        { runs: 0, failed: 0, costUsd: 0 },
-    );
-}
-
 // The address of a routine's latest task or run: the task page opens both.
 export const jobPath = (job: { id: string }) => `/tasks/${job.id}`;
 
-// ---- For you ----
+// ---- Now and Approvals ----
 
-// How many things wait for the person, the count beside For you: cards, questions and failing
+// How many things wait for the person, the count beside Now: cards, questions and failing
 // routines (an unread chat is a dot, not a count).
-export const forYouCount = (view: Pick<WaitingView, "items" | "failing"> | undefined) =>
+export const needsYouCount = (view: Pick<WaitingView, "items" | "failing"> | undefined) =>
     view ? view.items.length + view.failing.length : 0;
 
-// Where an item of For you opens: its card or question in its chat. The workspace's own chat is
-// asked for by name, since on a phone the workspace opens on its goals.
+// Where an item of Now or Approvals opens: its card or question in the manager's chat. One that
+// waits in a goal's chat, which the panel no longer shows, opens the manager's chat itself.
 export function waitingHref(
     space: string,
     goal: string | null,
     anchor: string | null = null,
 ): string {
-    const base = goal ? goalPath(space, goal) : spaceChatPath(space);
-    return anchor ? `${base}#${anchor}` : base;
+    return anchor && !goal ? `${managerPath(space)}#${anchor}` : managerPath(space);
 }
 
-// ---- The phone ----
+// ---- Managers in lists ----
 
-// The tab of the phone's bottom bar an address belongs to.
-export type PhoneTab = "forYou" | "spaces" | "routines";
+// When a manager last did something: its own chat's latest, else when it was made.
+export const lastActivity = (manager: Pick<SpaceView, "latest" | "createdAt">) =>
+    manager.latest?.createdAt ?? manager.createdAt;
 
-export function phoneTab(pathname: string): PhoneTab {
-    if (pathname === FOR_YOU) return "forYou";
-    if (new RegExp(`^/spaces/${ID}/routines$`).test(pathname)) return "routines";
-    return "spaces";
+// The sidebar's order, as Cezar's: the active managers, then the inactive (paused) ones, each the
+// one that did something last first.
+export function orderManagers<T extends Pick<SpaceView, "state" | "latest" | "createdAt">>(
+    list: T[],
+): T[] {
+    const resting = (m: T) => (isResting(m) ? 1 : 0);
+    return [...list].sort(
+        (a, b) => resting(a) - resting(b) || lastActivity(b).localeCompare(lastActivity(a)),
+    );
+}
+
+// Waits on the person: a card to decide or a question to answer.
+export const waitsOnYou = (manager: Waits) => waitingOf(manager) > 0;
+
+// ---- A new manager ----
+
+// The suggestion chips of a new manager, as Cezar's: the chip's label, the name the manager gets
+// and the instructions it fills in, all under web.manager.presets.<id>.
+export const MANAGER_PRESETS = ["watch", "prs", "tasks"] as const;
+export type ManagerPreset = (typeof MANAGER_PRESETS)[number];
+
+const MANAGER_NAME_LIMIT = 40;
+
+// Every manager called "Manager" can't be told apart in the sidebar: a preset names a role
+// (`presetName`), a typed prompt lends its first line, cut at a word.
+export function managerNameFrom(
+    prompt: string,
+    preset: { prompt: string; name: string } | null = null,
+): string {
+    const text = prompt.trim();
+    if (preset && preset.prompt.trim() === text) return preset.name;
+    const line = (text.split("\n")[0] ?? "").replace(/[.!?:,;]+$/, "").trim();
+    if (line.length <= MANAGER_NAME_LIMIT) return line;
+    const cut = line.slice(0, MANAGER_NAME_LIMIT);
+    const space = cut.lastIndexOf(" ");
+    return `${(space > 12 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }

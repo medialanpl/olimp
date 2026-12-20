@@ -1,13 +1,6 @@
-import {
-    ArrowDownIcon,
-    BellRingIcon,
-    MessageSquareIcon,
-    PauseCircleIcon,
-    PlayIcon,
-    SquareIcon,
-} from "lucide-react";
+import { ArrowDownIcon, BellRingIcon, MessageSquareIcon, SquareIcon } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { useTranslations } from "use-intl";
 import { EmptyState } from "@/components/empty-state";
 import { Markdown } from "@/components/markdown";
@@ -23,9 +16,7 @@ import {
     TaskUpdateCard,
     ToolRuns,
 } from "@/components/spaces/cards";
-import { RouteLines } from "@/components/spaces/routes";
 import { UserTurn } from "@/components/task-chat";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -36,13 +27,7 @@ import {
     type useSpaceChat,
     useUpdateSpace,
 } from "@/lib/space-queries";
-import {
-    type ChatEntry,
-    chatEntries,
-    MANAGER_AGENTS,
-    routesByMessage,
-    waitingIn,
-} from "@/lib/spaces";
+import { type ChatEntry, chatEntries, MANAGER_AGENTS, MANAGER_NOW, waitingIn } from "@/lib/spaces";
 import type { SpaceMessage, SpaceView, TrackedTask } from "@/lib/types";
 
 // How close to the end the reader is still "at the end", so new messages keep it there.
@@ -104,6 +89,7 @@ export function ChatView({
     chat,
     tasks,
     turn,
+    waitingTotal = 0,
     avatar,
     name,
     empty,
@@ -115,6 +101,9 @@ export function ChatView({
     tasks: TrackedTask[];
     // The turn at work in this chat, if any.
     turn: SpaceView["turn"];
+    // Every card and question of the workspace, its goals' included: those beyond this chat are
+    // answered in Now.
+    waitingTotal?: number;
     avatar: ReactNode;
     name: string;
     empty: { title: string; description: string };
@@ -144,11 +133,8 @@ export function ChatView({
                 : [],
         [pages, latest, tasks, chat.hasNextPage, goal],
     );
-    const routes = useMemo(
-        () => routesByMessage((pages ?? []).flatMap((page) => page.routes ?? [])),
-        [pages],
-    );
     const waiting = waitingIn(entries);
+    const elsewhere = goal ? 0 : Math.max(0, waitingTotal - waiting.cards - waiting.questions);
     const newest = latest?.messages.at(-1)?.seq ?? 0;
     const markSeen = useMarkSeen(space, goal);
 
@@ -214,7 +200,6 @@ export function ChatView({
                 {message.status === "queued" && (
                     <Badge variant="secondary">{t("spaces.chat.queued")}</Badge>
                 )}
-                <RouteLines space={space} routes={routes.get(message.id) ?? []} />
             </UserTurn>
         );
     };
@@ -229,33 +214,45 @@ export function ChatView({
         );
     return (
         <>
-            {waiting.first && (
-                <div className="shrink-0 px-4 pt-3 md:px-6">
-                    {/* One line on a phone, where the chat has little height: the jump is an arrow. */}
-                    <Alert variant="info" className="mx-auto max-w-3xl max-md:py-2">
-                        <AlertDescription className="flex items-center justify-between gap-2 md:flex-wrap">
-                            <span className="min-w-0">
-                                {t("spaces.chat.waiting", {
-                                    cards: waiting.cards,
-                                    questions: waiting.questions,
-                                })}
-                            </span>
-                            <Button
-                                size="xs"
-                                variant="outline"
-                                className="shrink-0"
-                                aria-label={t("spaces.chat.jump")}
-                                onClick={() => {
-                                    atEnd.current = false;
-                                    if (waiting.first) reveal(waiting.first);
-                                }}
-                            >
-                                <ArrowDownIcon className="md:hidden" />
-                                <span className="max-md:hidden">{t("spaces.chat.jump")}</span>
-                            </Button>
-                        </AlertDescription>
-                    </Alert>
-                </div>
+            {(waiting.first || elsewhere > 0) && (
+                // Cezar's Needs you strip under the header: what waits, and the jump to the first.
+                <section
+                    aria-label={t("manager.chat.needsYou")}
+                    className="flex shrink-0 items-center gap-2.5 border-b bg-info/10 px-3 py-2 text-sm md:px-5"
+                >
+                    <span aria-hidden className="size-2 shrink-0 rounded-full bg-info" />
+                    <span className="shrink-0 font-semibold">{t("manager.chat.needsYou")}</span>
+                    <span className="min-w-0 truncate text-muted-foreground">
+                        {[
+                            waiting.cards && t("manager.chat.approvals", { count: waiting.cards }),
+                            waiting.questions &&
+                                t("manager.chat.questions", { count: waiting.questions }),
+                        ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                    </span>
+                    {elsewhere > 0 && (
+                        <Link
+                            to={`${MANAGER_NOW}?manager=${space}`}
+                            className="shrink-0 text-info underline-offset-4 hover:underline"
+                        >
+                            {t("manager.chat.elsewhere", { count: elsewhere })}
+                        </Link>
+                    )}
+                    {waiting.first && (
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            className="ml-auto shrink-0"
+                            onClick={() => {
+                                atEnd.current = false;
+                                if (waiting.first) reveal(waiting.first);
+                            }}
+                        >
+                            {t("manager.chat.jump")}
+                        </Button>
+                    )}
+                </section>
             )}
             <div className="relative min-h-0 flex-1">
                 <div
@@ -322,61 +319,47 @@ export function ChatView({
     );
 }
 
-// The message box of a chat: the workspace's model and effort beside it, and Stop while a turn
-// of this chat runs. `closed` says why it takes no message (a goal that is not open); a paused
-// workspace takes none either, and offers to resume it.
+// The message box of a manager's chat: its model and effort beside it, and Stop while a turn of
+// this chat runs. An inactive manager takes a message too, as in Cezar: sending reactivates it.
 export function ChatComposer({
     space,
     goal,
     turnHere,
     placeholder,
-    closed,
 }: {
-    space: Pick<SpaceView, "id" | "agent" | "model" | "effort" | "state">;
+    space: Pick<SpaceView, "id" | "name" | "agent" | "model" | "effort" | "state">;
     goal: string | null;
     turnHere: boolean;
     placeholder: string;
-    closed?: ReactNode;
 }) {
     const t = useTranslations("web");
     const [body, setBody] = useState("");
     const { send, stop } = useChatActions(space.id, goal);
     const update = useUpdateSpace(space.id);
-    const resting = space.state !== "active" && (
-        <Alert variant="info">
-            <PauseCircleIcon />
-            <AlertTitle>{t(`spaces.lifecycle.${space.state}Title`)}</AlertTitle>
-            <AlertDescription className="space-y-2">
-                <p>{t("spaces.lifecycle.restingHint")}</p>
-                <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={update.isPending}
-                    onClick={() => update.mutate({ state: "active" })}
-                >
-                    {update.isPending ? <Spinner /> : <PlayIcon />}
-                    {t("spaces.lifecycle.resume")}
-                </Button>
-                <FormError error={update.error} />
-            </AlertDescription>
-        </Alert>
-    );
-    if (closed || resting)
-        return (
-            <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-2 pb-4 md:px-6">
-                {resting || closed}
-            </div>
-        );
+    const resting = space.state !== "active";
+    const submit = (text: string) => {
+        const said = text.trim();
+        const go = () => send.mutate(said, { onSuccess: () => setBody("") });
+        if (resting) update.mutate({ state: "active" }, { onSuccess: go });
+        else go();
+    };
     return (
-        <div className="mx-auto w-full max-w-3xl shrink-0 space-y-2 px-4 pt-2 pb-4 md:px-6">
+        <div className="mx-auto w-full max-w-3xl shrink-0 space-y-2 px-3 pt-2 pb-3 md:px-6 md:pb-4">
             <PromptBox
                 value={body}
                 onChange={setBody}
-                onSubmit={(text) => send.mutate(text.trim(), { onSuccess: () => setBody("") })}
-                label={t("spaces.chat.message")}
-                placeholder={turnHere ? t("spaces.chat.busy") : placeholder}
-                pending={send.isPending}
+                onSubmit={submit}
+                label={t("manager.chat.message", { name: space.name })}
+                placeholder={
+                    resting
+                        ? t("manager.chat.inactivePlaceholder", { name: space.name })
+                        : turnHere
+                          ? t("spaces.chat.busy")
+                          : placeholder
+                }
+                pending={send.isPending || update.isPending}
                 canSend={!!body.trim()}
+                sendLabel={resting ? t("manager.chat.reactivateAndSend") : undefined}
                 toolbar={
                     <>
                         <ModelChip
