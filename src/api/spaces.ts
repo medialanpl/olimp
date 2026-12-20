@@ -2,7 +2,6 @@ import type { IncomingMessage } from "node:http";
 import { AGENT_SPECS, type AgentName, DEFAULT_LOGIN, LOGIN_NAME } from "../agents.ts";
 import type { Config } from "../config.ts";
 import { HttpError, readJson, requireAdmin, text } from "../http.ts";
-import { type Locale, localeFrom } from "../i18n.ts";
 import {
     GOAL_KINDS,
     GOAL_MEMORY_KEY,
@@ -56,13 +55,12 @@ import type {
     SpaceAgentSlot,
     SpaceInput,
     SpaceProject,
-    SpaceRoute,
     Store,
     User,
 } from "../store.ts";
 import { agentLogins, userHome } from "../users.ts";
 import { scheduled } from "./automations.ts";
-import { moveRoute, routesView, sayInSpace, settleAsked } from "./say.ts";
+import { moveRoute, routesView, settleAsked } from "./say.ts";
 import { type Answer, agentOf, effortOf, modelOf, oneLineText, registered } from "./shared.ts";
 
 const ID = "([0-9a-f]{12})";
@@ -651,9 +649,10 @@ export function mustBeActive(space: Space): void {
         throw new HttpError(409, "space.notActive", { space: space.name, state: space.state });
 }
 
-// A person's message in a chat, which starts a turn there; only an open goal takes one. In the
-// workspace's own chat each of its requests first goes where it belongs (src/api/say.ts), and
-// only what stays with the agent starts a turn; `route: false` sends it all to the agent.
+// A person's message in a chat, which starts a turn there; only an open goal takes one. As in
+// Cezar's Classic Manager mode, a message to the workspace's own chat is the manager's: its agent
+// reads it whole and starts the work in that chat. OLIMP files nothing into goals, which the
+// panel does not show.
 export async function postMessage(
     store: Store,
     cfg: Config,
@@ -661,52 +660,23 @@ export async function postMessage(
     goal: Goal | null,
     body: Record<string, unknown>,
     actor: User | null,
-    locale: Locale = "en",
-    // A paused workspace holds the message for its agent, unrouted, until it is resumed (as
-    // Cezar's "Say something" does); only OLIMP's own "Say something" asks for it.
+    // A paused workspace holds the message for its agent until it is resumed (as Cezar's "Say
+    // something" does); only OLIMP's own "Say something" asks for it.
     hold = false,
 ) {
     if (!(hold && space.state === "paused")) mustBeActive(space);
     if (goal && goal.state !== "open")
         throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
     const said = text(body.text, "text", MANAGER_MESSAGE_MAX);
-    if (body.route !== undefined && typeof body.route !== "boolean")
-        throw new HttpError(400, "space.invalidRoute");
-    if (space.state !== "active") {
-        const held = await store.addSpaceMessage(space.id, goal?.id ?? null, {
-            role: "person",
-            text: said,
-            author: ownerKey(actor),
-            queued: true,
-        });
-        return { ...held, held: true };
-    }
-    // One made before accounts rests once they exist: nothing starts work for it.
-    const routing = !goal && body.route !== false && (!!space.author || !(await store.hasUsers()));
     const message = await store.addSpaceMessage(space.id, goal?.id ?? null, {
         role: "person",
         text: said,
         author: ownerKey(actor),
-        queued: !routing,
+        queued: true,
     });
-    let routes: SpaceRoute[] = [];
-    if (routing)
-        try {
-            routes = await sayInSpace(store, cfg, space, message, actor, locale);
-        } catch (error) {
-            // Never lost: what OLIMP could not route, the agent reads whole.
-            console.error(`space ${space.id}: routing a message failed: ${error}`);
-            await store.queueSpaceMessage(space.id, message.id);
-            routes = [];
-        }
+    if (space.state !== "active") return { ...message, held: true };
     wakeSpace(store, cfg, space.id);
-    if (!routing) return message;
-    const left = !routes.length || routes.some((route) => route.kind === "answer");
-    return {
-        ...message,
-        status: left ? ("queued" as const) : null,
-        routes: await routesView(store, routes),
-    };
+    return message;
 }
 
 // A decision on a card of the space; `card.goal` must be one of `chats` when given.
@@ -745,30 +715,21 @@ export async function answer(
     const goal = found.goal ? await store.goal(found.goal) : null;
     if (goal && goal.state !== "open")
         throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
-    // OLIMP's own question of where a request goes: OLIMP carries the pick out, no turn.
+    // OLIMP's own question of where a request goes, from before routing ended: the request goes
+    // to the agent in the workspace's own chat, with the pick.
     const route = await store.spaceRouteOfQuestion(found.id);
     const answered = await answerQuestion(
         store,
         found,
         text(body.answer, "answer", MANAGER_OPTION_MAX),
         actor,
-        !route,
     );
     if (route)
         try {
-            await settleAsked(store, cfg, space, route, answered.question, actor);
+            await settleAsked(store, space, route, answered.question);
         } catch (error) {
-            // The pick is not lost: the agent hears it with why OLIMP could not do it.
-            console.error(`space ${space.id}: carrying out a pick failed: ${error}`);
-            await store.updateSpaceRoute(route.id, { kind: "answer" }, "asked");
-            await store.addSpaceMessage(space.id, null, {
-                role: "event",
-                text:
-                    `OLIMP could not carry out the person's pick for the request "${route.text}": ` +
-                    `${error instanceof Error ? error.message : String(error)}. It is yours now.`,
-                queued: true,
-            });
-            await store.queueSpaceMessage(space.id, answered.message.id);
+            // The answer is stored and queued: the agent still reads it, with the question.
+            console.error(`space ${space.id}: settling an old route question failed: ${error}`);
         }
     wakeSpace(store, cfg, space.id);
     return answered.question;
@@ -829,7 +790,6 @@ async function spaceRoute(
     }
     const [, id = "", action, card, decision, question, route, key] = SPACE_PATH.exec(path) ?? [];
     const space = await ownSpace(store, id, actor);
-    const locale = localeFrom(req.headers["accept-language"]);
     if (!action) {
         if (method === "GET") {
             const goals = await store.goals(id);
@@ -888,10 +848,7 @@ async function spaceRoute(
             ];
         }
         if (method === "POST")
-            return [
-                201,
-                await postMessage(store, cfg, space, null, await readJson(req), actor, locale),
-            ];
+            return [201, await postMessage(store, cfg, space, null, await readJson(req), actor)];
         return undefined;
     }
     if (action === "goals") {
@@ -937,10 +894,11 @@ async function spaceRoute(
     return undefined;
 }
 
-// "Say something" with no workspace yet: the caller's workspace for the project (the one with
-// the fewest projects, then the newest), or a new one named after it, takes the message. As in
-// Cezar, an active one comes first; a paused one holds the message until it is resumed; one
-// closed before workspaces stopped closing is passed by.
+// "Say something" with no workspace named: a manager takes the message in its own chat, never a
+// goal, as in Cezar's Classic Manager mode. The caller's workspace for the project (the one with
+// the fewest projects, then the newest), or a new one named after it. An active one comes first;
+// a paused one holds the message until it is resumed; one closed before workspaces stopped
+// closing is passed by.
 async function sayNew(
     store: Store,
     cfg: Config,
@@ -969,16 +927,7 @@ async function sayNew(
             }),
             ownerKey(actor),
         ));
-    const message = await postMessage(
-        store,
-        cfg,
-        space,
-        null,
-        { text: said },
-        actor,
-        localeFrom(req.headers["accept-language"]),
-        true,
-    );
+    const message = await postMessage(store, cfg, space, null, { text: said }, actor, true);
     return [
         found ? 200 : 201,
         { space: await spaceView(store, space, actor), created: !found, message },

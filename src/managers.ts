@@ -11,7 +11,6 @@ import { HttpError } from "./http.ts";
 import { message as errorText } from "./jobs.ts";
 import {
     MANAGER_GOAL_MAX,
-    MANAGER_TURN_GOALS_MAX,
     MANAGER_TURN_TASKS_MAX,
     WATCH_CONDITIONS,
     WATCHES_MAX,
@@ -173,7 +172,7 @@ const followupTimers = new Map<string, NodeJS.Timeout>();
 // it created, and what the turn does.
 const working = new Map<
     string,
-    { hash: string; goal: string | null; kind: SpaceTurnKind; tasks: number; goals: number }
+    { hash: string; goal: string | null; kind: SpaceTurnKind; tasks: number }
 >();
 
 export const turnRunning = (id: string) => working.has(id);
@@ -196,13 +195,6 @@ export function countTurnTask(id: string): boolean {
     return true;
 }
 
-// Counts a goal the turn creates; false once it reached MANAGER_TURN_GOALS_MAX.
-export function countTurnGoal(id: string): boolean {
-    const turn = working.get(id);
-    if (!turn || turn.goals >= MANAGER_TURN_GOALS_MAX) return false;
-    turn.goals++;
-    return true;
-}
 // Whether the space's loop runs: a turn, or a look that may not call the model.
 export const spaceBusy = (id: string) => runtimes.has(id);
 
@@ -689,7 +681,7 @@ async function callAgent(
         const token = newManagerToken();
         writeFileSync(tokenFile(cfg, space.id), token, { mode: 0o600 });
         const started = Date.now();
-        working.set(space.id, { hash: managerTokenHash(token), goal, kind, tasks: 0, goals: 0 });
+        working.set(space.id, { hash: managerTokenHash(token), goal, kind, tasks: 0 });
         const done = await stream(runner.bin, call.args, {
             cwd: dir,
             timeoutMs: Math.min(cfg.taskTimeoutMs, TURN_MAX_MS),
@@ -774,7 +766,7 @@ const ROUTED: Record<SpaceRoute["kind"], (r: SpaceRoute) => string> = {
         `OLIMP started the new goal ${r.goal}${r.task ? ` with task ${r.task}` : ""}; its chat has it`,
     passed: (r) => `OLIMP passed it to the chat of goal ${r.goal}`,
     asked: (r) =>
-        `OLIMP asked the person where it goes (question ${r.question}) and does what they pick; leave it`,
+        `OLIMP asked the person where it goes (question ${r.question}); their pick comes to you here`,
 };
 
 // What OLIMP did with the requests of a person's message before the turn: nothing to tell when
@@ -945,17 +937,21 @@ async function staleness(
         return goal.state === "open" || goal.state === "paused" ? null : "changed";
     }
     if (card.kind === "move") {
-        if (card.toGoal) {
-            const to = await goalIn(store, space, card.toGoal);
-            if (!to) return "gone";
-            if (to.state !== "open") return "changed";
+        // Into another workspace's chat: one of the same owner, active, that has the project.
+        if (card.toSpace) {
+            const to = await store.space(card.toSpace);
+            if (!to || to.author !== space.author) return "gone";
+            if (to.state !== "active") return "changed";
+            if (card.task && !accessOf(to, card.repo)) return "changed";
         }
-        if (card.message) return (await goalIn(store, space, card.goal)) ? null : "gone";
+        // A message from the workspace's own chat stays; one from a goal's goes with the goal.
+        if (card.message)
+            return card.goal === null || (await goalIn(store, space, card.goal)) ? null : "gone";
         const followed = card.task
             ? (await store.spaceTasks(space.id)).find((t) => t.task === card.task)
             : undefined;
         if (!followed) return "gone";
-        if (!card.newGoal && followed.goal === card.toGoal) return "settled";
+        if (!card.toSpace && followed.goal === null) return "settled";
         return null;
     }
     if (card.kind === "cleanup") {
@@ -997,11 +993,9 @@ const CLOSED_TEXT: Record<NonNullable<SpaceCard["closed"]>, string> = {
 };
 
 const cardName = (card: SpaceCard) => {
-    const where = card.newGoal
-        ? `a new goal "${card.newGoal}"`
-        : card.toGoal
-          ? `the goal ${card.toGoal}`
-          : "no goal";
+    const where = card.toSpace
+        ? `the chat of the workspace ${card.toSpace}`
+        : "the workspace's own chat";
     const what =
         card.kind === "merge"
             ? `merge of ${card.target}`
@@ -1035,7 +1029,6 @@ export async function tellMoved(
     from: string | null,
     to: string | null,
     by: "person" | "agent",
-    request?: string,
 ): Promise<void> {
     if (from === to) return;
     await store.unqueueSpaceEvents(space, from, task);
@@ -1045,12 +1038,7 @@ export async function tellMoved(
         text:
             `${by === "person" ? "The person" : "You"} moved task ${task}` +
             `${found ? ` ("${quote(found.title)}")` : ""} here from ` +
-            `${from ? `the goal ${from}` : "under no goal"}; you follow it here now.` +
-            (request === undefined
-                ? ""
-                : " This goal was made for the person's request in the workspace's own chat, " +
-                  `which task ${task} already carries out, so do not start another task for ` +
-                  `it. The request: "${quote(request, MANAGER_GOAL_MAX)}"`),
+            `${from ? `the goal ${from}` : "under no goal"}; you follow it here now.`,
         ref: task,
         queued: true,
     });
@@ -1159,38 +1147,57 @@ export async function mayServe(
         throw new HttpError(409, "goal.notOpen", { goal: target.id, state: target.state });
 }
 
-// A split the person approved: the task or the message leaves the card's goal for another goal,
-// a new one or none. A message is passed on as the person's, which starts a turn there.
-async function carrySplit(
+// A split or move the person approved: the task or the message goes to the workspace's own chat
+// (the manager's) or, with `toSpace`, to another workspace's own chat; never into a goal, which
+// the panel does not show (an older card that names one goes to the workspace's own chat). A
+// message is passed on as the person's, which starts a turn there.
+async function carryMove(
     store: Store,
     cfg: Config,
     space: Space,
     card: SpaceCard,
 ): Promise<string> {
-    let to = card.toGoal;
-    if (card.newGoal) {
-        const made = await store.createGoal(space.id, {
-            title: card.newGoal,
-            purpose: "",
-            kind: "once",
-            autonomy: null,
-            merges: null,
-            notify: null,
-        });
-        to = made.id;
-    }
+    const to = card.toSpace ?? space.id;
+    const where = to === space.id ? "this workspace's own chat" : `the workspace ${to}`;
     if (card.message) {
-        await store.addSpaceMessage(space.id, to, {
+        await store.addSpaceMessage(to, null, {
             role: "person",
             text: card.body ?? "",
             ref: card.id,
             queued: true,
         });
-        wakeSpace(store, cfg, space.id);
-        return to ? `the message went to the goal ${to}` : "the message went to this chat";
+        wakeSpace(store, cfg, to);
+        return `the message went to ${where}`;
     }
-    await moveTask(store, space.id, card.task as string, to, "person");
-    return to ? `the task is filed under the goal ${to} now` : "the task is under no goal now";
+    const task = card.task as string;
+    if (to === space.id) {
+        await moveTask(store, space.id, task, null, "person");
+        return "the task is followed in this workspace's own chat now";
+    }
+    await handTask(store, space, to, task);
+    return `the task is followed by ${where} now`;
+}
+
+// A task another workspace takes over, in its own chat: this one stops following it, what it was
+// told of the task and no turn read yet leaves its queue, and a request that started it is marked
+// moved. The other workspace hears of it in its next turn, as a move within a workspace is
+// heard: an event wakes no turn, and the task's end wakes a follow-up there.
+async function handTask(store: Store, from: Space, to: string, task: string): Promise<void> {
+    const followed = (await store.spaceTasks(from.id)).find((t) => t.task === task);
+    await store.unqueueSpaceEvents(from.id, followed?.goal ?? null, task);
+    await store.untrackSpaceTask(from.id, task);
+    const route = await store.spaceRouteOfTask(from.id, task);
+    if (route) await store.updateSpaceRoute(route.id, { kind: "task", goal: null, moved: true });
+    await store.trackSpaceTask(to, task, false, null);
+    const found = await store.task(task);
+    await store.addSpaceMessage(to, null, {
+        role: "event",
+        text:
+            `The person handed task ${task}${found ? ` ("${quote(found.title)}")` : ""} over ` +
+            `to you from the workspace "${from.name}" (${from.id}); you follow it here now.`,
+        ref: task,
+        queued: true,
+    });
 }
 
 // A clean-up the person approved: the tasks and automations of the goals move into the goal
@@ -1230,8 +1237,9 @@ async function carryCleanup(
         : "no goal was left to clean up";
 }
 
-// A hand-off the person approved: the other workspace gets a goal for the fix, with what was
-// found as the person's first message there, which starts its turn.
+// A hand-off the person approved: the fix goes to the other workspace's own chat (its manager's,
+// never a goal there), as the person's message after OLIMP's note of where it comes from, which
+// starts its turn.
 async function carryHandoff(
     store: Store,
     cfg: Config,
@@ -1239,22 +1247,24 @@ async function carryHandoff(
     card: SpaceCard,
 ): Promise<string> {
     const to = card.toSpace as string;
-    const goal = await store.createGoal(to, {
-        title: card.newGoal ?? card.title,
-        purpose: card.reason,
-        kind: "once",
-        autonomy: null,
-        merges: null,
-        notify: null,
+    await store.addSpaceMessage(to, null, {
+        role: "event",
+        text:
+            `The person approved a hand-off from the workspace "${space.name}" (${space.id}): ` +
+            `"${quote(card.title)}" in ${card.repo}, which it can only read. Why: ` +
+            `${quote(card.reason, MANAGER_GOAL_MAX)}. The request follows; it is yours, in this ` +
+            "chat.",
+        ref: card.id,
+        queued: true,
     });
-    await store.addSpaceMessage(to, goal.id, {
+    await store.addSpaceMessage(to, null, {
         role: "person",
         text: card.body ?? card.reason,
         ref: card.id,
         queued: true,
     });
     wakeSpace(store, cfg, to);
-    return `the workspace ${to} works on it in its goal ${goal.id}, from ${space.id}`;
+    return `the workspace ${to} works on it in its own chat, from ${space.id}`;
 }
 
 // A person's decision on a card. Approving is the only way a merge, an automation's start, a
@@ -1331,7 +1341,7 @@ export async function decideCard(
             return await end(
                 "done",
                 {},
-                `The person approved ${cardName(card)}: ${await carrySplit(store, cfg, space, claimed)}.`,
+                `The person approved ${cardName(card)}: ${await carryMove(store, cfg, space, claimed)}.`,
             );
         if (claimed.kind === "cleanup")
             return await end(
@@ -1414,14 +1424,12 @@ async function markMerged(store: Store, github: string, number: number): Promise
 }
 
 // A person's answer to a question: once, and one of its options when it has any. It starts a
-// turn in the chat the question belongs to, unless OLIMP asked it and carries it out (`queued`
-// false: it stays in the chat for the record). Comes back with the answer's message.
+// turn in the chat the question belongs to. Comes back with the answer's message.
 export async function answerQuestion(
     store: Store,
     question: SpaceQuestion,
     value: string,
     actor: User | null,
-    queued = true,
 ): Promise<{ question: SpaceQuestion; message: SpaceMessage }> {
     const answer = value.trim();
     const option = question.options.find((o) => o.label === answer);
@@ -1436,7 +1444,7 @@ export async function answerQuestion(
         text: answer,
         ref: question.id,
         author: actor?.id ?? null,
-        queued,
+        queued: true,
     });
     return { question: (await store.spaceQuestion(question.id)) as SpaceQuestion, message };
 }

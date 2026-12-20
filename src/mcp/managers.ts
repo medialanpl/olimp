@@ -1,13 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
-    GOAL_BRIEF_LINE_MAX,
-    GOAL_BRIEF_LINES_MAX,
-    GOAL_KINDS,
     GOAL_MEMORY_KEY,
     GOAL_MEMORY_TEXT_MAX,
     GOAL_TITLE_MAX,
-    MANAGER_GOAL_MAX,
     MANAGER_MESSAGE_MAX,
     MANAGER_OPTION_MAX,
     MANAGER_OPTION_NOTE_MAX,
@@ -23,22 +19,17 @@ import { type Call, effort, id, model, repo, repoPath, skill } from "./shared.ts
 
 const task = id.describe("Task id");
 
-// The goal a piece of work serves; left out, the goal of the turn's chat.
-const workGoal = id
-    .optional()
-    .describe(
-        "The goal it serves (an id from olimp_manager_overview); left out, the goal of this " +
-            "chat, none in the workspace's own",
-    );
+// Goals are hidden in the panel (Cezar's Classic Manager mode): work, cards and questions go
+// to the chat the turn answers, so no tool names a goal to send them to, and none creates one.
 const memoryKey = z
     .string()
     .regex(GOAL_MEMORY_KEY)
     .describe("The entry's key: lowercase letters, digits and -, e.g. release-day");
 
 // A workspace agent's own server: reading its projects, tasks where it may write, pull request
-// watches, cards, questions and memory. No tool merges, turns an automation on or finishes a
-// goal, and the API refuses anything else. In a look at the projects only reading, questions
-// and memory are open.
+// watches, cards, questions and memory. No tool merges, turns an automation on, creates or
+// finishes a goal, and the API refuses anything else. In a look at the projects only reading,
+// questions and memory are open.
 export function registerManagerAgentTools(server: McpServer, call: Call): void {
     server.registerTool(
         "olimp_manager_overview",
@@ -117,7 +108,7 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                 "Start a task in a project where you have write access: a coding agent makes " +
                 "the change on its own branch and opens a pull request. Write the request as " +
                 "for a colleague: what to change, why, and how to check it. You follow the task " +
-                "from then on, filed under its goal: OLIMP tells you when it ends.",
+                "from then on, in this chat: OLIMP tells you when it ends.",
             inputSchema: {
                 repo,
                 title: z.string().min(1).max(TITLE_MAX),
@@ -125,7 +116,6 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                 model: model.optional(),
                 effort: effort.optional(),
                 skill: skill.optional(),
-                goal: workGoal,
             },
         },
         (args) => call("POST", "/api/tasks", args),
@@ -144,27 +134,27 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
         "olimp_track_task",
         {
             description:
-                "Follow a task of one of your projects; it shows in your overview. With goal, " +
-                "a task you do not follow yet is filed under that goal; one you already follow, " +
-                "under another goal or none, is not moved but proposed to move, as " +
-                "olimp_move_task does. Left out, a task you already follow stays where it is.",
-            inputSchema: { task, goal: workGoal },
+                "Follow a task of one of your projects in this chat; it shows in your overview. " +
+                "A task you already follow stays where it is.",
+            inputSchema: { task },
         },
-        ({ task, goal }) => call("PUT", `/api/manager/tasks/${task}`, { goal }),
+        ({ task }) => call("PUT", `/api/manager/tasks/${task}`, {}),
     );
     server.registerTool(
         "olimp_move_task",
         {
             description:
-                "Propose to move a task you follow to another open goal of your workspace, or " +
-                "under no goal with goal null: a card in this chat that your person approves " +
-                "or rejects; OLIMP moves the task on approval and tells you the outcome. When " +
-                "you may handle everything, the task moves at once.",
+                "Propose to move a task you follow out of its goal into your workspace's own " +
+                "chat (leave space out), or to another active workspace of your person that has " +
+                "its project (space), whose own chat follows it from then on. Never into a goal: " +
+                "the panel shows none. A card in this chat that your person approves or rejects; " +
+                "OLIMP moves the task on approval and tells you the outcome. When you may handle " +
+                "everything, a move into your own chat happens at once.",
             inputSchema: {
                 task,
-                goal: id
-                    .nullable()
-                    .describe("The open goal to move it to (olimp_manager_overview); null: none"),
+                space: id
+                    .optional()
+                    .describe("Another workspace to hand it to; left out, your own chat"),
                 reason: z
                     .string()
                     .max(MANAGER_REASON_MAX)
@@ -172,53 +162,11 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                     .describe("Why, in a sentence or two, for the person who decides"),
             },
         },
-        ({ task, goal, reason }) =>
-            call("POST", `/api/manager/tasks/${task}/move`, { goal, reason }),
-    );
-    server.registerTool(
-        "olimp_create_goal",
-        {
-            description:
-                "Create an open goal in your workspace, with a chat and session of its own, when " +
-                "the person agreed to it. Its chat opens with the person's request and a brief " +
-                "OLIMP writes from what you give: the goal (purpose), your plan (steps), what " +
-                "you will ask the person (asks) and when it is done (done). At most 3 a turn.",
-            inputSchema: {
-                title: z
-                    .string()
-                    .min(1)
-                    .max(GOAL_TITLE_MAX)
-                    .describe(
-                        "A short name for the goal, a few words (never the person's whole " +
-                            "message): the rest goes into purpose",
-                    ),
-                purpose: z
-                    .string()
-                    .max(MANAGER_GOAL_MAX)
-                    .optional()
-                    .describe("What it should achieve, in a sentence or two"),
-                kind: z
-                    .enum(GOAL_KINDS)
-                    .optional()
-                    .describe("once: one-off, done when reached; ongoing: recurring (the default)"),
-                steps: z
-                    .array(z.string().min(1).max(GOAL_BRIEF_LINE_MAX))
-                    .max(GOAL_BRIEF_LINES_MAX)
-                    .optional()
-                    .describe("Your plan, a short line per step"),
-                asks: z
-                    .array(z.string().min(1).max(GOAL_BRIEF_LINE_MAX))
-                    .max(GOAL_BRIEF_LINES_MAX)
-                    .optional()
-                    .describe("What you will ask the person to decide or do, a line each"),
-                done: z
-                    .array(z.string().min(1).max(GOAL_BRIEF_LINE_MAX))
-                    .max(GOAL_BRIEF_LINES_MAX)
-                    .optional()
-                    .describe("How to tell it is done, a line each"),
-            },
-        },
-        (args) => call("POST", "/api/manager/goals", args),
+        ({ task, space, reason }) =>
+            call("POST", `/api/manager/tasks/${task}/move`, {
+                ...(space ? { space } : { goal: null }),
+                reason,
+            }),
     );
     server.registerTool(
         "olimp_propose_goal_completion",
@@ -242,21 +190,18 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
         "olimp_propose_split",
         {
             description:
-                "In a goal's chat only: propose that the person's latest request here, or a task " +
-                "filed under this goal (task), belongs elsewhere: in another open goal (to) or a " +
-                "goal of its own (title). A card the person decides: make it its own goal, move " +
-                "it, or keep it here; one per goal, a new proposal replaces the old one.",
+                "Propose that the person's latest request in this chat, or a task filed under " +
+                "this goal (task), belongs elsewhere: in a goal's chat, your workspace's own " +
+                "chat, which the person reads; with space, another active workspace of your " +
+                "person. Never a goal: the panel shows none. A card the person decides (move it " +
+                "or keep it here); one per chat, a new proposal replaces the old one.",
             inputSchema: {
                 task: task
                     .optional()
                     .describe("A task filed under this goal; left out, the request"),
-                to: id.optional().describe("The open goal it belongs to (olimp_manager_overview)"),
-                title: z
-                    .string()
-                    .min(1)
-                    .max(GOAL_TITLE_MAX)
+                space: id
                     .optional()
-                    .describe("A short title of a goal of its own, when to is left out"),
+                    .describe("Another workspace it belongs to; left out, your own chat"),
                 reason: z
                     .string()
                     .min(1)
@@ -289,15 +234,15 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
             description:
                 "Propose handing work over to another workspace of your person that can write to " +
                 "a project you can only read: a card (Hand it over / Not now); approved, OLIMP " +
-                "creates a goal there named title and posts body as the request in its chat. " +
-                "Left out, to is the first such workspace.",
+                "posts body as the request in that workspace's own chat, which its manager " +
+                "answers. Left out, to is the first such workspace.",
             inputSchema: {
                 repo,
                 title: z
                     .string()
                     .min(1)
                     .max(GOAL_TITLE_MAX)
-                    .describe("A short title of the goal it makes there"),
+                    .describe("A short title of the work, a few words"),
                 body: z
                     .string()
                     .min(1)
@@ -324,7 +269,6 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                 repo,
                 number: z.number().int().min(1),
                 on: z.array(z.enum(WATCH_CONDITIONS)).min(1),
-                goal: workGoal,
             },
         },
         (args) => call("PUT", "/api/manager/watches", args),
@@ -372,7 +316,6 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                 sha: z.string().regex(/^[0-9a-fA-F]{40}$/),
                 method: z.enum(["squash", "merge", "rebase"]).optional(),
                 reason,
-                goal: workGoal,
             },
         },
         (args) => call("POST", "/api/manager/proposals", { kind: "merge", ...args }),
@@ -382,9 +325,9 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
         {
             description:
                 "Propose turning an automation of your projects on: a card your person approves " +
-                "or rejects, pinned to its settings as they are now. Approved, it serves the " +
-                "goal from then on.",
-            inputSchema: { automation: id, reason, goal: workGoal },
+                "or rejects, pinned to its settings as they are now. Approved, it serves this " +
+                "chat's goal from then on, none in your workspace's own chat.",
+            inputSchema: { automation: id, reason },
         },
         (args) => call("POST", "/api/manager/proposals", { kind: "automation", ...args }),
     );
@@ -405,7 +348,6 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                     )
                     .min(MANAGER_OPTIONS_MIN)
                     .max(MANAGER_OPTIONS_MAX),
-                goal: workGoal,
             },
         },
         (args) => call("POST", "/api/manager/questions", args),
@@ -413,19 +355,18 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
     const shared = z
         .boolean()
         .optional()
-        .describe("true: the workspace's shared memory, not a goal's");
+        .describe("true: the workspace's shared memory, not this goal's (always in its own chat)");
     server.registerTool(
         "olimp_remember",
         {
             description:
-                "Keep a short entry in a goal's memory, shown at the head of every turn in the " +
-                "goal's chat, also in new sessions; the same key changes it. shared true keeps " +
-                "it in the workspace's shared memory instead, shown in every chat of the " +
-                "workspace: for what holds for all its goals. Each keeps at most 40.",
+                "Keep a short entry in memory, shown at the head of every turn, also in new " +
+                "sessions; the same key changes it. In your workspace's own chat it is the " +
+                "workspace's shared memory, shown in every chat of it; in a goal's chat the " +
+                "goal's, unless shared is true. Each keeps at most 40.",
             inputSchema: {
                 key: memoryKey,
                 text: z.string().min(1).max(GOAL_MEMORY_TEXT_MAX),
-                goal: workGoal,
                 shared,
             },
         },
@@ -435,9 +376,9 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
         "olimp_forget",
         {
             description:
-                "Drop an entry of a goal's memory (or with shared true, of the workspace's " +
-                "shared memory) that no longer holds.",
-            inputSchema: { key: memoryKey, goal: workGoal, shared },
+                "Drop an entry of memory that no longer holds: the workspace's shared memory in " +
+                "its own chat (or with shared true), else this goal's.",
+            inputSchema: { key: memoryKey, shared },
         },
         ({ key, ...rest }) => call("DELETE", `/api/manager/memory/${key}`, rest),
     );

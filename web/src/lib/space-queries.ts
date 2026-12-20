@@ -161,8 +161,7 @@ export function useChatActions(space: string, goal: string | null = null) {
             mutationFn: (text: string) =>
                 api<Said>(goal ? `/api/goals/${goal}/messages` : `/api/spaces/${space}/messages`, {
                     method: "POST",
-                    // The manager's chat talks to its agent: no request goes to a goal on its own.
-                    body: goal ? { text } : { text, route: false },
+                    body: { text },
                 }),
             onSuccess: done,
         }),

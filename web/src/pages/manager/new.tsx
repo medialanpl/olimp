@@ -83,7 +83,7 @@ export function NewManagerPage({ first = false }: { first?: boolean }) {
             // The instructions are also its first message: its agent starts from them at once.
             await api(`/api/spaces/${id}/messages`, {
                 method: "POST",
-                body: { text: said, route: false },
+                body: { text: said },
             });
             if (mounted.current) void navigate(managerPath(id), { replace: true });
         } catch (failed) {

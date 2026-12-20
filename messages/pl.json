@@ -212,28 +212,29 @@
         "cardBusy": "OLIMP właśnie wykonuje kartę {card} dla tego samego celu.",
         "turnTasksLimit": "Jedna tura managera zaczyna lub kontynuuje najwyżej {max} zadań.",
         "mergeNeedsAdmin": "W OLIMP-ie scala tylko admin, a właściciel tego managera nim nie jest: napisz w czacie, że pull request jest gotowy, albo zapytaj pytaniem.",
-        "turnGoalsLimit": "Jedna tura managera zakłada najwyżej {max} cele.",
         "taskNotFollowed": "Przestrzeń nie śledzi zadania {task}: najpierw zacznij je śledzić.",
         "taskThere": "Zadanie {task} już tam jest.",
         "mergesOff": "Ta przestrzeń nie proponuje scaleń: napisz w czacie, że pull request jest gotowy.",
         "spaceResting": "Przestrzeń ma stan {state}: osoba ją wstrzymała, więc niczego więcej nie zaczynaj, nie zmieniaj ani nie proponuj; do wznowienia możesz tylko czytać.",
         "autonomyAsk": "Ta przestrzeń pyta, zanim zacznie pracę: w kontynuacji po zdarzeniu zapytaj osobę pytaniem, zamiast zaczynać lub kontynuować zadanie.",
         "lookReadOnly": "Przegląd jest tylko do odczytu: zapytaj osobę pytaniem albo zapisz coś w pamięci, niczego nie zaczynaj, nie zmieniaj ani nie proponuj.",
-        "splitNeedsGoal": "Podział proponuje się tylko w czacie otwartego celu, dla jego ostatniej prośby albo zadania przypisanego do niego.",
-        "splitSameGoal": "Ta praca jest już w tym celu: wskaż inny cel albo tytuł nowego.",
-        "splitNothing": "W czacie tego celu nie ma prośby od osoby, którą można wydzielić.",
+        "splitNeedsGoal": "Podział proponuje się w czacie otwartego celu, dla jego ostatniej prośby albo zadania przypisanego do niego, albo z space do innej przestrzeni.",
+        "splitSameGoal": "Ta praca jest już w tym celu: wskaż inny cel.",
+        "splitNothing": "W tym czacie nie ma prośby od osoby, którą można wydzielić.",
         "goalNotEmpty": "Cel {goal} ma jeszcze zadania albo automatyzacje: zamiast go usuwać, połącz go z innym celem.",
         "handoffCanWrite": "Ta przestrzeń może pisać w {repo}: zacznij zadanie tutaj, zamiast je przekazywać.",
         "handoffNoWorkspace": "Żadna inna aktywna przestrzeń tej samej osoby nie może pisać w {repo}.",
         "watchesLimit": "Przestrzeń obserwuje najwyżej {max} pull requestów: najpierw usuń którąś obserwację.",
-        "cancelOwnOnly": "Ta przestrzeń może anulować tylko zadania, które sama zaczęła: zadanie {task} do nich nie należy."
+        "cancelOwnOnly": "Ta przestrzeń może anulować tylko zadania, które sama zaczęła: zadanie {task} do nich nie należy.",
+        "goalsHidden": "Cele są ukryte w panelu: cel {goal} nie jest celem tego czatu, więc praca, karty i pytania zostają w tym czacie.",
+        "spaceNotFound": "Żadna inna przestrzeń tej samej osoby nie ma id {space}.",
+        "invalidMove": "Oczekiwano goal null (własny czat przestrzeni) albo space (własny czat innej przestrzeni)."
     },
     "space": {
         "notFound": "Przestrzeń robocza {space} nie istnieje.",
-        "invalidRoute": "route: oczekiwano true, by przydzielić wiadomość, albo false, by całą przekazać agentowi.",
         "routeNotFound": "W czacie tej przestrzeni nie ma niczego o id {route}.",
         "routeNotMovable": "Przenieść można tylko prośbę, która zaczęła zadanie śledzone wciąż przez przestrzeń.",
-        "invalidMove": "Oczekiwano goal (id otwartego celu albo null dla zadania bez celu) albo newGoal true.",
+        "invalidMove": "Oczekiwano goal null: zadanie przenosi się tylko do własnego czatu przestrzeni.",
         "invalidAccess": "access: oczekiwano write albo read.",
         "invalidSeen": "seq: oczekiwano seq wiadomości, liczby całkowitej od 0; goal: id jednego z celów przestrzeni albo null dla jej własnego czatu.",
         "invalidSetting": "{field}: oczekiwano jednego z: {values}.",
@@ -257,18 +258,7 @@
         "taskNotFiled": "Zadanie {task} nie jest przypisane do tego celu.",
         "automationNotLinked": "Automatyzacja {automation} nie służy temu celowi.",
         "automationElsewhere": "Automatyzacja {automation} służy już celowi innej przestrzeni roboczej: najpierw odepnij ją tam.",
-        "invalidBrief": "{field}: oczekiwano najwyżej {max} linii, każdej jednej linii do {length} znaków.",
-        "invalidKind": "kind: oczekiwano once albo ongoing.",
-        "titleLong": "title: tytuł celu jest krótki, najwyżej {max} znaków: resztę wpisz w purpose."
-    },
-    "say": {
-        "question": "Gdzie ma trafić „{title}”?",
-        "newGoal": "Nowy cel",
-        "newGoalNote": "Cel „{title}” zaplanuje pracę i będzie ją prowadził.",
-        "addTo": "Dodaj do „{goal}”",
-        "addToNote": "W tym celu startuje zadanie.",
-        "quickTask": "Szybkie zadanie",
-        "quickTaskNote": "Jedno zadanie, bez celu."
+        "invalidKind": "kind: oczekiwano once albo ongoing."
     },
     "integration": {
         "invalidName": "name: od 1 do {max} liter, cyfr, _ albo -.",
@@ -2958,10 +2948,9 @@
                         "done": "Oznacz jako osiągnięty",
                         "paused": "Wstrzymaj cel"
                     },
-                    "move": "Przenieś",
                     "split": {
-                        "own": "Zrób z tego osobny cel",
-                        "to": "Przenieś do „{goal}”"
+                        "chat": "Przenieś do czatu managera",
+                        "space": "Przenieś do „{space}”"
                     },
                     "cleanup": {
                         "merge": "Połącz cele",
@@ -2988,7 +2977,6 @@
                 "dismiss": "Odłóż",
                 "pauseNote": "Wstrzymanie wyłącza automatyzacje celu, a jego czat nie przyjmuje wiadomości, dopóki cel znów nie będzie otwarty.",
                 "request": "Prośba",
-                "newGoal": "Nowy cel: {title}",
                 "goals": "Cele",
                 "into": "Do celu",
                 "workspace": "Manager",
@@ -2996,7 +2984,8 @@
                     "keep": "Zostaw tutaj",
                     "keepOpen": "Zostaw otwarty",
                     "notNow": "Nie teraz"
-                }
+                },
+                "managerChat": "Czat managera"
             },
             "question": {
                 "title": "Pytanie",

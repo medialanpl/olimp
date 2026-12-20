@@ -809,12 +809,13 @@ export interface ChatScope {
 }
 
 // `goal`: the agent asks to pause a goal or mark it done (its completion, with the evidence in
-// `reason`); `move`: a split, which takes a task it follows (`task`) or the person's message
-// (`message`, its text in `body`) out of the goal of the card to another goal (`toGoal`), a new
-// one (`newGoal`, its title) or under none; `cleanup`: merging duplicate goals into `toGoal` and
-// deleting empty ones (`goals`, `mode`); `handoff`: a fix (`body`) in a project this workspace
-// cannot write, given to another workspace (`toSpace`) as a new goal (`newGoal`). Only a
-// person's approval carries any of them out.
+// `reason`); `move`: a move or a split, which takes a task it follows (`task`) or the person's
+// message (`message`, its text in `body`) out of the card's goal into the workspace's own chat,
+// or into another workspace's (`toSpace`); older cards may still name `toGoal` or `newGoal`,
+// which OLIMP no longer sets; `cleanup`: merging duplicate goals into `toGoal` and deleting empty
+// ones (`goals`, `mode`); `handoff`: a fix (`body`) in a project this workspace cannot write,
+// given to another workspace (`toSpace`) in its own chat. Only a person's approval carries any
+// of them out.
 export type CardKind = "merge" | "automation" | "goal" | "move" | "cleanup" | "handoff";
 export type CleanupMode = "merge" | "merge-and-delete" | "delete";
 // `approved` while OLIMP carries the decision out, then `done` or `failed`; `dismissed` when the
@@ -938,8 +939,8 @@ export interface SpaceWatch {
     createdAt: string;
 }
 
-// What became of one request of a person's message in the workspace's own chat ("Say
-// something", src/say.ts): `answer` left to the workspace's agent (`goal`: the one it seems to be
+// What became of one request of a person's message in the workspace's own chat while OLIMP filed
+// requests into goals ("Say something" before Manager mode): `answer` left to the workspace's agent (`goal`: the one it seems to be
 // about), `added` a task started in an open goal, `task` a task under no goal, `goal` a new goal
 // it started (with its task when one was moved there), `passed` into a goal's chat, `asked`
 // waiting for the person's pick of `choices` in `question`. `moved` once the person moved its

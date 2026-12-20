@@ -135,9 +135,6 @@ export const WATCH_CONDITIONS = [
     "merged-or-closed",
 ] as const;
 export const WATCHES_MAX = 30;
-// A goal's opening brief: a few short lines for the plan, what it will ask and when it is done.
-export const GOAL_BRIEF_LINES_MAX = 8;
-export const GOAL_BRIEF_LINE_MAX = 300;
 export const MANAGER_MESSAGE_MAX = 20_000;
 export const MANAGER_REASON_MAX = 2000;
 export const MANAGER_QUESTION_MAX = 1000;
@@ -149,8 +146,6 @@ export const MANAGER_MESSAGES_PAGE = 50;
 export const MANAGER_MESSAGES_MAX = 200;
 // Tasks one turn of a manager may start or continue, so a text it read cannot fan out.
 export const MANAGER_TURN_TASKS_MAX = 5;
-// Goals one turn of a manager may create.
-export const MANAGER_TURN_GOALS_MAX = 3;
 // Goals of a space: what a goal's agent keeps in mind in every turn of the goal, a few short
 // entries by key.
 export const GOAL_MEMORY_MAX = 40;
