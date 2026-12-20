@@ -42,7 +42,7 @@ function Place({ space, goal, to }: { space: Where; goal: GoalRef; to: string })
             className="flex w-fit max-w-full items-center gap-1.5 rounded-md text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
         >
             <CharacterAvatar id={space.character} className="size-4" />
-            <span className="wrap-anywhere">
+            <span className="line-clamp-2 wrap-anywhere">
                 {space.name} · {goal?.title ?? t("spaces.aside.workspaceChat")}
             </span>
         </Link>
@@ -158,7 +158,7 @@ function ForYou({ view }: { view: WaitingView }) {
                                             className="mt-1.5 size-2 shrink-0 rounded-full bg-brand"
                                         />
                                         <span className="grid min-w-0 flex-1 gap-0.5">
-                                            <span className="text-sm font-medium wrap-anywhere">
+                                            <span className="line-clamp-2 text-sm font-medium wrap-anywhere">
                                                 {chat.space.name} ·{" "}
                                                 {chat.goal?.title ??
                                                     t("spaces.aside.workspaceChat")}

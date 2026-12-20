@@ -156,7 +156,7 @@ function RoutineRow({
                     <SelectTrigger
                         size="sm"
                         aria-label={t("spaces.routines.goalOf", { name: routine.name })}
-                        className="h-7 max-w-64 text-xs"
+                        className="h-7 max-w-64 text-xs [&_[data-slot=select-value]>span]:truncate"
                     >
                         {filing ? <Spinner /> : <TargetIcon />}
                         <SelectValue />
@@ -195,7 +195,11 @@ function Group({ space, group }: { space: SpaceDetail; group: RoutineGroup }) {
             <CardHeader className="flex flex-wrap items-center gap-2 border-b py-3">
                 <CardTitle className="min-w-0 flex-1 text-base wrap-anywhere">
                     {group.goal ? (
-                        <Link to={goalPath(space.id, group.goal.id)} className="hover:underline">
+                        <Link
+                            to={goalPath(space.id, group.goal.id)}
+                            title={group.goal.title}
+                            className="line-clamp-2 hover:underline"
+                        >
                             {group.goal.title}
                         </Link>
                     ) : (

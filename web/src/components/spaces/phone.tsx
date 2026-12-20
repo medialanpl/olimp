@@ -163,7 +163,12 @@ function Row({
                     </span>
                 )}
                 <span className="grid min-w-0 flex-1 gap-0.5">
-                    <span className={cn("wrap-anywhere", strong ? "font-semibold" : "font-medium")}>
+                    <span
+                        className={cn(
+                            "line-clamp-2 wrap-anywhere",
+                            strong ? "font-semibold" : "font-medium",
+                        )}
+                    >
                         {title}
                     </span>
                     {line && <span className="text-xs text-muted-foreground">{line}</span>}

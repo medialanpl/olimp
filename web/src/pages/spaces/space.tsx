@@ -1,5 +1,6 @@
 import {
     ArrowLeftIcon,
+    EllipsisIcon,
     PanelRightIcon,
     PencilIcon,
     RefreshCwIcon,
@@ -18,6 +19,12 @@ import { ChatComposer, ChatView } from "@/components/spaces/chat";
 import { PhoneSpaceHome, usePhone } from "@/components/spaces/phone";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
     Sheet,
     SheetBody,
@@ -76,9 +83,16 @@ function Header({
                         <ArrowLeftIcon />
                     </Link>
                 </Button>
-                <CharacterAvatar id={space.character} size="lg" resting={isResting(space)} />
+                <CharacterAvatar
+                    id={space.character}
+                    size="lg"
+                    resting={isResting(space)}
+                    className="max-md:size-8"
+                />
                 <div className="min-w-0 flex-1">
-                    <h1 className="text-lg font-semibold wrap-anywhere">{space.name}</h1>
+                    <h1 className="line-clamp-2 text-base font-semibold wrap-anywhere md:text-lg">
+                        {space.name}
+                    </h1>
                     <p className="hidden flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:flex">
                         {space.projects.length ? (
                             <span className="flex flex-wrap items-center gap-1">
@@ -101,36 +115,67 @@ function Header({
                         )}
                     </p>
                 </div>
-                <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={looking}
-                    onClick={() => check.mutate()}
-                >
-                    {looking ? <Spinner /> : <RefreshCwIcon />}
-                    <span className="hidden sm:inline">{t("spaces.chat.checkNow")}</span>
-                    <span className="sr-only sm:hidden">{t("spaces.chat.checkNow")}</span>
-                </Button>
-                <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="xl:hidden"
-                    aria-label={t("spaces.chat.details")}
-                    onClick={onDetails}
-                >
-                    <PanelRightIcon />
-                </Button>
-                <Button
-                    asChild
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t("spaces.settings.nav")}
-                    title={t("spaces.settings.nav")}
-                >
-                    <Link to={spaceSettingsPath(space.id)}>
-                        <SettingsIcon />
-                    </Link>
-                </Button>
+                <div className="flex shrink-0 items-center gap-1 max-md:hidden">
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={looking}
+                        onClick={() => check.mutate()}
+                    >
+                        {looking ? <Spinner /> : <RefreshCwIcon />}
+                        <span className="hidden sm:inline">{t("spaces.chat.checkNow")}</span>
+                        <span className="sr-only sm:hidden">{t("spaces.chat.checkNow")}</span>
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="xl:hidden"
+                        aria-label={t("spaces.chat.details")}
+                        onClick={onDetails}
+                    >
+                        <PanelRightIcon />
+                    </Button>
+                    <Button
+                        asChild
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t("spaces.settings.nav")}
+                        title={t("spaces.settings.nav")}
+                    >
+                        <Link to={spaceSettingsPath(space.id)}>
+                            <SettingsIcon />
+                        </Link>
+                    </Button>
+                </div>
+                {/* On a phone the actions are one menu, as Cezar's ⋯. */}
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="md:hidden"
+                            aria-label={t("spaces.spaceActions")}
+                        >
+                            {looking ? <Spinner /> : <EllipsisIcon />}
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                        <DropdownMenuItem disabled={looking} onSelect={() => check.mutate()}>
+                            <RefreshCwIcon />
+                            {t("spaces.chat.checkNow")}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={onDetails}>
+                            <PanelRightIcon />
+                            {t("spaces.chat.details")}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild>
+                            <Link to={spaceSettingsPath(space.id)}>
+                                <SettingsIcon />
+                                {t("spaces.settings.nav")}
+                            </Link>
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
             </div>
             <FormError error={check.error} />
         </header>

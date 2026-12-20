@@ -208,8 +208,9 @@ function GoalsNav({ space, close }: { space: SpaceView; close: () => void }) {
                                     className={cn(working && "animate-pulse text-info")}
                                 />
                                 <span
+                                    title={goal.title}
                                     className={cn(
-                                        "wrap-anywhere",
+                                        "line-clamp-2 wrap-anywhere",
                                         waiting > 0 && "font-semibold",
                                         goal.state === "paused" && "text-muted-foreground",
                                     )}

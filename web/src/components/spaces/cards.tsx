@@ -71,7 +71,8 @@ function GoalName({ id }: { id: string | null }) {
     return (
         <Link
             to={goalPath(goal.space, goal.id)}
-            className="font-medium wrap-anywhere hover:underline"
+            title={goal.title}
+            className="line-clamp-2 font-medium wrap-anywhere hover:underline"
         >
             {goal.title}
         </Link>
@@ -118,7 +119,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
     return (
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
             <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 text-sm break-all">{children}</dd>
+            <dd className="min-w-0 text-sm wrap-anywhere">{children}</dd>
         </div>
     );
 }
@@ -188,7 +189,7 @@ function CardFacts({ card }: { card: SpaceCard }) {
                     <SpaceName id={card.toSpace} />
                 </Fact>
                 <Fact label={t("fields.project")}>
-                    <code className="font-mono text-xs">{card.repo}</code>
+                    <code className="font-mono text-xs break-all">{card.repo}</code>
                 </Fact>
                 {card.body && (
                     <div className="sm:col-span-2">
@@ -212,7 +213,7 @@ function CardFacts({ card }: { card: SpaceCard }) {
                     <GoalName id={card.toGoal} />
                 </Fact>
                 <Fact label={t("fields.project")}>
-                    <code className="font-mono text-xs">{card.repo}</code>
+                    <code className="font-mono text-xs break-all">{card.repo}</code>
                 </Fact>
                 {proposed}
             </dl>
@@ -220,7 +221,7 @@ function CardFacts({ card }: { card: SpaceCard }) {
     return (
         <dl className="grid gap-1.5 sm:grid-cols-2">
             <Fact label={t("fields.project")}>
-                <code className="font-mono text-xs">{card.repo}</code>
+                <code className="font-mono text-xs break-all">{card.repo}</code>
             </Fact>
             {card.kind === "merge" ? (
                 <>
@@ -235,7 +236,7 @@ function CardFacts({ card }: { card: SpaceCard }) {
                         {card.method ? t(`spaces.card.methods.${card.method}`) : "–"}
                     </Fact>
                     <Fact label={t("spaces.card.head")}>
-                        <code className="font-mono text-xs" title={card.sha ?? undefined}>
+                        <code className="font-mono text-xs break-all" title={card.sha ?? undefined}>
                             {card.sha?.slice(0, 12)}
                         </code>
                     </Fact>
@@ -244,7 +245,7 @@ function CardFacts({ card }: { card: SpaceCard }) {
                 <>
                     <Fact label={t("spaces.card.automation")}>{card.title}</Fact>
                     <Fact label={t("spaces.card.version")}>
-                        <code className="font-mono text-xs">{card.version}</code>
+                        <code className="font-mono text-xs break-all">{card.version}</code>
                     </Fact>
                 </>
             )}
@@ -301,18 +302,32 @@ export function ApprovalCard({ card }: { card: SpaceCard }) {
                 pending && "border-info/40 bg-info/5",
             )}
         >
-            <header className="flex flex-wrap items-start gap-x-3 gap-y-1">
+            {/* The status beside the kind, so the title has the card's whole width on a phone. */}
+            <header className="flex items-start gap-3">
                 <span className="mt-0.5 rounded-md bg-muted p-1.5 [&_svg]:size-4">
                     <Icon aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="text-xs text-muted-foreground">{t(`spaces.card.kind.${kind}`)}</p>
-                    <h3 className="font-medium wrap-anywhere">{card.title || card.target}</h3>
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                        <p className="text-xs text-muted-foreground">
+                            {t(`spaces.card.kind.${kind}`)}
+                        </p>
+                        <Badge variant={CARD_BADGE[card.status]}>
+                            {card.status === "approved" && <Spinner />}
+                            {t(`spaces.cardStatus.${card.status}`)}
+                        </Badge>
+                    </div>
+                    {/* A goal card's title is the goal's own: two lines, the goal's page has it whole. */}
+                    <h3
+                        title={card.title}
+                        className={cn(
+                            "font-medium wrap-anywhere",
+                            (card.kind === "goal" || card.kind === "cleanup") && "line-clamp-2",
+                        )}
+                    >
+                        {card.title || card.target}
+                    </h3>
                 </div>
-                <Badge variant={CARD_BADGE[card.status]}>
-                    {card.status === "approved" && <Spinner />}
-                    {t(`spaces.cardStatus.${card.status}`)}
-                </Badge>
             </header>
             <CardFacts card={card} />
             {card.kind === "goal" && card.state === "paused" && pending && (
@@ -383,19 +398,23 @@ export function QuestionCard({
                 open && "border-info/40 bg-info/5",
             )}
         >
-            <header className="flex flex-wrap items-start gap-x-3 gap-y-1">
+            <header className="flex items-start gap-3">
                 <span className="mt-0.5 rounded-md bg-muted p-1.5 [&_svg]:size-4">
                     <CircleHelpIcon aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="text-xs text-muted-foreground">{t("spaces.question.title")}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                        <p className="text-xs text-muted-foreground">
+                            {t("spaces.question.title")}
+                        </p>
+                        <Badge variant={open ? "info" : "secondary"}>
+                            {t(open ? "spaces.question.open" : "spaces.question.answered")}
+                        </Badge>
+                    </div>
                     <h3 className="font-medium whitespace-pre-wrap wrap-anywhere">
                         {question.question}
                     </h3>
                 </div>
-                <Badge variant={open ? "info" : "secondary"}>
-                    {t(open ? "spaces.question.open" : "spaces.question.answered")}
-                </Badge>
             </header>
             {!open ? (
                 <p className="text-sm">
@@ -470,7 +489,7 @@ export function TaskCard({ task }: { task: TrackedTask }) {
                         <span className={cn("size-1.5 rounded-full", STATUS_DOT[task.status])} />
                         {t(`status.${task.status}`)}
                     </span>
-                    <code className="font-mono">{task.repo}</code>
+                    <code className="font-mono break-all">{task.repo}</code>
                     {task.pr && <RefChip reference={task.pr} />}
                 </span>
             </span>

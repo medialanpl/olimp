@@ -258,7 +258,8 @@
         "automationNotLinked": "Automatyzacja {automation} nie służy temu celowi.",
         "automationElsewhere": "Automatyzacja {automation} służy już celowi innej przestrzeni roboczej: najpierw odepnij ją tam.",
         "invalidBrief": "{field}: oczekiwano najwyżej {max} linii, każdej jednej linii do {length} znaków.",
-        "invalidKind": "kind: oczekiwano once albo ongoing."
+        "invalidKind": "kind: oczekiwano once albo ongoing.",
+        "titleLong": "title: tytuł celu jest krótki, najwyżej {max} znaków: resztę wpisz w purpose."
     },
     "say": {
         "question": "Gdzie ma trafić „{title}”?",
@@ -2923,7 +2924,8 @@
                 "done": "Oznacz jako osiągnięty",
                 "resume": "Wznów",
                 "reopen": "Otwórz ponownie",
-                "more": "Inne stany"
+                "more": "Inne stany",
+                "menu": "Akcje celu"
             },
             "goalConfirm": {
                 "open": "{title} znów przyjmuje wiadomości i nową pracę.",
@@ -3091,7 +3093,7 @@
             "goalChat": {
                 "emptyTitle": "O celu {title} jeszcze nic nie ma",
                 "empty": "Napisz, czego ten cel potrzebuje; manager odpowie tutaj, z kartami i pytaniami, o których decydujesz tylko Ty.",
-                "placeholder": "Napisz o celu {title}"
+                "placeholder": "Napisz do celu"
             },
             "aside": {
                 "waiting": "Czeka na Ciebie",
@@ -3152,12 +3154,12 @@
             "finished": {
                 "nav": "Zakończone cele",
                 "title": "Zakończone cele",
-                "description": "Cele przestrzeni {name}, które są osiągnięte albo zamknięte. Ich czaty zostają do wglądu; otwórz cel ponownie, żeby kontynuować.",
+                "description": "Cele przestrzeni {name}, które są osiągnięte. Ich czaty zostają do wglądu; otwórz cel ponownie, żeby kontynuować.",
                 "count": "{count, plural, one {# zakończony cel} few {# zakończone cele} many {# zakończonych celów} other {# zakończonego celu}}",
                 "search": "Szukaj celów…",
                 "actions": "Akcje celu {title}",
                 "emptyTitle": "Brak zakończonych celów",
-                "empty": "Tu pojawią się cele oznaczone jako osiągnięte albo zamknięte.",
+                "empty": "Tu pojawią się cele oznaczone jako osiągnięte.",
                 "columns": {
                     "goal": "Cel",
                     "state": "Stan",
@@ -3459,7 +3461,8 @@
             "goalKind": {
                 "once": "Jednorazowy",
                 "ongoing": "Stały"
-            }
+            },
+            "spaceActions": "Akcje przestrzeni"
         }
     }
 }

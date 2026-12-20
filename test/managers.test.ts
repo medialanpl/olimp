@@ -3205,6 +3205,40 @@ test("a watched pull request wakes the agent once per head for each condition th
     assert.equal(s.results()[0]?.[0]?.body.code, "manager.watchesLimit");
 });
 
+test("the agent names a goal shortly, as Cezar's: the rest of the request goes into its purpose", async () => {
+    const s = await setup();
+    const goals = (title: string) => ({
+        method: "POST",
+        path: "/api/manager/goals",
+        body: { title, purpose: "The whole request, word for word." },
+    });
+    s.plan([
+        {
+            calls: [
+                goals("x".repeat(161)),
+                goals("x".repeat(250)),
+                goals("Fix the add listing form"),
+            ],
+        },
+    ]);
+    const { space, goal } = await s.create();
+    await send(s, goal.id, "Nobody adds a listing since the launch: find out why and fix it");
+    await idle(space.id);
+    const [results] = s.results();
+    assert.deepEqual(
+        results?.map((r) => [r.status, r.body.code ?? null]),
+        [
+            [400, "goal.titleLong"],
+            [400, "goal.titleLong"],
+            [201, null],
+        ],
+    );
+    assert.equal(
+        (results?.[2]?.body as unknown as Goal | undefined)?.purpose,
+        "The whole request, word for word.",
+    );
+});
+
 test("a review fires by when it came in, not by the head it came at", () => {
     const review = (at: string) => ({
         author: { login: "ann" },

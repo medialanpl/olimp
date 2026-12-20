@@ -2,6 +2,9 @@
 // so this module imports nothing: the MCP process must not load the store.
 export const NAME_MAX = 100;
 export const TITLE_MAX = 200;
+// A goal the manager names: short, as Cezar's (`cez-manager goal create --title`); the rest of the
+// request goes into its purpose.
+export const GOAL_TITLE_MAX = 160;
 // A search: the skills.sh directory, a project's memory.
 export const SEARCH_MIN = 2;
 export const TASK_BODY_MAX = 20_000;

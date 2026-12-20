@@ -6,6 +6,7 @@ import {
     GOAL_KINDS,
     GOAL_MEMORY_KEY,
     GOAL_MEMORY_TEXT_MAX,
+    GOAL_TITLE_MAX,
     MANAGER_GOAL_MAX,
     MANAGER_MESSAGE_MAX,
     MANAGER_OPTION_MAX,
@@ -183,7 +184,14 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                 "OLIMP writes from what you give: the goal (purpose), your plan (steps), what " +
                 "you will ask the person (asks) and when it is done (done). At most 3 a turn.",
             inputSchema: {
-                title: z.string().min(1).max(TITLE_MAX).describe("What the goal is, in a line"),
+                title: z
+                    .string()
+                    .min(1)
+                    .max(GOAL_TITLE_MAX)
+                    .describe(
+                        "A short name for the goal, a few words (never the person's whole " +
+                            "message): the rest goes into purpose",
+                    ),
                 purpose: z
                     .string()
                     .max(MANAGER_GOAL_MAX)
@@ -246,9 +254,9 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                 title: z
                     .string()
                     .min(1)
-                    .max(TITLE_MAX)
+                    .max(GOAL_TITLE_MAX)
                     .optional()
-                    .describe("The title of a goal of its own, when to is left out"),
+                    .describe("A short title of a goal of its own, when to is left out"),
                 reason: z
                     .string()
                     .min(1)
@@ -285,7 +293,11 @@ export function registerManagerAgentTools(server: McpServer, call: Call): void {
                 "Left out, to is the first such workspace.",
             inputSchema: {
                 repo,
-                title: z.string().min(1).max(TITLE_MAX),
+                title: z
+                    .string()
+                    .min(1)
+                    .max(GOAL_TITLE_MAX)
+                    .describe("A short title of the goal it makes there"),
                 body: z
                     .string()
                     .min(1)

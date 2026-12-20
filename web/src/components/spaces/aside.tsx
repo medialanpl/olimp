@@ -127,7 +127,7 @@ export function WaitingList({
                             <Icon className="mt-0.5 size-4 shrink-0 text-info" aria-hidden />
                             <span className="grid min-w-0 gap-0.5">
                                 <span className="line-clamp-2 text-sm wrap-anywhere">{what}</span>
-                                <span className="text-xs text-muted-foreground wrap-anywhere">
+                                <span className="line-clamp-2 text-xs text-muted-foreground wrap-anywhere">
                                     {kind} · {title(goal)}
                                 </span>
                             </span>
@@ -186,7 +186,9 @@ export function ChangesList({
                                 className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                             />
                             <span className="grid min-w-0 gap-0.5">
-                                <span className="text-sm wrap-anywhere">{change.goal.title}</span>
+                                <span className="line-clamp-2 text-sm wrap-anywhere">
+                                    {change.goal.title}
+                                </span>
                                 <span className="text-xs text-muted-foreground">
                                     {change.kind === "goal"
                                         ? t("spaces.change.newGoal")
@@ -220,7 +222,10 @@ export function GoalsList({ space, goals }: { space: string; goals: GoalView[] }
                                         state={goal.state}
                                         className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                                     />
-                                    <span className="min-w-0 flex-1 text-sm wrap-anywhere">
+                                    <span
+                                        title={goal.title}
+                                        className="line-clamp-2 min-w-0 flex-1 text-sm wrap-anywhere"
+                                    >
                                         {goal.title}
                                     </span>
                                     {waiting > 0 && (

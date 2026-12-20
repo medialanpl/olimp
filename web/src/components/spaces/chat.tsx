@@ -231,9 +231,10 @@ export function ChatView({
         <>
             {waiting.first && (
                 <div className="shrink-0 px-4 pt-3 md:px-6">
-                    <Alert variant="info" className="mx-auto max-w-3xl">
-                        <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-                            <span>
+                    {/* One line on a phone, where the chat has little height: the jump is an arrow. */}
+                    <Alert variant="info" className="mx-auto max-w-3xl max-md:py-2">
+                        <AlertDescription className="flex items-center justify-between gap-2 md:flex-wrap">
+                            <span className="min-w-0">
                                 {t("spaces.chat.waiting", {
                                     cards: waiting.cards,
                                     questions: waiting.questions,
@@ -242,12 +243,15 @@ export function ChatView({
                             <Button
                                 size="xs"
                                 variant="outline"
+                                className="shrink-0"
+                                aria-label={t("spaces.chat.jump")}
                                 onClick={() => {
                                     atEnd.current = false;
                                     if (waiting.first) reveal(waiting.first);
                                 }}
                             >
-                                {t("spaces.chat.jump")}
+                                <ArrowDownIcon className="md:hidden" />
+                                <span className="max-md:hidden">{t("spaces.chat.jump")}</span>
                             </Button>
                         </AlertDescription>
                     </Alert>
