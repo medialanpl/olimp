@@ -57,6 +57,7 @@ import type {
     SpaceRoute,
     SpaceRouteInput,
     SpaceSeen,
+    SpaceState,
     SpaceTask,
     SpaceTurnKind,
     Task,
@@ -124,6 +125,9 @@ import {
 } from "./rows.ts";
 
 // A run nobody picked an agent, model or level for.
+// The tables of memory entries: a goal's own, and a space's that all its chats share.
+type MemoryTable = "goal_memory" | "space_memory";
+
 const NO_PICK: RunPick = { agent: null, model: null, effort: null };
 
 const AUTOMATION_COLUMNS =
@@ -1827,8 +1831,9 @@ export class SqliteDatabase {
         this.db
             .prepare(
                 "INSERT INTO spaces (id, name, instructions, projects, cadence, agent, model, " +
-                    "effort, author, next_check_at, created_at, updated_at) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "effort, login, backups, failback, character, autonomy, notify, merges, " +
+                    "author, next_check_at, created_at, updated_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .run(
                 id,
@@ -1839,6 +1844,13 @@ export class SqliteDatabase {
                 input.agent,
                 input.model,
                 input.effort,
+                input.login,
+                JSON.stringify(input.backups),
+                input.failback,
+                input.character,
+                input.autonomy,
+                input.notify,
+                input.merges,
                 author,
                 now,
                 now,
@@ -1870,23 +1882,39 @@ export class SqliteDatabase {
         return rows.map(toSpace);
     }
 
-    // Another agent cannot resume the sessions of the one before, and every session keeps the
-    // space's name and instructions it was started with: a change of any of them starts new ones,
-    // the goals' too.
-    async updateSpace(id: string, input: SpaceInput): Promise<Space | undefined> {
+    // Another agent or login cannot resume the sessions of the one before, and every session
+    // keeps the space's name and instructions it was started with: a change of any of them starts
+    // new ones, the goals' too. Another first agent, or fewer backups than the one answering now,
+    // puts the first one back to work (`agentSlot` `slot`, 0 when left out).
+    async updateSpace(id: string, input: SpaceInput, slot?: number): Promise<Space | undefined> {
         return this.transaction(() => {
             const before = this.db
-                .prepare("SELECT agent, name, instructions FROM spaces WHERE id = ?")
+                .prepare(
+                    "SELECT agent, login, name, instructions, backups, agent_slot FROM spaces " +
+                        "WHERE id = ?",
+                )
                 .get(id) as Row | undefined;
             if (!before) return undefined;
             const fresh =
                 before.agent !== input.agent ||
+                (before.login ?? null) !== input.login ||
                 before.name !== input.name ||
                 before.instructions !== input.instructions;
+            // The backup in use stays in use until it is removed or changed; a new name or
+            // instructions only start new sessions.
+            const current = Number(before.agent_slot ?? 0);
+            const was = (JSON.parse(String(before.backups ?? "[]")) as unknown[])[current - 1];
+            const kept =
+                current > 0 &&
+                current <= input.backups.length &&
+                JSON.stringify(was) === JSON.stringify(input.backups[current - 1]);
+            const next = slot ?? (kept ? current : 0);
             this.db
                 .prepare(
                     "UPDATE spaces SET name = ?, instructions = ?, projects = ?, cadence = ?, " +
-                        "agent = ?, model = ?, effort = ?, updated_at = ?" +
+                        "agent = ?, model = ?, effort = ?, login = ?, backups = ?, failback = ?, " +
+                        "character = ?, autonomy = ?, notify = ?, merges = ?, agent_slot = ?, " +
+                        "updated_at = ?" +
                         `${fresh ? ", session_id = NULL" : ""} WHERE id = ?`,
                 )
                 .run(
@@ -1897,6 +1925,14 @@ export class SqliteDatabase {
                     input.agent,
                     input.model,
                     input.effort,
+                    input.login,
+                    JSON.stringify(input.backups),
+                    input.failback,
+                    input.character,
+                    input.autonomy,
+                    input.notify,
+                    input.merges,
+                    next,
                     new Date().toISOString(),
                     id,
                 );
@@ -1925,6 +1961,7 @@ export class SqliteDatabase {
                 "space_tasks",
                 "space_routes",
                 "space_seen",
+                "space_memory",
                 "goal_automations",
                 "goals",
             ])
@@ -1938,10 +1975,14 @@ export class SqliteDatabase {
     async saveSpaceState(
         id: string,
         patch: Partial<
-            Pick<Space, "sessionId" | "seenKeys" | "failures" | "nextCheckAt" | "checkedAt">
+            Pick<
+                Space,
+                "sessionId" | "seenKeys" | "failures" | "nextCheckAt" | "checkedAt" | "agentSlot"
+            >
         >,
     ): Promise<void> {
         const columns: Record<string, string> = {
+            agentSlot: "agent_slot",
             sessionId: "session_id",
             seenKeys: "seen_keys",
             failures: "failures",
@@ -1957,6 +1998,39 @@ export class SqliteDatabase {
         }
         if (!sets.length) return;
         this.db.prepare(`UPDATE spaces SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
+    }
+
+    // Pauses, closes or resumes a space, with a notice in its own chat by `author`; nothing when
+    // it is so already. Comes back with the space and the state it had, or undefined when gone.
+    async setSpaceState(
+        id: string,
+        state: SpaceState,
+        author: string | null,
+    ): Promise<{ space: Space; previous: SpaceState } | undefined> {
+        return this.transaction(() => {
+            const row = this.db.prepare("SELECT * FROM spaces WHERE id = ?").get(id) as
+                | Row
+                | undefined;
+            if (!row) return undefined;
+            const before = toSpace(row);
+            if (before.state === state) return { space: before, previous: state };
+            const now = new Date().toISOString();
+            this.db
+                .prepare(
+                    "UPDATE spaces SET state = ?, state_changed_at = ?, updated_at = ? WHERE id = ?",
+                )
+                .run(state, now, now, id);
+            this.db
+                .prepare(
+                    "INSERT INTO space_messages (id, space, goal, role, text, notice, author, " +
+                        "created_at) VALUES (?, ?, NULL, 'notice', ?, 'spaceState', ?, ?)",
+                )
+                .run(newId(), id, state, author, now);
+            return {
+                space: toSpace(this.db.prepare("SELECT * FROM spaces WHERE id = ?").get(id) as Row),
+                previous: before.state,
+            };
+        });
     }
 
     // Marks a turn as running (a kind, the goal whose chat it answers, null for the space's own,
@@ -2233,15 +2307,17 @@ export class SqliteDatabase {
         });
     }
 
+    // A goal's memory, and the memory every chat of a space shares: a few entries by key.
     async goalMemory(goal: string): Promise<GoalMemoryEntry[]> {
-        const rows = this.db
-            .prepare("SELECT * FROM goal_memory WHERE goal = ? ORDER BY updated_at, key")
-            .all(goal) as Row[];
-        return rows.map(toGoalMemory);
+        return this.#memory("goal_memory", "goal", goal);
     }
 
-    // Writes an entry, or changes the one under the same key. False when it is new and the goal
-    // already holds `max` entries.
+    async spaceMemory(space: string): Promise<GoalMemoryEntry[]> {
+        return this.#memory("space_memory", "space", space);
+    }
+
+    // Writes an entry, or changes the one under the same key. Undefined when it is new and the
+    // goal already holds `max` entries.
     async setGoalMemory(
         goal: string,
         key: string,
@@ -2250,34 +2326,73 @@ export class SqliteDatabase {
         byAgent: boolean,
         max: number,
     ): Promise<GoalMemoryEntry | undefined> {
+        return this.#remember("goal_memory", "goal", goal, key, text, author, byAgent, max);
+    }
+
+    async setSpaceMemory(
+        space: string,
+        key: string,
+        text: string,
+        author: string | null,
+        byAgent: boolean,
+        max: number,
+    ): Promise<GoalMemoryEntry | undefined> {
+        return this.#remember("space_memory", "space", space, key, text, author, byAgent, max);
+    }
+
+    async deleteGoalMemory(goal: string, key: string): Promise<boolean> {
+        return this.#forget("goal_memory", "goal", goal, key);
+    }
+
+    async deleteSpaceMemory(space: string, key: string): Promise<boolean> {
+        return this.#forget("space_memory", "space", space, key);
+    }
+
+    #memory(table: MemoryTable, owner: string, id: string): GoalMemoryEntry[] {
+        const rows = this.db
+            .prepare(`SELECT * FROM ${table} WHERE ${owner} = ? ORDER BY updated_at, key`)
+            .all(id) as Row[];
+        return rows.map(toGoalMemory);
+    }
+
+    #remember(
+        table: MemoryTable,
+        owner: string,
+        id: string,
+        key: string,
+        text: string,
+        author: string | null,
+        byAgent: boolean,
+        max: number,
+    ): GoalMemoryEntry | undefined {
         return this.transaction(() => {
             const exists = this.db
-                .prepare("SELECT 1 FROM goal_memory WHERE goal = ? AND key = ?")
-                .get(goal, key);
+                .prepare(`SELECT 1 FROM ${table} WHERE ${owner} = ? AND key = ?`)
+                .get(id, key);
             const count = this.db
-                .prepare("SELECT COUNT(*) AS n FROM goal_memory WHERE goal = ?")
-                .get(goal) as Row;
+                .prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${owner} = ?`)
+                .get(id) as Row;
             if (!exists && Number(count.n) >= max) return undefined;
             this.db
                 .prepare(
-                    "INSERT INTO goal_memory (goal, key, text, author, by_agent, updated_at) " +
-                        "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (goal, key) DO UPDATE SET " +
+                    `INSERT INTO ${table} (${owner}, key, text, author, by_agent, updated_at) ` +
+                        `VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (${owner}, key) DO UPDATE SET ` +
                         "text = excluded.text, author = excluded.author, " +
                         "by_agent = excluded.by_agent, updated_at = excluded.updated_at",
                 )
-                .run(goal, key, text, author, byAgent ? 1 : 0, new Date().toISOString());
+                .run(id, key, text, author, byAgent ? 1 : 0, new Date().toISOString());
             return toGoalMemory(
                 this.db
-                    .prepare("SELECT * FROM goal_memory WHERE goal = ? AND key = ?")
-                    .get(goal, key) as Row,
+                    .prepare(`SELECT * FROM ${table} WHERE ${owner} = ? AND key = ?`)
+                    .get(id, key) as Row,
             );
         });
     }
 
-    async deleteGoalMemory(goal: string, key: string): Promise<boolean> {
+    #forget(table: MemoryTable, owner: string, id: string, key: string): boolean {
         const done = this.db
-            .prepare("DELETE FROM goal_memory WHERE goal = ? AND key = ?")
-            .run(goal, key);
+            .prepare(`DELETE FROM ${table} WHERE ${owner} = ? AND key = ?`)
+            .run(id, key);
         return Number(done.changes) > 0;
     }
 

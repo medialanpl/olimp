@@ -1306,8 +1306,27 @@ variants or subtasks, always in a worktree of its own) where it has `write`, at 
 goal or under none (`olimp_move_task`, a `move` card the person approves), create goals, at most
 3 a turn (`countTurnGoal`), propose to pause, finish or close one (`olimp_set_goal_state`: a
 `goal` card for `paused`, `done` and `closed` alike, as in Cezar; reopening and turning
-automations on again stay the person's), keep the memory of a goal (`olimp_remember`, `olimp_forget`), propose
-cards and ask questions; everything else is `403 manager.toolForbidden`. A goal or task of
+automations on again stay the person's), keep the memory of a goal or, with `shared`, of the
+workspace (`olimp_remember`, `olimp_forget`), propose
+cards and ask questions; everything else is `403 manager.toolForbidden`. The workspace's
+settings bend this: with `autonomy` `ask` a look starts no task (`manager.autonomyAsk`), with
+`all` a move and a goal's state apply at once instead of a card; `merges` `off` refuses a merge
+proposal (`manager.mergesOff`) and `auto` approves it at once as the owner, which only an admin's
+workspace may choose. The rules a turn follows (`rulesText` in `src/managers.ts`) and the shared
+memory go into the head of every prompt, so a changed setting holds from the next turn without a
+new session.
+
+**Agent chain.** A workspace runs on its first agent and login, then up to 3 `backups`. A turn
+that stops on the agent's limits or credits (`accountFailure` in `src/trace.ts`) or a missing
+login is run again by the next slot in the same turn; a slot that answers is saved as `agentSlot`
+with a `switched` notice. `failback` `auto` starts every turn at the first slot again, `manual`
+at `agentSlot`. A chat keeps one session: a slot whose login does not have it starts a new one
+told of the chat so far, as after a lost session.
+
+**Rest.** `state` `paused` or `closed` (`setSpaceState`, one transaction with its `spaceState`
+notice) stops the turn at work, the drain and the clock for the workspace, and `runDue` skips the
+automations linked to its goals; messages, answers and the agent's writes of a turn that outlived
+it are refused, card decisions are not. `active` again wakes it. A goal or task of
 another workspace is not found, and a task outside its projects is `manager.projectForbidden`. What it files goes under the goal it names, else under the goal of
 the turn's chat; a goal it names must be one of the workspace's and open. A task it follows
 keeps its goal when the agent does not name another. A bounded shell was left out on purpose:

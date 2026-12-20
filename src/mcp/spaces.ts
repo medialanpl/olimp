@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { LOGIN_NAME } from "../agents.ts";
 import {
     GOAL_MEMORY_KEY,
     GOAL_MEMORY_TEXT_MAX,
@@ -14,6 +15,12 @@ import {
     MANAGER_OPTION_MAX,
     MANAGER_PROJECTS_MAX,
     NAME_MAX,
+    SPACE_AUTONOMY,
+    SPACE_BACKUPS_MAX,
+    SPACE_FAILBACK,
+    SPACE_MERGES,
+    SPACE_NOTIFY,
+    SPACE_STATES,
     TITLE_MAX,
 } from "../limits.ts";
 import { type Call, effort, id, model, repo } from "./shared.ts";
@@ -76,6 +83,61 @@ const spaceFields = {
     agent: z.enum(["claude"]).describe("The agent it runs on; only claude for now"),
     model,
     effort,
+    login: z
+        .string()
+        .regex(LOGIN_NAME)
+        .nullable()
+        .describe(
+            "The account's login of the agent it runs on, by name (olimp_list_agents lists " +
+                "them); null: the default one",
+        ),
+    backups: z
+        .array(
+            z.object({
+                agent: z.enum(["claude"]),
+                model: model.optional(),
+                effort: effort.optional(),
+                login: z.string().regex(LOGIN_NAME).nullable().optional(),
+            }),
+        )
+        .max(SPACE_BACKUPS_MAX)
+        .describe(
+            "The agents it falls back on, in order, when the one before is out of its usage " +
+                "limit or credits or its login is gone",
+        ),
+    failback: z
+        .enum(SPACE_FAILBACK)
+        .describe(
+            "auto: every turn tries the first agent again (the default); manual: it stays on " +
+                "the backup until agentSlot 0 switches back",
+        ),
+    character: z
+        .string()
+        .regex(MANAGER_CHARACTER)
+        .describe(
+            "How the panel draws the workspace's manager: zeus, hephaestus, athena, apollo, " +
+                "ares, hermes, themis, chronos or artemis (zeus by default)",
+        ),
+    autonomy: z
+        .enum(SPACE_AUTONOMY)
+        .describe(
+            "How much its agent does alone: ask (proposes and starts work only after a yes; a " +
+                "look starts nothing), routine (starts tasks itself, asks before goal changes, " +
+                "the default), all (also pauses, finishes, closes goals and moves tasks itself). " +
+                "Merges and automations always follow merges and a card.",
+        ),
+    notify: z
+        .enum(SPACE_NOTIFY)
+        .describe(
+            "What the panel notifies of: decisions (cards and questions, the default), " +
+                "everything (every answer too) or off",
+        ),
+    merges: z
+        .enum(SPACE_MERGES)
+        .describe(
+            "A ready pull request: off (no proposal), card (a card the person approves, the " +
+                "default) or auto (merged at once; only an admin's workspace)",
+        ),
 };
 
 const goalFields = {
@@ -92,8 +154,8 @@ const goalFields = {
         .string()
         .regex(MANAGER_CHARACTER)
         .describe(
-            "How the panel draws it: zeus, hephaestus, athena, apollo, ares, hermes, " +
-                "themis, chronos or artemis (zeus by default)",
+            "No longer shown: the character is the workspace's (olimp_update_space). Kept " +
+                "for one release",
         ),
 };
 
@@ -106,7 +168,10 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
             description:
                 "List the calling account's workspaces (every one while OLIMP has no accounts). " +
                 "A workspace has projects with access, one agent that looks at them every " +
-                "cadence minutes, and goals, each with its own chat. Each comes with turn (what " +
+                "cadence minutes, and goals, each with its own chat. state is active, paused " +
+                "or closed (a paused or closed one starts nothing). Each comes with latest (its " +
+                "own chat's latest message with the start of its text), memory (entries of its " +
+                "shared memory), agentSlot (0: the first agent answers, else a backup), turn (what " +
                 "its agent does now, or null, and in which goal's chat), goalCount, openGoals, " +
                 "queued (messages waiting for a turn), pendingCards and openQuestions across its " +
                 "chats.",
@@ -130,6 +195,13 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
                 agent: spaceFields.agent.optional(),
                 model: model.optional(),
                 effort: effort.optional(),
+                login: spaceFields.login.optional(),
+                backups: spaceFields.backups.optional(),
+                failback: spaceFields.failback.optional(),
+                character: spaceFields.character.optional(),
+                autonomy: spaceFields.autonomy.optional(),
+                notify: spaceFields.notify.optional(),
+                merges: spaceFields.merges.optional(),
             },
         },
         (args) => call("POST", "/api/spaces", args),
@@ -148,8 +220,11 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
         "olimp_update_space",
         {
             description:
-                "Change a workspace: what is left out stays. Another agent, name or " +
-                "instructions starts new sessions in every chat.",
+                "Change a workspace: what is left out stays. Another agent, login, name or " +
+                "instructions starts new sessions in every chat. state pauses it (running " +
+                "tasks finish, nothing new starts, messages are refused), closes it (the same, " +
+                "and the panel files it under the closed ones) or resumes it (active), which " +
+                "leaves a notice in its own chat. agentSlot 0 switches back to the first agent.",
             inputSchema: {
                 space,
                 name: spaceFields.name.optional(),
@@ -159,6 +234,21 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
                 agent: spaceFields.agent.optional(),
                 model: model.nullable().optional(),
                 effort: effort.nullable().optional(),
+                login: spaceFields.login.optional(),
+                backups: spaceFields.backups.optional(),
+                failback: spaceFields.failback.optional(),
+                character: spaceFields.character.optional(),
+                autonomy: spaceFields.autonomy.optional(),
+                notify: spaceFields.notify.optional(),
+                merges: spaceFields.merges.optional(),
+                state: z.enum(SPACE_STATES).optional(),
+                agentSlot: z
+                    .number()
+                    .int()
+                    .min(0)
+                    .max(SPACE_BACKUPS_MAX)
+                    .optional()
+                    .describe("Which agent answers now: 0 the first, 1 the first backup, …"),
             },
         },
         ({ space, ...rest }) => call("PATCH", `/api/spaces/${space}`, rest),
@@ -478,6 +568,35 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
             inputSchema: { goal, text: z.string().min(1).max(MANAGER_MESSAGE_MAX) },
         },
         ({ goal, text }) => call("POST", `/api/goals/${goal}/messages`, { text }),
+    );
+    server.registerTool(
+        "olimp_get_space_memory",
+        {
+            description:
+                "A workspace's shared memory: short entries by key that its agent sees at the " +
+                "head of every turn in every chat of the workspace, each with who wrote it " +
+                "(byAgent). A goal's own memory is olimp_get_goal_memory.",
+            inputSchema: { space },
+        },
+        ({ space }) => call("GET", `/api/spaces/${space}/memory`),
+    );
+    server.registerTool(
+        "olimp_set_space_memory",
+        {
+            description:
+                "Write an entry of a workspace's shared memory, or change the one under the same " +
+                "key; a workspace keeps at most 40.",
+            inputSchema: { space, key, text: z.string().min(1).max(GOAL_MEMORY_TEXT_MAX) },
+        },
+        ({ space, key, text }) => call("PUT", `/api/spaces/${space}/memory/${key}`, { text }),
+    );
+    server.registerTool(
+        "olimp_delete_space_memory",
+        {
+            description: "Drop an entry of a workspace's shared memory.",
+            inputSchema: { space, key },
+        },
+        ({ space, key }) => call("DELETE", `/api/spaces/${space}/memory/${key}`),
     );
     server.registerTool(
         "olimp_get_goal_memory",

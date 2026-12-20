@@ -215,7 +215,10 @@
         "mergeNeedsAdmin": "Only an admin merges in OLIMP and this manager's owner is not one: say in the chat that the pull request is ready, or ask with a question.",
         "turnGoalsLimit": "One turn of a manager creates at most {max} goals.",
         "taskNotFollowed": "The workspace does not follow task {task}: follow it first.",
-        "taskThere": "Task {task} is filed there already."
+        "taskThere": "Task {task} is filed there already.",
+        "autonomyAsk": "This workspace asks before it starts work: in a look, ask the person with a question instead of starting or continuing a task.",
+        "mergesOff": "This workspace does not propose merges: say in the chat that the pull request is ready.",
+        "spaceResting": "Workspace is {state}: the person paused or closed it, so start, change or propose nothing more; only reading is open until it is resumed."
     },
     "space": {
         "notFound": "Workspace {space} does not exist.",
@@ -224,7 +227,15 @@
         "routeNotMovable": "Only a request that started a task the workspace still follows can be moved.",
         "invalidMove": "Expected goal (an open goal's id, or null for no goal) or newGoal true.",
         "invalidAccess": "access: expected write or read.",
-        "invalidSeen": "seq: expected the seq of a message, a whole number from 0; goal: the id of one of the workspace's goals, or null for its own chat."
+        "invalidSeen": "seq: expected the seq of a message, a whole number from 0; goal: the id of one of the workspace's goals, or null for its own chat.",
+        "invalidSetting": "{field}: expected one of {values}.",
+        "unknownLogin": "login: {agent} has no login named {login} on this account: add it under agent accounts first.",
+        "invalidBackups": "backups: expected at most {max} agents, each with its agent, model, effort and login.",
+        "autoMergeNeedsAdmin": "Only an admin merges in OLIMP, so only an admin's workspace merges automatically.",
+        "invalidSlot": "agentSlot: expected 0 for the first agent, or the number of a backup up to {max}.",
+        "notActive": "Workspace {space} is {state}: resume it first, only an active workspace takes messages and answers.",
+        "memoryFull": "A workspace keeps at most {max} entries in its shared memory: drop one first.",
+        "memoryNotFound": "The workspace's shared memory has no entry {key}."
     },
     "goal": {
         "notFound": "Goal {goal} does not exist in this workspace.",
@@ -2938,7 +2949,14 @@
                 "quiet": "Checked: nothing needs you right now",
                 "unanswered": "The goal is no longer open: the messages above stay unanswered",
                 "state": "The goal's state changed",
-                "agentState": "The manager changed the goal's state"
+                "agentState": "The manager changed the goal's state",
+                "spaceState": {
+                    "active": "The workspace is active again",
+                    "paused": "The workspace was paused",
+                    "closed": "The workspace was closed"
+                },
+                "switched": "Backup {slot} answers now: {agent}",
+                "switchedBack": "The first agent answers again: {agent}"
             },
             "cardStatus": {
                 "pending": "Waiting for you",
@@ -3159,8 +3177,8 @@
                 "create": "Create"
             },
             "form": {
-                "look": "Look",
-                "lookHint": "The face of the goal's chat; its purpose and instructions decide what the manager does.",
+                "look": "Character",
+                "lookHint": "The manager's face in the sidebar and in every chat of the workspace.",
                 "name": "Name",
                 "instructions": "Instructions",
                 "instructionsPlaceholder": "How the manager should work: what to report, what to leave alone",
@@ -3181,14 +3199,62 @@
             "settings": {
                 "nav": "Workspace settings",
                 "title": "Settings of {name}",
-                "description": "Its projects with their access, how its manager works, on which model and how often it looks.",
-                "general": "Workspace",
-                "generalHint": "Changes take effect from the manager's next turn.",
+                "description": "Its name and character, projects, how much it does alone, notifications, merges, the agent with its backups, shared memory and workflows.",
                 "saved": "Saved",
                 "openChat": "Open chat",
                 "delete": "Delete workspace",
                 "deleteHint": "Its goals, chats, cards and questions go with it; its tasks and automations stay.",
-                "deleteQuestion": "Delete {name} with its goals and chats?"
+                "deleteQuestion": "Delete {name} with its goals and chats?",
+                "identity": "Name and purpose",
+                "identityHint": "How the workspace introduces itself and what its goals work towards.",
+                "purpose": "Purpose and instructions",
+                "projects": "Projects with access",
+                "projectsHint": "Every goal of the workspace works in these projects.",
+                "autonomy": "How much it does alone",
+                "autonomyHint": "What the manager may do without asking you.",
+                "autonomyOptions": {
+                    "ask": "Ask me first",
+                    "askHint": "It reports and proposes; it starts no task and changes no goal by itself.",
+                    "routine": "Routine work alone",
+                    "routineHint": "It starts and continues tasks; moving work between goals and closing goals wait for you.",
+                    "all": "Everything within the rules",
+                    "allHint": "It also moves work between goals and changes their state, then tells you."
+                },
+                "locked": "New automations always wait for your approval, and the manager works only in the workspace's projects.",
+                "notify": "Notifications",
+                "notifyHint": "What this browser tells you of while OLIMP is in the background.",
+                "notifyOptions": {
+                    "decisions": "Decisions",
+                    "decisionsHint": "New cards and questions that wait for you.",
+                    "everything": "Everything",
+                    "everythingHint": "Decisions and every new message of the manager in the workspace's chat.",
+                    "off": "Off",
+                    "offHint": "Nothing from this workspace; the sidebar still marks what waits."
+                },
+                "notifyBrowserOff": "Notifications are off in this browser.",
+                "notifyTurnOn": "Turn them on",
+                "merges": "Merges",
+                "mergesHint": "What becomes of a pull request that is ready.",
+                "mergesOptions": {
+                    "off": "Don't propose",
+                    "offHint": "The manager tells you a pull request is ready; you merge it yourself.",
+                    "card": "Ask with a card",
+                    "cardHint": "The manager proposes the merge as a card for you to approve.",
+                    "auto": "Merge at once",
+                    "autoHint": "A proposed merge goes through right away, as if you approved it."
+                },
+                "mergesAdminOnly": "Merging at once is for an administrator's workspace only.",
+                "agent": "Agent and accounts",
+                "agentHint": "What the manager runs on, and who takes over when it runs out of its limits.",
+                "memory": "Shared memory",
+                "memoryHint": "Facts every goal of the workspace keeps in mind. Goals keep their own as well.",
+                "memoryEmpty": "Nothing shared yet.",
+                "workflows": "Workflows",
+                "workflowsHint": "The workflows of the workspace's projects, which its tasks and routines can run.",
+                "workflowsEmpty": "No workflows in these projects yet.",
+                "newWorkflow": "New workflow",
+                "lifecycle": "Pause or delete",
+                "lifecycleHint": "A paused or closed workspace takes no turns and checks nothing; resuming wakes it."
             },
             "goalSettings": {
                 "nav": "Goal settings",
@@ -3302,6 +3368,44 @@
                 "empty": "No routines yet",
                 "emptyHint": "Automations of this workspace's projects show up here, by the goals they serve.",
                 "newIn": "New automation in {repo}"
+            },
+            "row": {
+                "closed": "Closed",
+                "paused": "Paused",
+                "working": "At work…",
+                "empty": "No messages yet",
+                "notice": "OLIMP wrote in the chat",
+                "questions": "{count, plural, one {Waiting for your answer} other {Waiting for # answers}}",
+                "cards": "{count, plural, one {# approval waiting} other {# approvals waiting}}",
+                "menu": "More for {name}",
+                "closedList": "Closed workspaces"
+            },
+            "lifecycle": {
+                "pause": "Pause workspace",
+                "resume": "Resume",
+                "close": "Close workspace",
+                "reopen": "Reopen",
+                "pausedTitle": "This workspace is paused",
+                "closedTitle": "This workspace is closed",
+                "activeTitle": "This workspace is active",
+                "restingHint": "Its manager starts nothing new and takes no messages; tasks already running finish. Resume it to talk to it again."
+            },
+            "agentChain": {
+                "login": "Login",
+                "defaultLogin": "Default",
+                "loggedOut": "Logged out",
+                "backups": "Backups",
+                "backup": "Backup {slot}",
+                "inUse": "In use",
+                "remove": "Remove backup {slot}",
+                "noBackups": "No backups. When the first agent runs out of its limits, the manager waits for them to reset.",
+                "add": "Add backup",
+                "manageLogins": "Agent accounts",
+                "activeNow": "Backup {slot} answers now: the agents before it ran out of their limits or credits.",
+                "switchBack": "Switch back to the first agent",
+                "failback": "After a switch",
+                "failbackAuto": "Try the first agent again every turn",
+                "failbackManual": "Stay on the backup until I switch back"
             }
         }
     }

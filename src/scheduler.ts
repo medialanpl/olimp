@@ -34,6 +34,10 @@ export async function runDue(
     const open = await Promise.all(
         due.map(async (a) => {
             if (a.builtin && !(await upkeepDue(store, a, at))) return false;
+            // One serving a goal of a paused or closed workspace waits for it to be resumed.
+            const link = await store.goalAutomation(a.id);
+            const space = link ? await store.space(link.space) : undefined;
+            if (space && space.state !== "active") return false;
             try {
                 return await gate(a);
             } catch (error) {

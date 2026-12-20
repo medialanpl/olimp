@@ -215,7 +215,10 @@
         "mergeNeedsAdmin": "W OLIMP-ie scala tylko admin, a właściciel tego managera nim nie jest: napisz w czacie, że pull request jest gotowy, albo zapytaj pytaniem.",
         "turnGoalsLimit": "Jedna tura managera zakłada najwyżej {max} cele.",
         "taskNotFollowed": "Przestrzeń nie śledzi zadania {task}: najpierw zacznij je śledzić.",
-        "taskThere": "Zadanie {task} już tam jest."
+        "taskThere": "Zadanie {task} już tam jest.",
+        "autonomyAsk": "Ta przestrzeń pyta, zanim zacznie pracę: w przeglądzie zapytaj osobę pytaniem, zamiast zaczynać lub kontynuować zadanie.",
+        "mergesOff": "Ta przestrzeń nie proponuje scaleń: napisz w czacie, że pull request jest gotowy.",
+        "spaceResting": "Przestrzeń ma stan {state}: osoba ją wstrzymała lub zamknęła, więc niczego więcej nie zaczynaj, nie zmieniaj ani nie proponuj; do wznowienia możesz tylko czytać."
     },
     "space": {
         "notFound": "Przestrzeń robocza {space} nie istnieje.",
@@ -224,7 +227,15 @@
         "routeNotMovable": "Przenieść można tylko prośbę, która zaczęła zadanie śledzone wciąż przez przestrzeń.",
         "invalidMove": "Oczekiwano goal (id otwartego celu albo null dla zadania bez celu) albo newGoal true.",
         "invalidAccess": "access: oczekiwano write albo read.",
-        "invalidSeen": "seq: oczekiwano seq wiadomości, liczby całkowitej od 0; goal: id jednego z celów przestrzeni albo null dla jej własnego czatu."
+        "invalidSeen": "seq: oczekiwano seq wiadomości, liczby całkowitej od 0; goal: id jednego z celów przestrzeni albo null dla jej własnego czatu.",
+        "invalidSetting": "{field}: oczekiwano jednego z: {values}.",
+        "unknownLogin": "login: {agent} nie ma na tym koncie loginu {login}: najpierw dodaj go w kontach agentów.",
+        "invalidBackups": "backups: oczekiwano najwyżej {max} agentów, każdy z agentem, modelem, poziomem i loginem.",
+        "autoMergeNeedsAdmin": "W OLIMP scala tylko administrator, więc tylko przestrzeń administratora scala automatycznie.",
+        "invalidSlot": "agentSlot: oczekiwano 0 dla pierwszego agenta albo numeru zapasowego, najwyżej {max}.",
+        "notActive": "Przestrzeń {space} jest w stanie {state}: najpierw ją wznów, tylko aktywna przestrzeń przyjmuje wiadomości i odpowiedzi.",
+        "memoryFull": "Przestrzeń trzyma we wspólnej pamięci najwyżej {max} wpisów: najpierw usuń któryś.",
+        "memoryNotFound": "Wspólna pamięć przestrzeni nie ma wpisu {key}."
     },
     "goal": {
         "notFound": "Cel {goal} nie istnieje w tej przestrzeni roboczej.",
@@ -2938,7 +2949,14 @@
                 "quiet": "Sprawdzone: nic teraz na Ciebie nie czeka",
                 "unanswered": "Cel nie jest już otwarty: wiadomości powyżej zostają bez odpowiedzi",
                 "state": "Stan celu się zmienił",
-                "agentState": "Manager zmienił stan celu"
+                "agentState": "Manager zmienił stan celu",
+                "spaceState": {
+                    "active": "Przestrzeń znów działa",
+                    "paused": "Przestrzeń wstrzymano",
+                    "closed": "Przestrzeń zamknięto"
+                },
+                "switched": "Teraz odpowiada zapasowy agent {slot}: {agent}",
+                "switchedBack": "Znów odpowiada pierwszy agent: {agent}"
             },
             "cardStatus": {
                 "pending": "Czeka na Ciebie",
@@ -3159,8 +3177,8 @@
                 "create": "Utwórz"
             },
             "form": {
-                "look": "Wygląd",
-                "lookHint": "Twarz czatu celu; to, co robi manager, wynika z celu i instrukcji.",
+                "look": "Postać",
+                "lookHint": "Twarz managera w pasku bocznym i w każdym czacie przestrzeni.",
                 "name": "Nazwa",
                 "instructions": "Instrukcje",
                 "instructionsPlaceholder": "Jak manager ma pracować: o czym meldować, czego nie ruszać",
@@ -3181,14 +3199,62 @@
             "settings": {
                 "nav": "Ustawienia przestrzeni",
                 "title": "Ustawienia przestrzeni {name}",
-                "description": "Jej projekty z dostępem, sposób pracy managera, model i to, jak często sprawdza.",
-                "general": "Przestrzeń",
-                "generalHint": "Zmiany działają od następnej tury managera.",
+                "description": "Nazwa i postać, projekty, ile robi sam, powiadomienia, scalenia, agent z zastępcami, wspólna pamięć i workflowy.",
                 "saved": "Zapisano",
                 "openChat": "Otwórz czat",
                 "delete": "Usuń przestrzeń",
                 "deleteHint": "Razem z nią znikają jej cele, czaty, karty i pytania; zadania i automatyzacje zostają.",
-                "deleteQuestion": "Usunąć {name} razem z celami i czatami?"
+                "deleteQuestion": "Usunąć {name} razem z celami i czatami?",
+                "identity": "Nazwa i cel",
+                "identityHint": "Jak przestrzeń się przedstawia i do czego zmierzają jej cele.",
+                "purpose": "Cel i instrukcje",
+                "projects": "Projekty z dostępem",
+                "projectsHint": "Każdy cel przestrzeni pracuje w tych projektach.",
+                "autonomy": "Ile robi sam",
+                "autonomyHint": "Co manager może zrobić bez pytania Cię o zgodę.",
+                "autonomyOptions": {
+                    "ask": "Najpierw pytaj",
+                    "askHint": "Zgłasza i proponuje; sam nie zaczyna zadań ani nie zmienia celów.",
+                    "routine": "Rutyna sam",
+                    "routineHint": "Zaczyna i kontynuuje zadania; przenoszenie pracy między celami i zamykanie celów czeka na Ciebie.",
+                    "all": "Wszystko w ramach zasad",
+                    "allHint": "Także przenosi pracę między celami i zmienia ich stan, a potem Ci o tym mówi."
+                },
+                "locked": "Nowe automatyzacje zawsze czekają na Twoją zgodę, a manager pracuje tylko w projektach przestrzeni.",
+                "notify": "Powiadomienia",
+                "notifyHint": "O czym ta przeglądarka Ci powie, gdy OLIMP jest w tle.",
+                "notifyOptions": {
+                    "decisions": "Decyzje",
+                    "decisionsHint": "Nowe karty i pytania, które czekają na Ciebie.",
+                    "everything": "Wszystko",
+                    "everythingHint": "Decyzje i każda nowa wiadomość managera w czacie przestrzeni.",
+                    "off": "Wyłączone",
+                    "offHint": "Nic z tej przestrzeni; pasek boczny dalej oznacza, co czeka."
+                },
+                "notifyBrowserOff": "Powiadomienia są wyłączone w tej przeglądarce.",
+                "notifyTurnOn": "Włącz je",
+                "merges": "Scalenia",
+                "mergesHint": "Co się dzieje z gotowym pull requestem.",
+                "mergesOptions": {
+                    "off": "Nie proponuj",
+                    "offHint": "Manager mówi, że pull request jest gotowy; scalasz go sam.",
+                    "card": "Pytaj kartą",
+                    "cardHint": "Manager proponuje scalenie jako kartę do Twojej zgody.",
+                    "auto": "Scalaj od razu",
+                    "autoHint": "Zaproponowane scalenie przechodzi od razu, jakbyś je zatwierdził."
+                },
+                "mergesAdminOnly": "Scalanie od razu jest tylko dla przestrzeni administratora.",
+                "agent": "Agent i konta",
+                "agentHint": "Na czym działa manager i kto go zastępuje, gdy skończą mu się limity.",
+                "memory": "Wspólna pamięć",
+                "memoryHint": "Fakty, o których pamięta każdy cel przestrzeni. Cele mają też własne.",
+                "memoryEmpty": "Nic jeszcze nie ma we wspólnej pamięci.",
+                "workflows": "Workflowy",
+                "workflowsHint": "Workflowy projektów przestrzeni, które mogą uruchamiać jej zadania i rutyny.",
+                "workflowsEmpty": "W tych projektach nie ma jeszcze workflowów.",
+                "newWorkflow": "Nowy workflow",
+                "lifecycle": "Wstrzymaj lub usuń",
+                "lifecycleHint": "Wstrzymana lub zamknięta przestrzeń nie wykonuje tur i niczego nie sprawdza; wznowienie ją budzi."
             },
             "goalSettings": {
                 "nav": "Ustawienia celu",
@@ -3302,6 +3368,44 @@
                 "empty": "Nie ma jeszcze rutyn",
                 "emptyHint": "Tu pojawią się automatyzacje projektów tej przestrzeni, według celów, którym służą.",
                 "newIn": "Nowa automatyzacja w {repo}"
+            },
+            "row": {
+                "closed": "Zamknięta",
+                "paused": "Wstrzymana",
+                "working": "Pracuje…",
+                "empty": "Jeszcze bez wiadomości",
+                "notice": "OLIMP napisał w czacie",
+                "questions": "{count, plural, one {Czeka na twoją odpowiedź} few {Czeka na # odpowiedzi} many {Czeka na # odpowiedzi} other {Czeka na # odpowiedzi}}",
+                "cards": "{count, plural, one {# zatwierdzenie czeka} few {# zatwierdzenia czekają} many {# zatwierdzeń czeka} other {# zatwierdzenia czeka}}",
+                "menu": "Więcej dla {name}",
+                "closedList": "Zamknięte przestrzenie"
+            },
+            "lifecycle": {
+                "pause": "Wstrzymaj przestrzeń",
+                "resume": "Wznów",
+                "close": "Zamknij przestrzeń",
+                "reopen": "Otwórz ponownie",
+                "pausedTitle": "Ta przestrzeń jest wstrzymana",
+                "closedTitle": "Ta przestrzeń jest zamknięta",
+                "activeTitle": "Ta przestrzeń działa",
+                "restingHint": "Jej manager nie zaczyna niczego nowego i nie przyjmuje wiadomości; uruchomione zadania się kończą. Wznów ją, by znów z nim rozmawiać."
+            },
+            "agentChain": {
+                "login": "Konto",
+                "defaultLogin": "Domyślne",
+                "loggedOut": "Wylogowane",
+                "backups": "Zastępcy",
+                "backup": "Zastępca {slot}",
+                "inUse": "W użyciu",
+                "remove": "Usuń zastępcę {slot}",
+                "noBackups": "Brak zastępców. Gdy pierwszemu agentowi skończą się limity, manager czeka na ich odnowienie.",
+                "add": "Dodaj zastępcę",
+                "manageLogins": "Konta agentów",
+                "activeNow": "Odpowiada teraz zastępca {slot}: agentom przed nim skończyły się limity lub środki.",
+                "switchBack": "Wróć do pierwszego agenta",
+                "failback": "Po przełączeniu",
+                "failbackAuto": "Próbuj pierwszego agenta przy każdej turze",
+                "failbackManual": "Zostań przy zastępcy, aż przełączę z powrotem"
             }
         }
     }

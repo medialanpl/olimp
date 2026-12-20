@@ -689,6 +689,29 @@ export const MIGRATIONS: Migration[] = [
             "strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM space_messages m " +
             "JOIN spaces s ON s.id = m.space GROUP BY m.space, m.goal;",
     },
+    // A workspace is the manager, as in Cezar: it has the character (its oldest goal's until now;
+    // the goals' column stays one release, unread), a state (active, paused, closed), how much it
+    // does alone, what the panel notifies of, what becomes of a ready pull request, the login of
+    // its agent and the agents it falls back on, and a memory every chat of it keeps in mind.
+    {
+        version: 39,
+        sql:
+            "ALTER TABLE spaces ADD COLUMN character TEXT NOT NULL DEFAULT 'zeus';\n" +
+            "ALTER TABLE spaces ADD COLUMN state TEXT NOT NULL DEFAULT 'active';\n" +
+            "ALTER TABLE spaces ADD COLUMN state_changed_at TEXT;\n" +
+            "ALTER TABLE spaces ADD COLUMN autonomy TEXT NOT NULL DEFAULT 'routine';\n" +
+            "ALTER TABLE spaces ADD COLUMN notify TEXT NOT NULL DEFAULT 'decisions';\n" +
+            "ALTER TABLE spaces ADD COLUMN merges TEXT NOT NULL DEFAULT 'card';\n" +
+            "ALTER TABLE spaces ADD COLUMN login TEXT;\n" +
+            "ALTER TABLE spaces ADD COLUMN backups TEXT NOT NULL DEFAULT '[]';\n" +
+            "ALTER TABLE spaces ADD COLUMN failback TEXT NOT NULL DEFAULT 'auto';\n" +
+            "ALTER TABLE spaces ADD COLUMN agent_slot INTEGER NOT NULL DEFAULT 0;\n" +
+            "UPDATE spaces SET character = COALESCE((SELECT g.character FROM goals g " +
+            "WHERE g.space = spaces.id ORDER BY g.created_at, g.id LIMIT 1), 'zeus');\n" +
+            "CREATE TABLE space_memory (space TEXT NOT NULL, key TEXT NOT NULL, " +
+            "text TEXT NOT NULL, author TEXT, by_agent INTEGER NOT NULL, " +
+            "updated_at TEXT NOT NULL, PRIMARY KEY (space, key));",
+    },
 ];
 
 type Row = Record<string, string | number | null>;

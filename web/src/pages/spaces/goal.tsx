@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { rememberSpace, useGoal, useGoalChat, useSpace, useUpdateGoal } from "@/lib/space-queries";
-import { goalSettingsPath, spacePath } from "@/lib/spaces";
+import { goalSettingsPath, isResting, spacePath } from "@/lib/spaces";
 import type { GoalDetail, GoalState, SpaceDetail } from "@/lib/types";
 
 // The changes of state a person makes from each state; the agent pauses by itself and asks
@@ -132,7 +132,7 @@ function Header({
                         <ArrowLeftIcon />
                     </Link>
                 </Button>
-                <CharacterAvatar id={goal.character} size="lg" />
+                <CharacterAvatar id={space.character} size="lg" resting={isResting(space)} />
                 <div className="min-w-0 flex-1">
                     <p className="hidden text-xs text-muted-foreground sm:block">
                         <Link to={spacePath(space.id)} className="wrap-anywhere hover:underline">
@@ -240,7 +240,7 @@ function GoalView({ goal, space }: { goal: GoalDetail; space: SpaceDetail }) {
                         chat={chat}
                         tasks={goal.tasks}
                         turn={turnHere}
-                        avatar={<CharacterAvatar id={goal.character} />}
+                        avatar={<CharacterAvatar id={space.character} />}
                         name={goal.title}
                         empty={{
                             title: t("spaces.goalChat.emptyTitle", { title: goal.title }),

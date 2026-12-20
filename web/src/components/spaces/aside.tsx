@@ -374,7 +374,39 @@ export function MemoryBlock({
     open: boolean;
 }) {
     const t = useTranslations("web");
-    const memory = useGoalMemory(space, goal);
+    return (
+        <MemoryEditor
+            entries={entries}
+            memory={useGoalMemory(space, goal)}
+            open={open}
+            empty={t("spaces.memory.empty")}
+            frame={(action, body) => (
+                <Block title={t("spaces.memory.title")} action={action}>
+                    {body}
+                </Block>
+            )}
+        />
+    );
+}
+
+type MemoryActions = Pick<ReturnType<typeof useGoalMemory>, "set" | "remove">;
+
+// Entries of a memory (a goal's, or the one a workspace's chats share) to read, add, change and
+// drop; `frame` places the add button and the list.
+export function MemoryEditor({
+    entries,
+    memory,
+    open,
+    empty,
+    frame,
+}: {
+    entries: GoalMemoryEntry[];
+    memory: MemoryActions;
+    open: boolean;
+    empty: string;
+    frame: (action: ReactNode, body: ReactNode) => ReactNode;
+}) {
+    const t = useTranslations("web");
     const [editing, setEditing] = useState<string | null>(null);
     const [key, setKey] = useState("");
     const [text, setText] = useState("");
@@ -429,19 +461,14 @@ export function MemoryBlock({
             <FormError error={memory.set.error} />
         </form>
     );
-    return (
-        <Block
-            title={t("spaces.memory.title")}
-            action={
-                open &&
-                editing === null && (
-                    <Button variant="ghost" size="xs" onClick={() => start(null)}>
-                        <PlusIcon />
-                        {t("spaces.memory.add")}
-                    </Button>
-                )
-            }
-        >
+    return frame(
+        open && editing === null && (
+            <Button variant="ghost" size="xs" onClick={() => start(null)}>
+                <PlusIcon />
+                {t("spaces.memory.add")}
+            </Button>
+        ),
+        <>
             {editing === "" && form}
             {entries.length ? (
                 <ul className="space-y-1.5">
@@ -479,10 +506,10 @@ export function MemoryBlock({
                     )}
                 </ul>
             ) : (
-                editing === null && <Quiet>{t("spaces.memory.empty")}</Quiet>
+                editing === null && <Quiet>{empty}</Quiet>
             )}
             <FormError error={memory.remove.error} />
-        </Block>
+        </>,
     );
 }
 

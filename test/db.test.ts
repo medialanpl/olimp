@@ -19,7 +19,7 @@ after(() => rmSync(root, { recursive: true, force: true }));
 let n = 0;
 const home = () => join(root, `home-${n++}`);
 const stdio: ServerSpec = { kind: "stdio", command: "mcp", args: [], env: {} };
-const ALL_MIGRATIONS = Array.from({ length: 38 }, (_, i) => i + 1);
+const ALL_MIGRATIONS = Array.from({ length: 39 }, (_, i) => i + 1);
 
 test("the database is SQLite in OLIMP_HOME", async () => {
     const h = home();
@@ -314,7 +314,7 @@ test("a new database is migrated once, a restart changes nothing", async () => {
     await store.addNotes("acme/demo", ["kept"], { task: null, run: null, node: null });
     await store.close();
     const before = schemaOf(dir);
-    assert.equal(before.schema.filter((row) => row.type === "table").length, 32);
+    assert.equal(before.schema.filter((row) => row.type === "table").length, 33);
     const again = await Store.open(dir);
     assert.deepEqual(await again.migrations(), ALL_MIGRATIONS);
     assert.deepEqual(
@@ -419,6 +419,79 @@ test("migration 24 keeps e-mail codes for accounts without the app; new accounts
         assert.equal(created?.user.emailCodes, false);
         await store.updateUser("bbbbbbbbbbbb", { emailCodes: false });
         assert.equal((await store.user("bbbbbbbbbbbb"))?.emailCodes, false);
+    } finally {
+        await store.close();
+    }
+});
+
+test("migration 39 gives a workspace its oldest goal's character and the settings' defaults", async () => {
+    const dir = home();
+    mkdirSync(dir, { recursive: true });
+    const db = new DatabaseSync(join(dir, "olimp.db"));
+    db.exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT)");
+    for (const m of MIGRATIONS.filter((m) => m.version <= 38)) {
+        db.exec(m.sql);
+        m.run?.(db);
+        db.prepare("INSERT INTO schema_migrations VALUES (?, 'then')").run(m.version);
+    }
+    const space = (id: string, name: string) =>
+        db
+            .prepare(
+                "INSERT INTO spaces (id, name, instructions, projects, cadence, agent, " +
+                    "created_at, updated_at) VALUES (?, ?, '', '[]', 15, 'claude', 't', 't')",
+            )
+            .run(id, name);
+    const goal = (id: string, owner: string, character: string, at: string) =>
+        db
+            .prepare(
+                "INSERT INTO goals (id, space, title, purpose, instructions, character, state, " +
+                    "created_at, updated_at) VALUES (?, ?, 'g', '', '', ?, 'open', ?, ?)",
+            )
+            .run(id, owner, character, at, at);
+    space("aaaaaaaaaaaa", "With goals");
+    space("bbbbbbbbbbbb", "Empty");
+    goal("111111111111", "aaaaaaaaaaaa", "ares", "2026-02-01");
+    goal("222222222222", "aaaaaaaaaaaa", "athena", "2026-01-01");
+    db.close();
+    const store = await Store.open(dir);
+    try {
+        const [first, second] = await store.spaces();
+        assert.deepEqual(
+            [first, second].map((s) => [s?.name, s?.character, s?.state]),
+            [
+                ["With goals", "athena", "active"],
+                ["Empty", "zeus", "active"],
+            ],
+        );
+        assert.deepEqual(
+            [first?.autonomy, first?.notify, first?.merges, first?.failback, first?.agentSlot],
+            ["routine", "decisions", "card", "auto", 0],
+        );
+        assert.deepEqual([first?.login, first?.backups], [null, []]);
+        // The shared memory keeps its entries apart from the goals'.
+        assert.ok(await store.setSpaceMemory("aaaaaaaaaaaa", "tone", "Short", null, false, 1));
+        assert.equal(
+            await store.setSpaceMemory("aaaaaaaaaaaa", "other", "x", null, false, 1),
+            undefined,
+        );
+        assert.deepEqual((await store.goalMemory("aaaaaaaaaaaa")).length, 0);
+        assert.deepEqual(
+            (await store.spaceMemory("aaaaaaaaaaaa")).map((m) => [m.key, m.text]),
+            [["tone", "Short"]],
+        );
+        // Pausing leaves a notice once; the same state again changes nothing.
+        const paused = await store.setSpaceState("aaaaaaaaaaaa", "paused", null);
+        assert.deepEqual([paused?.previous, paused?.space.state], ["active", "paused"]);
+        await store.setSpaceState("aaaaaaaaaaaa", "paused", null);
+        const notices = (await store.spaceMessages("aaaaaaaaaaaa", { goal: null }, 10)).filter(
+            (m) => m.notice === "spaceState",
+        );
+        assert.deepEqual(
+            notices.map((m) => m.text),
+            ["paused"],
+        );
+        await store.deleteSpace("aaaaaaaaaaaa");
+        assert.deepEqual(await store.spaceMemory("aaaaaaaaaaaa"), []);
     } finally {
         await store.close();
     }

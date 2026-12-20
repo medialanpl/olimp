@@ -141,6 +141,13 @@ export function publishing(store: Store, bus: EventBus): Store {
             bus.publish({ type: "now", repo: repo as string, user: user as string }),
         createSpace: (_, result) => space((result as Space).id, null, "space"),
         updateSpace: ([id]) => space(id as string, null, "space"),
+        // A change leaves a notice in the space's own chat.
+        setSpaceState: async ([id], result) => {
+            if (!result) return;
+            const { space: changed, previous } = result as { space: Space; previous: string };
+            await space(id as string, null, "space", changed);
+            if (changed.state !== previous) await space(id as string, null, "messages", changed);
+        },
         deleteSpace: ([id], result) => {
             const deleted = result as Space | undefined;
             if (deleted) return space(id as string, null, "deleted", deleted);
@@ -184,6 +191,8 @@ export function publishing(store: Store, bus: EventBus): Store {
         },
         setGoalMemory: ([id], result) => result && ofGoal(id as string, "memory"),
         deleteGoalMemory: ([id], done) => done && ofGoal(id as string, "memory"),
+        setSpaceMemory: ([id], result) => result && space(id as string, null, "memory"),
+        deleteSpaceMemory: ([id], done) => done && space(id as string, null, "memory"),
         // The whole space: the goal the automation moved from changes too.
         linkGoalAutomation: ([id], done) => done && space(id as string, null, "automations"),
         unlinkGoalAutomation: ([goal], done) => done && ofGoal(goal as string, "automations"),

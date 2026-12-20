@@ -11,6 +11,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useTranslations } from "use-intl";
 import { agentLabel } from "@/components/agent-mark";
+import { CharacterAvatar } from "@/components/character-avatar";
 import { ErrorState, FormError, Loading, PageHeader } from "@/components/page";
 import { PageHeaderSkeleton, TableSkeleton } from "@/components/skeletons";
 import { SpaceStateText, useCadenceLabel } from "@/components/spaces/labels";
@@ -36,7 +37,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { lastRepo } from "@/lib/nav";
 import { useRepos } from "@/lib/queries";
 import { useDeleteSpace, useSpaces } from "@/lib/space-queries";
-import { byCreation, NEW_SPACE, spacePath, spaceSettingsPath, waitingOf } from "@/lib/spaces";
+import {
+    byCreation,
+    isResting,
+    NEW_SPACE,
+    spacePath,
+    spaceSettingsPath,
+    waitingOf,
+} from "@/lib/spaces";
 import type { SpaceView } from "@/lib/types";
 
 const COLUMN_NAMES = ["space", "projects", "goals", "waiting", "cadence", "model"] as const;
@@ -111,9 +119,15 @@ function columns(onDelete: (s: SpaceView) => void): DataTableColumnDef<SpaceView
             enableHiding: false,
             header: ({ column }) => <Head column={column} name="space" />,
             cell: ({ row }) => (
-                <span className="grid gap-0.5 py-1">
-                    <span className="font-medium wrap-anywhere">{row.original.name}</span>
-                    <SpaceStateText space={row.original} className="text-xs" />
+                <span className="flex items-center gap-3 py-1">
+                    <CharacterAvatar
+                        id={row.original.character}
+                        resting={isResting(row.original)}
+                    />
+                    <span className="grid min-w-0 gap-0.5">
+                        <span className="font-medium wrap-anywhere">{row.original.name}</span>
+                        <SpaceStateText space={row.original} className="text-xs" />
+                    </span>
                 </span>
             ),
         },

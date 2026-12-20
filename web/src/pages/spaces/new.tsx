@@ -13,7 +13,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 import { AgentMark, agentLabel } from "@/components/agent-mark";
 import { FormActions, Loading, PageHeader } from "@/components/page";
-import { AgentFields, ProjectsPicker } from "@/components/spaces/form";
+import { AgentFields, CharacterGallery, ProjectsPicker } from "@/components/spaces/form";
 import { openSay } from "@/components/spaces/say";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { DEFAULT_CHARACTER } from "@/lib/characters";
 import { useAgents, useRepos } from "@/lib/queries";
 import { type SpaceFields, useCreateSpace } from "@/lib/space-queries";
 import { goalPath, goalTitleFrom, SPACES_HOME, spaceNameFor, spacePath } from "@/lib/spaces";
@@ -231,6 +232,7 @@ function SpaceStep({
     const create = useCreateSpace();
     const [name, setName] = useState<string | null>(null);
     const [goal, setGoal] = useState("");
+    const [character, setCharacter] = useState<string>(DEFAULT_CHARACTER);
     const [error, setError] = useState<unknown>(null);
     const [busy, setBusy] = useState(false);
     const made = progress.current;
@@ -246,7 +248,12 @@ function SpaceStep({
         setError(null);
         try {
             if (!made.space) {
-                const space = await create.mutateAsync({ name: finalName, projects, ...agent });
+                const space = await create.mutateAsync({
+                    name: finalName,
+                    projects,
+                    character,
+                    ...agent,
+                });
                 made.space = { id: space.id, name: space.name };
             }
             const space = made.space;
@@ -300,6 +307,7 @@ function SpaceStep({
                         </p>
                     )}
                 </div>
+                {!made.space && <CharacterGallery value={character} onChange={setCharacter} />}
                 <div className="space-y-2">
                     <Label htmlFor="setup-goal">{t("spaces.setup.goal")}</Label>
                     <Textarea

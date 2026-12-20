@@ -92,6 +92,106 @@ export function finishedGoals<T extends Pick<GoalView, "state" | "stateChangedAt
 export const byCreation = <T extends Pick<SpaceView, "createdAt">>(list: T[]) =>
     [...list].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
+// A paused or closed workspace rests: its agent starts nothing and it takes no messages.
+export const isResting = (space: Pick<SpaceView, "state">) => space.state !== "active";
+
+// The sidebar's order, as Cezar's: the workspaces at work, then the paused ones, each the oldest
+// first; the closed ones apart, under their own fold.
+export function orderSpaces<T extends Pick<SpaceView, "state" | "createdAt">>(
+    list: T[],
+): { open: T[]; closed: T[] } {
+    const sorted = byCreation(list);
+    return {
+        open: [
+            ...sorted.filter((s) => s.state === "active"),
+            ...sorted.filter((s) => s.state === "paused"),
+        ],
+        closed: sorted.filter((s) => s.state === "closed"),
+    };
+}
+
+// The line under a workspace in the sidebar (Cezar's managerRowPreview): that it rests, what
+// waits for the person, that its agent works, else the start of the latest it wrote. A catalog
+// key under web.spaces.row, or the text itself.
+export type SpacePreview =
+    | { key: "closed" | "paused" | "working" | "empty" | "notice" }
+    | { key: "questions" | "cards"; count: number }
+    | { text: string };
+
+export function spacePreview(
+    space: Pick<
+        SpaceView,
+        "state" | "openQuestions" | "pendingCards" | "turn" | "queued" | "latest"
+    >,
+): SpacePreview {
+    if (space.state === "closed") return { key: "closed" };
+    if (space.state === "paused") return { key: "paused" };
+    if (space.openQuestions > 0) return { key: "questions", count: space.openQuestions };
+    if (space.pendingCards > 0) return { key: "cards", count: space.pendingCards };
+    if (space.turn) return { key: "working" };
+    const latest = space.latest;
+    if (!latest) return { key: "empty" };
+    if (latest.role !== "manager") return { key: "notice" };
+    const text = plainLine(latest.text ?? "");
+    return text ? { text } : { key: "notice" };
+}
+
+// The first line of Markdown with its marks left out.
+export function plainLine(markdown: string): string {
+    const line =
+        markdown
+            .replace(/```[\s\S]*?(```|$)/g, " ")
+            .split("\n")
+            .map((l) => l.trim())
+            .find(Boolean) ?? "";
+    return line
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/^(#+|>|[-*+]|\d+\.)\s+/, "")
+        .replace(/[*_`~]+/g, "")
+        .trim();
+}
+
+// What the workspaces had when the panel last looked: what waited and their own chat's latest.
+export type SpaceSnapshot = Map<string, { waiting: number; seq: number }>;
+
+export type SpaceAlert =
+    | { space: string; name: string; kind: "decisions"; count: number }
+    | { space: string; name: string; kind: "message"; text: string };
+
+// What to tell the person of, by each workspace's setting (notify): more cards and questions
+// for "decisions" and "everything", a new message of the manager also for "everything". The
+// first look only takes the snapshot, and a workspace new since tells of nothing yet.
+export function spaceAlerts(
+    previous: SpaceSnapshot | null,
+    list: Pick<SpaceView, "id" | "name" | "notify" | "pendingCards" | "openQuestions" | "latest">[],
+): { alerts: SpaceAlert[]; snapshot: SpaceSnapshot } {
+    const snapshot: SpaceSnapshot = new Map(
+        list.map((s) => [s.id, { waiting: waitingOf(s), seq: s.latest?.seq ?? 0 }]),
+    );
+    const alerts: SpaceAlert[] = [];
+    for (const space of previous ? list : []) {
+        const before = previous?.get(space.id);
+        const now = snapshot.get(space.id);
+        if (!before || !now || space.notify === "off") continue;
+        if (now.waiting > before.waiting)
+            alerts.push({
+                space: space.id,
+                name: space.name,
+                kind: "decisions",
+                count: now.waiting,
+            });
+        else if (
+            space.notify === "everything" &&
+            now.seq > before.seq &&
+            space.latest?.role === "manager"
+        ) {
+            const text = plainLine(space.latest.text ?? "");
+            if (text) alerts.push({ space: space.id, name: space.name, kind: "message", text });
+        }
+    }
+    return { alerts, snapshot };
+}
+
 // `waiting` first: a workspace at work that waits for an answer still needs the person.
 export type SpaceState = "waiting" | "working" | "quiet";
 
