@@ -895,6 +895,16 @@ environment. The agent of an account's
 step gets that account's `HOME` and none of the installation's agent login variables (see
 [Accounts and tokens](#accounts-and-tokens)).
 
+**A local model (LM Studio and other OpenAI-compatible servers).** OpenCode reaches a server in
+your network through a provider in its own `~/.config/opencode/opencode.json` (for an account's
+agent, in `$OLIMP_HOME/users/<id>/home/.config/opencode/`), e.g. `@ai-sdk/openai-compatible` with
+`options.baseURL` of `http://<host>:1234/v1` and the model under `models`. OLIMP lists its models
+from `opencode models`, so it shows up as `provider/model` in the model picker. OLIMP counts
+OpenCode as logged in only when `opencode auth list` shows a credential or an environment
+variable, and a server without a key shows none: set a placeholder such as `OPENAI_API_KEY=lm-studio`.
+The installation's agents get it from OLIMP's environment, but an account's agent runs on the
+account's `HOME` and gets no login variables, so list it in `OLIMP_AGENT_ENV=OPENAI_API_KEY` too.
+
 **Commands.** A repository may list shell commands agents run to check their work:
 
 ```sh
