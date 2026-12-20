@@ -2742,7 +2742,7 @@ test("a workspace's shared memory is the person's and the agent's, and every cha
 
 test("a paused workspace starts nothing and takes no messages until it is resumed", async () => {
     const s = await setup();
-    s.plan([{ answer: "Back at it" }]);
+    s.plan([{ answer: "On it" }, { answer: "Back at it" }]);
     const { space, goal } = await s.create();
     const state = (value: string) => s.api("PATCH", `/api/spaces/${space.id}`, { state: value });
     const paused = await state("paused");
@@ -2756,9 +2756,17 @@ test("a paused workspace starts nothing and takes no messages until it is resume
     wakeSpace(s.store, s.cfg, space.id, true);
     await idle(space.id);
     assert.equal(s.calls().length, 0);
-    // "Say something" with no workspace picked does not land in a paused one, nor doubles it.
+    // "Say something" with no workspace picked does not double a paused one: as in Cezar, it
+    // holds the message, unrouted and without a turn, until it is resumed.
     const toPaused = await s.api("POST", "/api/spaces/say", { text: "Fix it", repo: "demo" });
-    assert.deepEqual([toPaused.status, toPaused.body.code], [409, "space.notActive"]);
+    const held = toPaused.body.message as { held?: boolean; status: string; routes?: unknown };
+    assert.deepEqual(
+        [toPaused.status, toPaused.body.created, held.held, held.status, held.routes],
+        [200, false, true, "queued", undefined],
+    );
+    assert.equal((await s.store.spaces()).length, 1);
+    await idle(space.id);
+    assert.equal(s.calls().length, 0);
     // An automation serving one of its goals waits too, and runs again once it is resumed.
     const automation = await nightly(s.store);
     await turnOn(s.store, automation.id);
@@ -2774,6 +2782,11 @@ test("a paused workspace starts nothing and takes no messages until it is resume
         ["paused", "active"],
     );
     assert.equal((await runDue(s.store, night)).length, 1);
+    // The held message is the agent's now, in the workspace's own chat.
+    await idle(space.id);
+    assert.equal(s.calls().length, 1);
+    assert.match(prompt(s.calls()[0] as string[]), /Fix it/);
+    assert.equal((await chat(s.store, space.id, null)).at(-1)?.text, "On it");
     assert.equal((await send(s, goal.id, "Go on")).status, 201);
     await idle(space.id);
     assert.equal((await chat(s.store, space.id, goal.id)).at(-1)?.text, "Back at it");
@@ -3108,6 +3121,67 @@ test("a merge follows the stricter of the chat's goal and the goal it names", as
     assert.deepEqual(s.merges(), []);
 });
 
+test("a follow-up asks first where the goal it names or its task's goal asks, whatever its chat", async () => {
+    const s = await setup();
+    s.pull(7, { headRefOid: SHA("a") });
+    const { space, goal } = await s.create();
+    // The workspace does routine work alone; the goal asks first and would merge on its own.
+    await s.api("PATCH", `/api/goals/${goal.id}`, { autonomy: "ask", merges: "auto" });
+    const failed = await s.store.createTask({ repo: "demo", title: "Build", body: "" });
+    await s.store.trackSpaceTask(space.id, failed.id, true, null);
+    const filed = await s.store.createTask({ repo: "demo", title: "Fix it", body: "" });
+    await s.store.update(filed.id, { status: "running" });
+    await s.store.trackSpaceTask(space.id, filed.id, true, goal.id);
+    s.plan([
+        {
+            answer: "The build failed.",
+            calls: [
+                {
+                    method: "POST",
+                    path: "/api/tasks",
+                    body: { repo: "demo", title: "Retry", goal: goal.id },
+                },
+                { method: "POST", path: `/api/tasks/${filed.id}/continue`, body: { body: "Go" } },
+                { method: "POST", path: `/api/manager/tasks/${filed.id}/cancel` },
+                {
+                    method: "POST",
+                    path: "/api/manager/proposals",
+                    body: {
+                        kind: "merge",
+                        repo: "demo",
+                        number: 7,
+                        sha: SHA("a"),
+                        reason: "Green",
+                        goal: goal.id,
+                    },
+                },
+                { method: "POST", path: "/api/manager/goals", body: { title: "Next" } },
+            ],
+        },
+    ]);
+    await s.store.update(failed.id, { status: "failed" });
+    await followTask(s.store, s.cfg, failed.id);
+    await idle(space.id);
+    // The follow-up ran in the workspace's own chat, which does routine work alone.
+    assert.equal((await chat(s.store, space.id, null)).at(-1)?.text, "The build failed.");
+    const [results] = s.results();
+    assert.deepEqual(
+        results?.map((r) => [r.status, r.body.code ?? null]),
+        [
+            [403, "manager.autonomyAsk"],
+            [403, "manager.autonomyAsk"],
+            [403, "manager.autonomyAsk"],
+            [201, null],
+            [201, null],
+        ],
+    );
+    // The merge card waits for the person even though the goal merges on its own.
+    assert.equal((results?.[3]?.body.card as SpaceCard | undefined)?.status, "pending");
+    assert.deepEqual(s.merges(), []);
+    assert.equal((await s.store.task(filed.id))?.status, "running");
+    assert.equal((await s.store.spaceTasks(space.id)).length, 2);
+});
+
 test("a project taken out of a workspace ends its watches and is no longer told of", async () => {
     const s = await setup();
     s.pull(7, { headRefOid: SHA("a"), statusCheckRollup: [{ conclusion: "FAILURE" }] });
@@ -3415,7 +3489,29 @@ test("the agent cancels only the tasks it started, unless the person lets it can
     assert.equal((await s.store.task(theirs.id))?.status, "cancelled");
 });
 
-test("migration 40 folds goal instructions into the purpose and drops the closed states", async () => {
+test("Say something passes by a workspace closed before migration 41 and makes a new one", async () => {
+    const s = await setup();
+    s.plan([{ answer: "Hello" }]);
+    const { space } = await s.create({ projects: [{ repo: "demo", access: "write" }] });
+    const db = new DatabaseSync(join(s.home, "olimp.db"));
+    db.prepare("UPDATE spaces SET state = 'paused', closed_at = '2026-11-01' WHERE id = ?").run(
+        space.id,
+    );
+    db.close();
+    const said = await s.api("POST", "/api/spaces/say", { text: "Fix it", repo: "demo" });
+    const made = said.body.space as Space;
+    assert.deepEqual([said.status, said.body.created], [201, true]);
+    assert.notEqual(made.id, space.id);
+    assert.deepEqual([made.state, made.closedAt], ["active", null]);
+    await idle(made.id);
+    assert.equal(s.calls().length, 1);
+    assert.deepEqual(await chat(s.store, space.id, null), []);
+    // Resumed, it is an ordinary workspace again.
+    await s.api("PATCH", `/api/spaces/${space.id}`, { state: "active" });
+    assert.equal((await s.store.space(space.id))?.closedAt, null);
+});
+
+test("migrations 40 and 41 fold goal instructions into the purpose and drop the closed states", async () => {
     const home = mkdtempSync(join(root, "m40-"));
     const store = await Store.open(home);
     const space = await store.createSpace(
@@ -3458,13 +3554,14 @@ test("migration 40 folds goal instructions into the purpose and drops the closed
         "ALTER TABLE space_cards DROP COLUMN mode",
         "ALTER TABLE space_cards DROP COLUMN to_space",
         "ALTER TABLE space_tasks DROP COLUMN told",
-        "DELETE FROM schema_migrations WHERE version = 40",
+        "ALTER TABLE spaces DROP COLUMN closed_at",
+        "DELETE FROM schema_migrations WHERE version IN (40, 41)",
     ])
         db.exec(sql);
     db.prepare(
         "UPDATE goals SET instructions = 'Be brief', state = 'closed', session_id = 's'",
     ).run();
-    db.prepare("UPDATE spaces SET state = 'closed'").run();
+    db.prepare("UPDATE spaces SET state = 'closed', state_changed_at = '2026-11-01'").run();
     db.prepare(
         "INSERT INTO space_tasks (space, task, goal, started, created_at) VALUES (?, ?, NULL, 1, 'then')",
     ).run(space.id, task.id);
@@ -3475,10 +3572,16 @@ test("migration 40 folds goal instructions into the purpose and drops the closed
         [migrated?.purpose, migrated?.kind, migrated?.state, migrated?.sessionId],
         ["Ship\n\nBe brief", "ongoing", "done", null],
     );
+    // A closed workspace is paused (migration 41), marked since when it was closed.
+    const paused = await again.space(space.id);
     assert.deepEqual(
-        [(await again.space(space.id))?.state, (await again.space(space.id))?.followUp],
-        ["paused", true],
+        [paused?.state, paused?.followUp, paused?.closedAt],
+        ["paused", true, "2026-11-01"],
     );
+    // Resumed, it is an ordinary workspace again; paused again, it stays one.
+    await again.setSpaceState(space.id, "active", null);
+    await again.setSpaceState(space.id, "paused", null);
+    assert.equal((await again.space(space.id))?.closedAt, null);
     // A task that settled before is not told of again.
     assert.equal((await again.spaceTasks(space.id))[0]?.told, "done");
     await again.close();

@@ -115,15 +115,23 @@ export async function spaceAgentRoute(
             throw new HttpError(403, "manager.projectForbidden", { repo });
     };
     // A follow-up turn runs without the person: where they asked to be asked first, it starts
-    // and continues nothing, as a look in an `ask` workspace did before.
-    const asks =
+    // and continues nothing, as a look in an `ask` workspace did before. The stricter of the
+    // chat's goal and the goal a write names (or the one its task is filed under): naming a goal
+    // that asks first does not get around it, as the merge check does.
+    const chatGoal = chat ? ((await store.goal(chat)) ?? null) : null;
+    const asks = (named?: Goal | null) =>
         kind === "followup" &&
-        effective(space, chat ? ((await store.goal(chat)) ?? null) : null).autonomy === "ask";
-    const unasked = () => {
-        if (asks) throw new HttpError(403, "manager.autonomyAsk");
+        [chatGoal, ...(named ? [named] : [])].some((g) => effective(space, g).autonomy === "ask");
+    const unasked = (named?: Goal | null) => {
+        if (asks(named)) throw new HttpError(403, "manager.autonomyAsk");
     };
-    const counted = () => {
-        unasked();
+    // The goal a task the workspace follows is filed under, if any.
+    const filedGoal = async (task: string): Promise<Goal | null> => {
+        const filed = (await store.spaceTasks(space.id)).find((t) => t.task === task);
+        return filed?.goal ? ((await store.goal(filed.goal)) ?? null) : null;
+    };
+    const counted = (named?: Goal | null) => {
+        unasked(named);
         if (!countTurnTask(space.id))
             throw new HttpError(429, "manager.turnTasksLimit", { max: MANAGER_TURN_TASKS_MAX });
     };
@@ -216,7 +224,7 @@ export async function spaceAgentRoute(
     if (task && method === "POST" && task[2] === "continue") {
         await taskIn(task[1] as string, true);
         const body = await readJson(req);
-        counted();
+        counted(await filedGoal(task[1] as string));
         const answer = await tasksRoute(
             store,
             cfg,
@@ -239,7 +247,7 @@ export async function spaceAgentRoute(
         may(body.repo, true);
         // Checked before the task starts, so a task is never started for a goal that refuses it.
         const goal = await goalOf(body.goal);
-        counted();
+        counted(goal);
         // A plain task: no variants, subtasks or the project's own checkout.
         const allowed = ["repo", "title", "body", "agent", "model", "effort", "skill"];
         const plain = {
@@ -522,8 +530,8 @@ export async function spaceAgentRoute(
     const cancelled = /^\/api\/manager\/tasks\/([0-9a-f]{12})\/cancel$/.exec(path);
     if (cancelled && method === "POST") {
         // Only a task it started, unless the person let it cancel any task in its write projects.
-        unasked();
         const found = await taskIn(cancelled[1] as string, true);
+        unasked(await filedGoal(found.id));
         const filed = (await store.spaceTasks(space.id)).find((t) => t.task === found.id);
         if (!filed?.started && !space.cancelAny)
             throw new HttpError(403, "manager.cancelOwnOnly", { task: found.id });
@@ -541,8 +549,9 @@ export async function spaceAgentRoute(
     }
     if (path === "/api/manager/proposals" && method === "POST") {
         const body = await readJson(req);
-        const own = chat ? ((await store.goal(chat)) ?? null) : null;
-        return proposal(store, cfg, space, await goalOf(body.goal), own, body, may, owner);
+        const goal = await goalOf(body.goal);
+        // Where the person asked to be asked first, a follow-up's card waits for them.
+        return proposal(store, cfg, space, goal, chatGoal, body, may, owner, asks(goal));
     }
     if (path === "/api/manager/questions" && method === "POST") {
         const body = await readJson(req);
@@ -646,6 +655,8 @@ async function proposal(
     body: Record<string, unknown>,
     may: (repo: string) => void,
     owner: User | null,
+    // A follow-up where the person asked to be asked first: nothing is approved without them.
+    asks = false,
 ): Promise<Answer> {
     const reason = text(body.reason, "reason", MANAGER_REASON_MAX);
     const chat = goal?.id ?? null;
@@ -707,7 +718,12 @@ async function proposal(
         // the head just checked, in a project it may write to; a read-only project's card and
         // one another proposal left undecided wait for the person.
         const proposed = answer[1] as { card: SpaceCard; existing: boolean };
-        if (merges === "auto" && !proposed.existing && accessOf(space, repo.id) === "write")
+        if (
+            merges === "auto" &&
+            !asks &&
+            !proposed.existing &&
+            accessOf(space, repo.id) === "write"
+        )
             return [
                 201,
                 {

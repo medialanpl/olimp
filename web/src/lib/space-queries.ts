@@ -166,7 +166,12 @@ export function useDeleteSpace() {
 }
 
 // What a person's message in the workspace's own chat became.
-export type Said = SpaceMessage & { status: SpaceMessage["status"]; routes?: RouteView[] };
+// `held`: a paused workspace keeps it for its agent until it is resumed.
+export type Said = SpaceMessage & {
+    status: SpaceMessage["status"];
+    routes?: RouteView[];
+    held?: boolean;
+};
 
 // What a person does in a chat (the workspace's own with `goal` null): write, stop the turn,
 // ask for a look. The event stream brings the result in; the chat is read again at once too.

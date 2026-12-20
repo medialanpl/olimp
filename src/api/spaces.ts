@@ -662,13 +662,25 @@ export async function postMessage(
     body: Record<string, unknown>,
     actor: User | null,
     locale: Locale = "en",
+    // A paused workspace holds the message for its agent, unrouted, until it is resumed (as
+    // Cezar's "Say something" does); only OLIMP's own "Say something" asks for it.
+    hold = false,
 ) {
-    mustBeActive(space);
+    if (!(hold && space.state === "paused")) mustBeActive(space);
     if (goal && goal.state !== "open")
         throw new HttpError(409, "goal.notOpen", { goal: goal.id, state: goal.state });
     const said = text(body.text, "text", MANAGER_MESSAGE_MAX);
     if (body.route !== undefined && typeof body.route !== "boolean")
         throw new HttpError(400, "space.invalidRoute");
+    if (space.state !== "active") {
+        const held = await store.addSpaceMessage(space.id, goal?.id ?? null, {
+            role: "person",
+            text: said,
+            author: ownerKey(actor),
+            queued: true,
+        });
+        return { ...held, held: true };
+    }
     // One made before accounts rests once they exist: nothing starts work for it.
     const routing = !goal && body.route !== false && (!!space.author || !(await store.hasUsers()));
     const message = await store.addSpaceMessage(space.id, goal?.id ?? null, {
@@ -926,7 +938,9 @@ async function spaceRoute(
 }
 
 // "Say something" with no workspace yet: the caller's workspace for the project (the one with
-// the fewest projects, then the newest), or a new one named after it, takes the message.
+// the fewest projects, then the newest), or a new one named after it, takes the message. As in
+// Cezar, an active one comes first; a paused one holds the message until it is resumed; one
+// closed before workspaces stopped closing is passed by.
 async function sayNew(
     store: Store,
     cfg: Config,
@@ -940,15 +954,12 @@ async function sayNew(
     if (access !== "write" && access !== "read") throw new HttpError(400, "space.invalidAccess");
     const home = actor ? userHome(cfg, actor.id) : cfg.installationHome;
     const own = (await store.spaces())
-        .filter((s) => s.author === ownerKey(actor) && accessOf(s, repo))
+        .filter((s) => s.author === ownerKey(actor) && accessOf(s, repo) && !s.closedAt)
         .sort(
             (a, b) =>
                 a.projects.length - b.projects.length || b.updatedAt.localeCompare(a.updatedAt),
         );
-    const found = own.find((s) => s.state === "active");
-    // A paused workspace of the project is resumed, not doubled.
-    const paused = own.find((s) => s.state === "paused");
-    if (!found && paused) mustBeActive(paused);
+    const found = own.find((s) => s.state === "active") ?? own.find((s) => s.state === "paused");
     const space =
         found ??
         (await store.createSpace(
@@ -966,6 +977,7 @@ async function sayNew(
         { text: said },
         actor,
         localeFrom(req.headers["accept-language"]),
+        true,
     );
     return [
         found ? 200 : 201,

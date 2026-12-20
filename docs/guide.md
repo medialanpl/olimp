@@ -1203,7 +1203,9 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
     shown.
   - `autonomy`: `ask` (it looks and proposes a plan, and asks you before it starts or continues a
     task; a follow-up turn, which runs without you, starts, cancels and creates nothing:
-    `403 manager.autonomyAsk`),
+    `403 manager.autonomyAsk`, and its merge card waits for you even where merges are `auto`;
+    it takes the stricter of the chat's goal and the goal the agent names or the task is filed
+    under, so naming a goal does not get around it),
     `routine` (the default: it starts and follows up on routine work, and asks before
     significant changes or work outside the goal) or `all` (it works through the goal on its own,
     and moves tasks between goals at once, then says so). Finishing a goal is always a card.
@@ -1234,9 +1236,11 @@ curl 'localhost:4850/api/goals/<goal>/messages'           # → {messages, cards
     workspace takes no turn, no follow-up and no watch, its chats take no message or answer
     (`409 space.notActive`), the automations serving its goals do not run on their schedule, and
     a turn that outlived the change may only read (`409 manager.spaceResting`); cards can still be
-    decided. Say something for a project whose workspace is paused is refused the same way instead
-    of making a second one. Each change leaves a `spaceState` notice in its own chat, and `active`
-    again wakes it for what waits. Migration 40 paused the workspaces that were closed.
+    decided. Say something for a project whose workspace is paused (`POST /api/spaces/say`) is
+    held there for its agent until it is resumed, instead of making a second one. Each change
+    leaves a `spaceState` notice in its own chat, and `active` again wakes it for what waits.
+    Migration 41 paused the workspaces that were closed and marked them with `closedAt`, which
+    resuming clears; Say something passes such a workspace by.
   - Shared memory: `GET /api/spaces/:id/memory` lists the facts every goal of the workspace keeps
     in mind, `PUT …/memory/:key` with `text` keeps one (`409 space.memoryFull` past the limit),
     `DELETE …/memory/:key` forgets it (`404 space.memoryNotFound`). The agent keeps them with
@@ -1419,11 +1423,14 @@ did with the rest.
   yet is dropped from that chat's queue. A request that started no task, or whose task the workspace no longer follows, does not
   move (`409 space.routeNotMovable`).
 - `POST /api/spaces/say` with `text` and `repo` is Say something with no workspace open: your
-  workspace for that project (the one with the fewest projects, then the newest) takes the
-  message, or a new one named after the project is made with `write` access (`access: "read"` for
-  a workspace that only looks, `400 space.invalidAccess` for anything else), and the message is
-  routed there. It answers with the `space`,
-  `created`, and the `message` with its routes.
+  workspace for that project (an active one first, then a paused one; among them the one with the
+  fewest projects, then the newest) takes the message, or a new one named after the project is
+  made with `write` access (`access: "read"` for a workspace that only looks,
+  `400 space.invalidAccess` for anything else), and the message is routed there. A paused
+  workspace holds it unrouted for its agent until you resume it (`held: true` on the message), as
+  Cezar does; a workspace that was closed before workspaces stopped closing (its `closedAt` is
+  set until you resume it) is passed by. It answers with the `space`, `created`, and the
+  `message` with its routes.
 
 ```sh
 curl -X POST localhost:4850/api/spaces/say -H 'content-type: application/json' \

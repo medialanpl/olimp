@@ -326,11 +326,13 @@ export function registerSpaceTools(server: McpServer, call: Call): void {
         {
             description:
                 "Say something with no workspace picked: the calling account's workspace for " +
-                "the project (the one with the fewest projects, then the newest) takes the " +
-                "message, or a new workspace named after the project is made for it (access " +
-                "write by default), and the message is routed there as in " +
-                "olimp_send_space_message. Replies with the workspace, created and the message " +
-                "with its routes.",
+                "the project (an active one first, then a paused one; among them the one with " +
+                "the fewest projects, then the newest) takes the message, or a new workspace " +
+                "named after the project is made for it (access write by default), and the " +
+                "message is routed there as in olimp_send_space_message. A paused workspace " +
+                "holds it unrouted until it is resumed (held: true); one closed before " +
+                "workspaces stopped closing (closedAt set) is passed by. Replies with the " +
+                "workspace, created and the message with its routes.",
             inputSchema: {
                 text: z.string().min(1).max(MANAGER_MESSAGE_MAX),
                 repo,

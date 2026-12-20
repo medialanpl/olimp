@@ -281,7 +281,8 @@ The task `error` and `log` fields are raw output too.
     `access` `write` or `read`), `agent`, `model`, `effort`, `author` (the owner), `session_id`
     (the session of its own chat and checks), `seen_keys` (JSON list of the Now keys its last
     check saw), `failures` (failed checks in a row), `checked_at`, `follow_up` and `cancel_any`
-    (migration 40), `turn_kind` (`chat`, `check` or `followup`), `turn_goal` (the goal whose chat
+    (migration 40), `closed_at` (migration 41: since when a workspace was closed before
+    workspaces stopped closing; resuming it clears it), `turn_kind` (`chat`, `check` or `followup`), `turn_goal` (the goal whose chat
     the turn answers, null for
     the workspace's own), `turn_started_at` and `turn_messages` (JSON list of the messages the
     turn took; the four only while a turn runs), `created_at`, `updated_at`. No token: each turn
@@ -292,7 +293,7 @@ The task `error` and `log` fields are raw output too.
     migration 40), `state` (`open`, `paused`, `done`), `session_id` (its chat's session),
     `state_changed_at`, `created_at`, `updated_at`. `instructions` and `character` stay, unused:
     migration 40 put a goal's instructions at the end of its purpose and made a `closed` goal
-    `done` (and a `closed` workspace `paused`, with their cards and notices).
+    `done`, with its cards and notices (migration 41 made a `closed` workspace `paused`).
   - `goal_memory`: primary key `goal` and `key`, `text`, `author` (the person, null for the agent),
     `by_agent`, `updated_at`; at most 40 entries a goal (`GOAL_MEMORY_MAX`), checked in the
     transaction that writes one.
@@ -1260,7 +1261,9 @@ loop; otherwise the same text is an `event`, which the next turn there reads. A 
 is not settled resets `told` (`untellTask`), so a continued task is told of when it ends again,
 in the same state too. A follow-up turn that fails or is stopped puts its follow-ups back as
 `event`s, so it is not run again at once. With `autonomy` `ask` a follow-up turn, which runs
-without the person, starts and continues no task (`manager.autonomyAsk`), and a goal the agent
+without the person, starts, continues and cancels no task and makes no goal
+(`manager.autonomyAsk`), and approves no merge card of its own; the stricter of the chat's goal
+and the goal a write names (or the one its task is filed under) counts. A goal the agent
 makes outside a chat turn takes no request of the person's; the agent never sets a goal's own
 autonomy, merges or notifications. A pull request watch (`space_watches`, put by `PUT /api/manager/watches`) is read on the
 clock at most once a minute (`checkWatches`, `gh pr view` through `readWatched`); each condition
@@ -1464,8 +1467,10 @@ request and the word that the task already does it, never a `person` message tha
 the agent to start it again), and `unqueueSpaceEvents` drops the events about the task from the
 queue of the chat it left (one a running turn took does not return if that turn fails). `route: false` skips all of it. A workspace made before accounts routes nothing once
 they exist. `POST /api/spaces/say` is the same with no workspace open: the caller's workspace for
-the project with the fewest projects (then the newest) takes it, else a new one named after the
-project with `write` access.
+the project with the fewest projects (then the newest), an active one before a paused one, takes
+it, else a new one named after the project with `write` access. As in Cezar, a paused one holds
+the message unrouted and queued for its agent (`postMessage` with `hold`, `held: true`) until it
+is resumed, and one with `closed_at` is passed by.
 
 Cezar's rules were followed where they fit: the clear match, the split, one goal per message, the
 ask only for a bigger request sharing a title word, and a typed message never waiting as a

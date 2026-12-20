@@ -3177,6 +3177,7 @@
                 "hint": "Kilka próśb w jednej wiadomości trafia każda w swoje miejsce. Zadanie, które OLIMP uruchomi, możesz przenieść do innego celu.",
                 "created": "OLIMP założył dla niej przestrzeń {name}.",
                 "left": "Na resztę odpowie manager przestrzeni {name} w czacie przestrzeni.",
+                "held": "Przestrzeń {name} jest wstrzymana: jej manager przeczyta to po wznowieniu.",
                 "again": "Powiedz coś jeszcze",
                 "open": "Otwórz {name}"
             },

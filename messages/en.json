@@ -3177,6 +3177,7 @@
                 "hint": "Several requests in one message each go their own way. A task OLIMP starts can be moved to another goal.",
                 "created": "OLIMP made the workspace {name} for it.",
                 "left": "The manager of {name} answers the rest in the workspace chat.",
+                "held": "{name} is paused: its manager reads this once you resume it.",
                 "again": "Say something else",
                 "open": "Open {name}"
             },
