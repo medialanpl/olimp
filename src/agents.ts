@@ -31,6 +31,9 @@ export interface AgentSpec {
     // The binary looked up on PATH; OLIMP_<AGENT> overrides it.
     bin: string;
     install: string;
+    // The npm package of an agent installed with `npm i -g`, which OLIMP can update; the only
+    // package name its update command ever takes.
+    npm?: string;
     // The agent's configuration folder under HOME, and the variable that moves it (a second
     // login); null when the CLI keeps its login elsewhere, so it has one login per HOME.
     configDir: string;
@@ -56,6 +59,7 @@ export const AGENT_SPECS: Record<AgentName, AgentSpec> = {
         label: "Claude Code",
         bin: "claude",
         install: "npm i -g @anthropic-ai/claude-code",
+        npm: "@anthropic-ai/claude-code",
         configDir: ".claude",
         configEnv: "CLAUDE_CONFIG_DIR",
         login: { file: ".credentials.json" },
@@ -70,6 +74,7 @@ export const AGENT_SPECS: Record<AgentName, AgentSpec> = {
         label: "Codex",
         bin: "codex",
         install: "npm i -g @openai/codex",
+        npm: "@openai/codex",
         configDir: ".codex",
         configEnv: "CODEX_HOME",
         login: { file: "auth.json" },
@@ -92,6 +97,7 @@ export const AGENT_SPECS: Record<AgentName, AgentSpec> = {
         label: "OpenCode",
         bin: "opencode",
         install: "npm i -g opencode-ai",
+        npm: "opencode-ai",
         configDir: ".local/share/opencode",
         configEnv: null,
         login: {
@@ -120,6 +126,7 @@ export const AGENT_SPECS: Record<AgentName, AgentSpec> = {
         label: "pi",
         bin: "pi",
         install: "npm i -g @mariozechner/pi-coding-agent",
+        npm: "@mariozechner/pi-coding-agent",
         configDir: ".pi",
         configEnv: null,
         login: { probe: ["--list-models"], ok: /^provider\s+model\b/m },
@@ -131,6 +138,7 @@ export const AGENT_SPECS: Record<AgentName, AgentSpec> = {
         label: "GitHub Copilot CLI",
         bin: "copilot",
         install: "npm i -g @github/copilot",
+        npm: "@github/copilot",
         configDir: ".copilot",
         configEnv: null,
         login: null,

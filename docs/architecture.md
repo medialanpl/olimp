@@ -1986,6 +1986,25 @@ olimp-run@<version>` with the same arguments. The service installs only from a c
 lasting npm install, never from npx's cache; from the package its unit starts `src/main.js` without
 `pnpm install` and `pnpm build`.
 
+**The agents' CLIs.** OLIMP lists the models each CLI lists (`src/models.ts`), so a new model needs
+a newer CLI. `src/agent-update.ts` covers the agents whose `AGENT_SPECS` entry names an `npm`
+package. The same timer as OLIMP's own check (`startUpdateCheck`) asks the registry for each
+package's `latest` (`registryLatest` in `src/npm.ts`, shared with `checkNpm`) and keeps the answer
+in memory; `GET /api/agents` reads only that, so the list never waits for the network, and a failed
+check leaves `latest` and `newer` null (unknown), never false. `updatable` says whether the resolved
+binary's real path lies inside `<npm root -g>/<package>` of the npm on `PATH` (cached ten minutes).
+`POST /api/agents/:agent/update` (admin only, MCP `olimp_update_agent`) pauses the worker like
+`update()`, refuses while jobs run or another agent update runs, checks the binary again, reads the
+installed version from the package's `package.json` and asks the registry anew; the version must
+match `SEMVER` (no spaces, no leading `-`) and the package comes only from `AGENT_SPECS`, both passed
+to `npm install --global <package>@<version>` as one argument without a shell. Then `--version`
+must answer that version; otherwise `<package>@<previous>` is installed again and the call fails.
+`finally` resumes the worker on every path. OLIMP is not restarted: each step starts the CLI anew.
+The model cache in `src/models.ts` keeps an answer per agent, binary name and HOME with the
+binary's stamp (`binStamp`: real path, inode, ctime, mtime and size of the file the name runs,
+found on `PATH` in the process; mise's shims go through `resolveBin`); a different stamp asks the
+CLI again. The inode and ctime matter because npm extracts every package with the same fixed mtime.
+
 **The npm package.** `pnpm run package` (`scripts/package.ts`) writes `olimp-run` to
 `.package/olimp-run`, laid out as the repository: `tsc -p tsconfig.build.json` compiles `src/` to
 JavaScript beside `messages/` (Node strips no types under `node_modules`, and `.ts` imports become

@@ -2,10 +2,12 @@ import { spawn } from "node:child_process";
 import { openSync, readFileSync, realpathSync } from "node:fs";
 import os from "node:os";
 import { dirname, join, sep } from "node:path";
+import { agentUpdateInfo, checkAgentVersions } from "./agent-update.ts";
 import { AGENT_SPECS, AGENTS, type AgentName } from "./agents.ts";
 import { type Config, resolveBin } from "./config.ts";
 import { runningJobs } from "./jobs.ts";
 import { loopDelay, memAvailable } from "./liveness.ts";
+import { newerVersion, registryLatest } from "./npm.ts";
 import { LONG_MS, must, run } from "./proc.ts";
 import { pauseWorker } from "./runner.ts";
 import { agentLogins } from "./users.ts";
@@ -13,8 +15,6 @@ import { agentLogins } from "./users.ts";
 // The checkout or the npm package OLIMP runs from.
 export const ROOT = join(import.meta.dirname, "..");
 export const PACKAGE = "olimp-run";
-// shortcut: npm's public registry only, make it configurable when someone installs from a mirror.
-const REGISTRY = "https://registry.npmjs.org";
 const GITHUB_REPO = "medialanpl/olimp";
 
 const cpuTimes = () =>
@@ -79,13 +79,17 @@ async function agentInfo(cfg: Config, agent: AgentName, owner: string | null) {
     const foreign =
         agent === "copilot" &&
         (version?.code !== 0 || !/\d+\.\d+\.\d+/.test(`${version?.stdout}${version?.stderr}`));
+    // 127 is "command not found": a launcher left on PATH (e.g. an editor's shim) with no CLI.
+    const missing = version?.code === 127 || foreign;
+    const installed = version?.code === 0 ? version.stdout.trim().split("\n")[0] || null : null;
     return {
         agent,
         label,
-        // 127 is "command not found": a launcher left on PATH (e.g. an editor's shim) with no CLI.
-        bin: version?.code === 127 || foreign ? null : bin,
-        version: version?.code === 0 ? version.stdout.trim().split("\n")[0] || null : null,
+        bin: missing ? null : bin,
+        version: installed,
         install,
+        // For an agent installed from npm: npm's newest version and whether the panel can update it.
+        update: await agentUpdateInfo(agent, missing ? null : bin, installed),
         // The variable a second login sets; null when the agent has one login per HOME.
         configEnv,
         loginArgs,
@@ -128,13 +132,7 @@ export function installKind(
     return globalModules !== null && dirname(root) === globalModules ? "global" : "package";
 }
 
-// Whether npm's version is newer than the running one; a pre-release counts as its release.
-export function newerVersion(latest: string, current: string): boolean {
-    const parts = (v: string) => (v.split("-")[0] ?? "").split(".").map((n) => Number(n) || 0);
-    const [a, b] = [parts(latest), parts(current)];
-    for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
-    return false;
-}
+export { newerVersion };
 
 let installed: Promise<Install> | null = null;
 
@@ -190,13 +188,9 @@ export async function version() {
 }
 
 async function checkNpm(at: string, failed: (error: string) => UpdateCheck): Promise<UpdateCheck> {
-    const res = await fetch(`${REGISTRY}/${PACKAGE}/latest`, {
-        signal: AbortSignal.timeout(15_000),
-    }).catch(() => null);
-    if (!res?.ok)
-        return failed(res ? `npm registry: HTTP ${res.status}` : "npm registry unreachable");
-    const latest = String(((await res.json()) as { version?: unknown }).version ?? "");
-    if (!latest) return failed("npm registry: no version");
+    const found = await registryLatest(PACKAGE);
+    if (found.version === null) return failed(found.error);
+    const latest = found.version;
     const behind = newerVersion(latest, currentVersion()) ? 1 : 0;
     lastCheck = { checkedAt: at, behind, ahead: 0, latest: null, version: latest, error: null };
     return lastCheck;
@@ -247,6 +241,7 @@ export function startUpdateCheck(): () => void {
     const check = () => {
         void checkUpdate();
         void checkStars();
+        void checkAgentVersions();
     };
     const first = setTimeout(check, 10_000);
     const timer = setInterval(check, CHECK_EVERY_MS);

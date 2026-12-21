@@ -319,6 +319,14 @@
         "upToDate": "OLIMP jest aktualny.",
         "notGit": "OLIMP nie wie, jak został zainstalowany: aktualizuje się sam z kopii git z gałęzią na origin albo z npm."
     },
+    "agentUpdate": {
+        "notNpm": "{agent} nie jest zainstalowany tutaj globalnie przez npm, więc OLIMP go nie zaktualizuje: zaktualizuj go na maszynie OLIMP tak, jak został zainstalowany, np. {install}",
+        "notInstalled": "{agent} nie jest zainstalowany. Zainstaluj go na maszynie OLIMP: {install}",
+        "busy": "Agenci teraz pracują: zaktualizuj {agent}, gdy skończą się zadania i runy workflowów.",
+        "upToDate": "{agent} jest aktualny.",
+        "registry": "OLIMP nie dowiedział się z npm o najnowszej wersji {agent}: {error}. Spróbuj później.",
+        "failed": "Aktualizacja {agent} się nie udała: {error}"
+    },
     "mail": {
         "notConfigured": "OLIMP nie wysyła poczty: ustaw serwer poczty w Ustawieniach, w sekcji Poczta.",
         "invalidHost": "host: oczekiwano nazwy serwera, np. smtp.example.com.",
@@ -1814,6 +1822,17 @@
             "notInstalled": "Niezainstalowany",
             "agentVersion": "Wersja",
             "agentBinary": "Plik wykonywalny",
+            "agentLatest": "Najnowsza w npm",
+            "agentNewerBadge": "Jest aktualizacja",
+            "agentUpToDate": "Aktualna",
+            "agentLatestUnknown": "Nieznana",
+            "agentNewer": "Wyszedł {agent} {version}. Nowy model często pojawia się w OLIMP dopiero po aktualizacji CLI.",
+            "agentUpdate": "Aktualizuj",
+            "agentUpdating": "Aktualizuję…",
+            "agentUpdatingHint": "Żadne nowe zadanie nie ruszy, dopóki aktualizacja się nie skończy.",
+            "agentUpdateAdminOnly": "Zaktualizować może tylko admin.",
+            "agentUpdateCommand": "OLIMP nie zaktualizuje tu sam {agent}. Zaktualizuj go na maszynie OLIMP tak, jak został zainstalowany, na przykład:",
+            "agentUpdated": "{agent} zaktualizowany do {version}.",
             "loggedIn": "Zalogowany",
             "notLoggedIn": "Niezalogowany",
             "loginWithToken": "Zaloguj się na maszynie OLIMP-a z tokenem w OLIMP_TOKEN:",

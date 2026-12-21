@@ -1123,7 +1123,13 @@ sleep 5`,
             efforts: ["minimal", "medium"],
         },
     ]);
-    const cfg = { ...loadConfig({ OLIMP_HOME: root }), claude: "", codex: cli, cursor: null };
+    const cfg = {
+        ...loadConfig({ OLIMP_HOME: root }),
+        claude: "",
+        codex: cli,
+        cursor: null,
+        opencode: null,
+    };
     const models = await listModels(cfg, dir);
     assert.deepEqual([...new Set(models.map((m) => m.agent))], ["codex"]);
 });

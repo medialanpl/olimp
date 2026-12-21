@@ -457,6 +457,8 @@ export function pauseWorker(pause: boolean): void {
     paused = pause;
 }
 
+export const workerPaused = () => paused;
+
 export interface Taken {
     repo: string;
     // The thread's first task; a workflow run is a thread of its own.

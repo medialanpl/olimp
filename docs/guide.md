@@ -288,7 +288,9 @@ curl -s localhost:4850/api/tasks
 | `DELETE /api/skill-sources/:owner/:name` | unregister a skills repository and delete its clone |
 | `GET /api/skills?repo=` | skills of all sources: `id` (`owner/repo:name`), `name`, `description`, `source`; with `repo` the project's own skills first (`id` `./name`, `source` `.`) |
 | `GET /api/skill?ref=&repo=` | `{ref, content}`: a skill's `SKILL.md`; a `./name` skill needs its `repo` |
-| `GET /api/models` | the models a task can ask for, `{agent, value, label, description, efforts}`, as the installed CLIs (Claude, Codex, OpenCode, Cursor) list them for your login (cached an hour); `efforts` are the levels the model takes (empty: none), and an entry with an empty `value` is Auto, the CLI's own default, listed with the levels that takes when the CLI says |
+| `GET /api/agents` | the agents' CLIs: `bin` and `version` (null when not installed), `install`, `mcp`, your logins of each, and `update` for one installed from npm: `{package, latest, newer, checkedAt, error, updatable}`, npm's newest version from the background check (at start and every six hours; `latest` and `newer` null while unknown, never false when the check failed) and whether OLIMP can install it (`updatable`: the binary is a file of the package in the global folder of the npm on `PATH`); null for Junie and Cursor |
+| `POST /api/agents/:agent/update` | install npm's newest version of the agent's CLI (admin): `{agent, version, previous}`. Refused with `agentUpdate.notNpm` when the binary is not a global npm install (update it the way it was installed), `agentUpdate.busy` while jobs run, `agentUpdate.upToDate`, `agentUpdate.notInstalled` and `502 agentUpdate.registry` when npm's version is unknown; no job starts meanwhile. When the CLI does not answer `--version` with the new version, the previous one is installed again and the call fails with `agentUpdate.failed`. OLIMP keeps running |
+| `GET /api/models` | the models a task can ask for, `{agent, value, label, description, efforts}`, as the installed CLIs (Claude, Codex, OpenCode, Cursor) list them for your login (cached an hour, and asked again as soon as the CLI's binary changes); `efforts` are the levels the model takes (empty: none), and an entry with an empty `value` is Auto, the CLI's own default, listed with the levels that takes when the CLI says |
 | `GET /api/plan-usage` | how much of the subscription plan your login of the default agent has used (without accounts: the installation's): `{agent, plan, session, week, models}`, each window `{used, resetsAt}` with `used` in percent, `models` a model's own weekly window by `name`; null when the default agent is not `claude` or its login has no plan limits (an API key, a setup token). Read through the CLI's `get_usage` and kept a minute |
 | `GET /api/automations`, `POST /api/automations` `{name, cron, repo, title, body?, agent?, model?, effort?, skill?, integrations?, condition?, enabled?}` or `{name, cron, workflow, condition?, enabled?}` | list, create; `condition` is a shell command that decides each scheduled start (see [Automations](#automations)), set or changed by an admin only (`auth.adminOnly`) |
 | `GET /api/automations/:id` | one automation; with `nextRunAt`, when the scheduler starts it next (null while it is off), as in the list |
@@ -1509,6 +1511,17 @@ started task clears the text and the skill and keeps the options for the project
 switching project carries the text along unless the other project has unsent text of its own. The
 task list's Select mode picks rows for one action at a time: stop the live ones (asked twice),
 archive or restore the finished tasks, or mark them read or unread.
+
+**Where the models come from.** OLIMP keeps no list of models of its own: the panel offers what
+the installed CLI lists for your login, so a model that came out after the CLI on the OLIMP machine
+shows up (or stops being "Not supported in this version of Claude Code") only once that CLI is
+updated. Settings, Agent accounts shows the version installed and npm's newest one for the agents
+installed from npm (Claude Code, Codex, OpenCode, pi, GitHub Copilot CLI); when it is newer an admin
+updates it there with Update (`POST /api/agents/:agent/update`, MCP `olimp_update_agent`), refused
+while tasks or runs work. A CLI installed another way (a release binary, a package manager, a CLI
+outside the global folder of the npm on `PATH`) is updated on the machine the way it was installed;
+the panel shows the command. The model list is asked again as soon as the CLI's binary changes, by
+the button or outside OLIMP.
 
 A task can also ask for an effort level (`effort`): Claude gets it as `--effort`, Codex as
 `-c model_reasoning_effort=…`; the other agents take none, and a level for them is refused with

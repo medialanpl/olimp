@@ -319,6 +319,14 @@
         "upToDate": "OLIMP is up to date.",
         "notGit": "OLIMP cannot tell how it was installed: it updates itself from a git checkout with a branch on origin, or from npm."
     },
+    "agentUpdate": {
+        "notNpm": "{agent} was not installed with npm's global install here, so OLIMP cannot update it: update it on the OLIMP machine the way it was installed, e.g. {install}",
+        "notInstalled": "{agent} is not installed. Install it on the OLIMP machine: {install}",
+        "busy": "Agents are working now: update {agent} once tasks and workflow runs finish.",
+        "upToDate": "{agent} is up to date.",
+        "registry": "OLIMP could not learn {agent}'s newest version from npm: {error}. Try again later.",
+        "failed": "The update of {agent} failed: {error}"
+    },
     "mail": {
         "notConfigured": "OLIMP sends no e-mail: set up the mail server in Settings, Mail.",
         "invalidHost": "host: expected a server name such as smtp.example.com.",
@@ -1814,6 +1822,17 @@
             "notInstalled": "Not installed",
             "agentVersion": "Version",
             "agentBinary": "Binary",
+            "agentLatest": "Newest on npm",
+            "agentNewerBadge": "Update available",
+            "agentUpToDate": "Up to date",
+            "agentLatestUnknown": "Unknown",
+            "agentNewer": "{agent} {version} is out. A new model often shows up in OLIMP only after its CLI is updated.",
+            "agentUpdate": "Update",
+            "agentUpdating": "Updating…",
+            "agentUpdatingHint": "No new task starts until the update ends.",
+            "agentUpdateAdminOnly": "Only an admin can update it.",
+            "agentUpdateCommand": "OLIMP cannot update {agent} itself here. Update it on the OLIMP machine the way it was installed, for example:",
+            "agentUpdated": "{agent} is updated to {version}.",
             "loggedIn": "Logged in",
             "notLoggedIn": "Not logged in",
             "loginWithToken": "Log in on the OLIMP machine with your token in OLIMP_TOKEN:",
