@@ -18,6 +18,21 @@ export function registerAgentTools(server: McpServer, call: Call): void {
         () => call("GET", "/api/agents"),
     );
     server.registerTool(
+        "olimp_update_agent",
+        {
+            description:
+                "Update an agent's CLI to npm's newest version (admin only), e.g. when a new model " +
+                "needs a newer CLI; olimp_list_agents says under update whether npm has a newer " +
+                "one (newer: null while unknown) and whether OLIMP can install it (updatable). " +
+                "Only for a CLI installed globally with npm on the OLIMP machine; refused while " +
+                "jobs run (code agentUpdate.busy, no job starts during the update). When the CLI " +
+                "does not answer --version with the new version, the previous one is installed " +
+                "again and the call fails. OLIMP itself keeps running.",
+            inputSchema: { agent: z.enum(AGENTS) },
+        },
+        ({ agent }) => call("POST", `/api/agents/${agent}/update`, {}),
+    );
+    server.registerTool(
         "olimp_add_agent_login",
         {
             description:

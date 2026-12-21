@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { AGENTS, type AgentName, isEffort } from "./agents.ts";
-import type { Config } from "./config.ts";
+import { type Config, resolveBin } from "./config.ts";
 import { run } from "./proc.ts";
 import { agentEnv } from "./sandbox.ts";
 
@@ -277,14 +279,45 @@ const DISCOVER: Partial<
     cursor: (bin, env) => listed(bin, "cursor", env),
 };
 
+// The file a binary name runs, found on PATH in this process as `command -v` would.
+function onPath(name: string): string | null {
+    if (name.includes("/")) return name;
+    for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+        if (!dir) continue;
+        const path = join(dir, name);
+        try {
+            accessSync(path, constants.X_OK);
+            if (statSync(path).isFile()) return path;
+        } catch {}
+    }
+    return null;
+}
+
+// What changes when the CLI does (an npm update, a new release in another folder): the real file the
+// name runs, with its inode and change time, which an install sets anew even when npm keeps the
+// package's own mtime. Found without a new process but for mise's shims, which all lead to mise.
+export async function binStamp(name: string): Promise<string> {
+    let path = onPath(name);
+    if (path?.includes("/mise/shims/")) path = await resolveBin(name).catch(() => path);
+    if (!path) return "missing";
+    try {
+        const real = realpathSync(path);
+        const { ino, ctimeMs, mtimeMs, size } = statSync(real);
+        return `${real}:${ino}:${ctimeMs}:${mtimeMs}:${size}`;
+    } catch {
+        return "missing";
+    }
+}
+
 // A failure is kept a few minutes for the checks of effort levels, so steps do not each wait for
 // a CLI that cannot answer; the panel's list asks again at once.
 const FAILURE_MS = 5 * 60 * 1000;
-const cache = new Map<string, { at: number; models: ModelOption[] | null }>();
+const cache = new Map<string, { at: number; stamp: string; models: ModelOption[] | null }>();
 const asking = new Map<string, Promise<ModelOption[] | null>>();
 
 // What one agent's CLI lists for the caller's login; null when it is not installed or cannot
-// answer. An answer is kept an hour per agent and HOME, and calls at once share one question.
+// answer. An answer is kept an hour per agent and HOME while the CLI stays the same (binStamp), so
+// a new version's models show at once; calls at once share one question.
 async function agentModels(
     cfg: Config,
     home: string,
@@ -295,7 +328,9 @@ async function agentModels(
     const discover = DISCOVER[agent];
     if (!bin || !discover) return null;
     const key = `${agent}:${bin}:${home}`;
-    const hit = cache.get(key);
+    const stamp = await binStamp(bin);
+    const cached = cache.get(key);
+    const hit = cached?.stamp === stamp ? cached : undefined;
     const age = hit ? Date.now() - hit.at : Number.POSITIVE_INFINITY;
     if (hit?.models && age < CACHE_MS) return hit.models;
     if (hit && !hit.models && !retry && age < FAILURE_MS) return null;
@@ -307,11 +342,11 @@ async function agentModels(
                 bin,
                 agentEnv(agent, {}, cfg.agentEnv, process.env, home),
             );
-            cache.set(key, { at: Date.now(), models });
+            cache.set(key, { at: Date.now(), stamp, models });
             return models;
         } catch (error) {
             console.warn(`${agent} models: ${error instanceof Error ? error.message : error}`);
-            cache.set(key, { at: Date.now(), models: null });
+            cache.set(key, { at: Date.now(), stamp, models: null });
             return null;
         } finally {
             asking.delete(key);

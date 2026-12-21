@@ -1,11 +1,13 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+    ArrowUpCircleIcon,
     ChevronDownIcon,
     InfoIcon,
     PlugZapIcon,
     PlusIcon,
     RefreshCwIcon,
     Trash2Icon,
+    TriangleAlertIcon,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslations } from "use-intl";
@@ -18,10 +20,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { useMe } from "@/lib/auth";
-import { useAgentDefaults, useAgentLogin, useAgents, useSaveAgentDefaults } from "@/lib/queries";
+import {
+    keys,
+    useAgentDefaults,
+    useAgentLogin,
+    useAgents,
+    useSaveAgentDefaults,
+} from "@/lib/queries";
 import type { AgentDefaults, AgentInfo, AgentName } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
@@ -363,6 +372,76 @@ function LoginCard({ info, login }: { info: AgentInfo; login: Login }) {
     );
 }
 
+// npm has a newer version of the agent's CLI: an admin updates it here when OLIMP can install it
+// (a global npm install), otherwise the panel gives the command to run on the machine.
+function UpdateAgent({ info }: { info: AgentInfo }) {
+    const t = useTranslations("web");
+    const me = useMe();
+    const client = useQueryClient();
+    const agents = useAgents();
+    const admin = !me || me.role === "admin";
+    const update = useMutation({
+        mutationFn: () =>
+            api<{ version: string; previous: string }>(`/api/agents/${info.agent}/update`, {
+                method: "POST",
+            }),
+        onSettled: () => {
+            void agents.refetch();
+            // A new CLI may list new models.
+            void client.invalidateQueries({ queryKey: keys.models });
+        },
+    });
+    const latest = info.update?.latest;
+    if (update.data)
+        return (
+            <Note>
+                {t("settings.agentUpdated", { agent: info.label, version: update.data.version })}
+            </Note>
+        );
+    if (!info.bin || !info.update?.newer || !latest) return null;
+    const busy = update.error instanceof ApiError && update.error.code === "agentUpdate.busy";
+    return (
+        <div className="space-y-3">
+            <Alert variant="info" role="note">
+                <ArrowUpCircleIcon />
+                <AlertDescription>
+                    {t("settings.agentNewer", { agent: info.label, version: latest })}
+                </AlertDescription>
+            </Alert>
+            {info.update.updatable && admin ? (
+                <div className="flex flex-wrap items-center gap-3">
+                    <Button disabled={update.isPending} onClick={() => update.mutate()}>
+                        {update.isPending ? <Spinner /> : <ArrowUpCircleIcon />}
+                        {t(update.isPending ? "settings.agentUpdating" : "settings.agentUpdate")}
+                    </Button>
+                    {update.isPending && (
+                        <p className="text-sm text-muted-foreground">
+                            {t("settings.agentUpdatingHint")}
+                        </p>
+                    )}
+                </div>
+            ) : info.update.updatable ? (
+                <p className="text-sm text-muted-foreground">
+                    {t("settings.agentUpdateAdminOnly")}
+                </p>
+            ) : (
+                <CommandBox
+                    label={t("settings.agentUpdateCommand", { agent: info.label })}
+                    command={info.install}
+                />
+            )}
+            {busy ? (
+                <Alert variant="warning">
+                    <TriangleAlertIcon />
+                    <AlertDescription>{update.error?.message}</AlertDescription>
+                </Alert>
+            ) : (
+                <FormError error={update.error} />
+            )}
+        </div>
+    );
+}
+
 function AgentTab({ info, agents }: { info: AgentInfo; agents: AgentInfo[] }) {
     const t = useTranslations("web");
     const [adding, setAdding] = useState(false);
@@ -378,6 +457,30 @@ function AgentTab({ info, agents }: { info: AgentInfo; agents: AgentInfo[] }) {
                         <span className="font-mono">{info.version ?? "–"}</span>
                     </Row>
                 )}
+                {info.bin && info.update && (
+                    <Row label={t("settings.agentLatest")}>
+                        {info.update.latest ? (
+                            <span className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono">{info.update.latest}</span>
+                                {info.update.newer === true && (
+                                    <Badge variant="info">{t("settings.agentNewerBadge")}</Badge>
+                                )}
+                                {info.update.newer === false && (
+                                    <span className="text-muted-foreground">
+                                        {t("settings.agentUpToDate")}
+                                    </span>
+                                )}
+                            </span>
+                        ) : (
+                            <span
+                                className="text-muted-foreground"
+                                title={info.update.error ?? undefined}
+                            >
+                                {t("settings.agentLatestUnknown")}
+                            </span>
+                        )}
+                    </Row>
+                )}
                 <Row label={t("settings.agentLogins")}>
                     {extra
                         ? t("settings.accountsCount", { count: info.logins.length, added: extra })
@@ -390,6 +493,7 @@ function AgentTab({ info, agents }: { info: AgentInfo; agents: AgentInfo[] }) {
                     command={info.install}
                 />
             )}
+            <UpdateAgent info={info} />
             <section className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold">{t("settings.logins")}</h2>

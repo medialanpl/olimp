@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
+import { updateAgent } from "../agent-update.ts";
 import { AGENT_SPECS, AGENTS, type AgentName, isAgent, LOGIN_NAME } from "../agents.ts";
 import { slugify } from "../clones.ts";
 import { type Config, expandHome } from "../config.ts";
@@ -55,6 +56,26 @@ export async function agentsRoute(
     const method = req.method;
     if (path === "/api/agents" && method === "GET")
         return [200, await agentsInfo(cfg, actor?.id ?? null)];
+    const update = /^\/api\/agents\/([a-z]+)\/update$/.exec(path);
+    if (update && method === "POST") {
+        requireAdmin(actor);
+        const agent = update[1];
+        if (!isAgent(agent))
+            throw new HttpError(400, "agents.invalid", { agents: AGENTS.join(", ") });
+        const label = AGENT_SPECS[agent].label;
+        const done = await updateAgent(cfg, agent).catch((error: Error) => {
+            throw new HttpError(500, "agentUpdate.failed", { agent: label, error: error.message });
+        });
+        if ("refused" in done) {
+            const status = done.refused === "registry" ? 502 : 409;
+            throw new HttpError(status, `agentUpdate.${done.refused}`, {
+                agent: label,
+                install: AGENT_SPECS[agent].install,
+                error: done.error ?? "",
+            });
+        }
+        return [200, done];
+    }
     const logins = /^\/api\/agents\/([a-z]+)\/logins(?:\/([^/]+)(\/token)?)?$/.exec(path);
     const agent = logins?.[1];
     if (logins && isAgent(agent)) {

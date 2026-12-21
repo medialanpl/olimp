@@ -137,6 +137,7 @@ const replies: Record<string, { status: number; body: string }> = {
     "POST /api/mail/test": { status: 200, body: '{"to":"a@b.c"}' },
     "GET /api/machine": { status: 200, body: '{"cores":8}' },
     "GET /api/agents": { status: 200, body: "[]" },
+    "POST /api/agents/claude/update": { status: 200, body: '{"version":"2.1.354"}' },
     "POST /api/agents/codex/logins": { status: 201, body: '{"name":"work"}' },
     "DELETE /api/agents/codex/logins/work": { status: 200, body: "[]" },
     "PUT /api/agents/claude/logins/default/token": { status: 200, body: '{"name":"default"}' },
@@ -461,6 +462,7 @@ test("account, token, machine and settings tools call their endpoints", async ()
         ["olimp_send_test_mail", {}, "POST", "/api/mail/test", {}],
         ["olimp_get_machine", {}, "GET", "/api/machine", null],
         ["olimp_list_agents", {}, "GET", "/api/agents", null],
+        ["olimp_update_agent", { agent: "claude" }, "POST", "/api/agents/claude/update", {}],
         [
             "olimp_add_agent_login",
             { agent: "codex", name: "work" },
@@ -742,6 +744,7 @@ test("every API capability has a tool", async () => {
         "olimp_unlink_goal_automation",
         "olimp_unpin_task",
         "olimp_update",
+        "olimp_update_agent",
         "olimp_update_automation",
         "olimp_update_goal",
         "olimp_update_integration",
